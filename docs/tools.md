@@ -191,7 +191,7 @@ Brings a window to the foreground.
 
 **Execution:** `SetForegroundWindow` with `AttachThreadInput` fallback if needed. Errors: `WindowGone`, `FocusFailed`, `UIPIBlocked`.
 
-`focused: true` means the target held the foreground when the server checked. `foregroundHwnd` / `foregroundTitle` and the settle re-check: *(ADR-0002; not yet implemented — `wgui-0vgx7`)* When the server had to switch windows, it checks again after 100 ms and fails with `FocusFailed` if the foreground moved. Every tool that focuses a window first inherits this check. `FocusFailed` already carries `details.foregroundHwnd` / `foregroundTitle`.
+`focused: true` means the target held the foreground when the server checked, and `foregroundHwnd` / `foregroundTitle` name the window that holds it. When the server had to switch windows, it checks again after 100 ms and fails with `FocusFailed` if the foreground moved. Every tool that focuses a window first (`hotkey` and `press_key` with `handle`, and ref actions that need focus) inherits this check. `FocusFailed` carries `details.foregroundHwnd` / `foregroundTitle` of the window that holds the foreground.
 
 ---
 

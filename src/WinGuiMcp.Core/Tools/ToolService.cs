@@ -66,9 +66,16 @@ public sealed class ToolService
     {
         _session.EnsureNotExpired();
         _windowEnumerator.ValidateHandle(handle);
-        _windowEnumerator.FocusWindow(handle);
+        var foreground = _windowEnumerator.FocusWindow(handle);
         _session.TouchActivity();
-        return new { ok = true, handle, focused = true };
+        return new
+        {
+            ok = true,
+            handle,
+            focused = true,
+            foregroundHwnd = (int)foreground,
+            foregroundTitle = WindowEnumerator.GetWindowTitle(foreground)
+        };
     }
 
     public object CloseWindow(int handle)

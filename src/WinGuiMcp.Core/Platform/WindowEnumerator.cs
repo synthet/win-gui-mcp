@@ -62,7 +62,15 @@ public sealed class WindowEnumerator
         return results;
     }
 
-    public void FocusWindow(nint handle)
+    /// <summary>Milliseconds to wait before the second foreground check after a window switch (ADR-0002 B1).</summary>
+    internal const int SettleRecheckMs = 100;
+
+    /// <summary>
+    /// Brings the window to the foreground and verifies it is still there; returns the foreground HWND.
+    /// After a switch it checks again <see cref="SettleRecheckMs"/> later, so focus stolen right after the
+    /// switch fails with <c>FocusFailed</c> naming the window that holds the foreground.
+    /// </summary>
+    public nint FocusWindow(nint handle)
     {
         ValidateHandle(handle);
         InputBoundary.ThrowIfBlocked(handle);
@@ -72,7 +80,7 @@ public sealed class WindowEnumerator
 
         var foreground = NativeMethods.GetForegroundWindow();
         if (foreground == handle)
-            return;
+            return VerifyForeground(handle, switched: false, NativeMethods.GetForegroundWindow, Thread.Sleep);
 
         var foregroundThread = NativeMethods.GetWindowThreadProcessId(foreground, out _);
         var targetThread = NativeMethods.GetWindowThreadProcessId(handle, out _);
@@ -94,15 +102,44 @@ public sealed class WindowEnumerator
                 NativeMethods.SetForegroundWindow(handle);
             }
 
-            if (NativeMethods.GetForegroundWindow() != handle)
-                throw new ToolException(ErrorCodes.FocusFailed, "Could not bring window to foreground.");
         }
         finally
         {
             _ = NativeMethods.AttachThreadInput(targetThread, foregroundThread, false);
             _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
         }
+
+        return VerifyForeground(handle, switched: true, NativeMethods.GetForegroundWindow, Thread.Sleep);
     }
+
+    /// <summary>
+    /// Checks that <paramref name="handle"/> holds the foreground and, after a switch, that it still does
+    /// <see cref="SettleRecheckMs"/> later. Returns the foreground HWND or throws <c>FocusFailed</c> with
+    /// <c>foregroundHwnd</c> / <c>foregroundTitle</c> of the window that does.
+    /// </summary>
+    internal static nint VerifyForeground(nint handle, bool switched, Func<nint> foreground, Action<int> sleep)
+    {
+        var now = foreground();
+        if (now != handle)
+            throw FocusFailed(now, "Could not bring window to foreground.");
+
+        if (switched)
+        {
+            sleep(SettleRecheckMs);
+            now = foreground();
+            if (now != handle)
+                throw FocusFailed(now, $"Window lost the foreground within {SettleRecheckMs} ms of the switch.");
+        }
+
+        return now;
+    }
+
+    private static ToolException FocusFailed(nint foreground, string message) =>
+        new(ErrorCodes.FocusFailed, message, new Dictionary<string, object?>
+        {
+            ["foregroundHwnd"] = (int)foreground,
+            ["foregroundTitle"] = foreground == 0 ? string.Empty : GetWindowTitle(foreground)
+        });
 
     public LaunchResult LaunchApp(string? path, string? appUserModelId, string? args, int waitForWindowMs)
     {
