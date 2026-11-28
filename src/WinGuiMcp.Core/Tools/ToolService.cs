@@ -362,7 +362,12 @@ public sealed class ToolService
             imageBase64 = result.ImageBase64,
             mimeType = result.MimeType,
             width = result.Width,
-            height = result.Height
+            height = result.Height,
+            origin = new { x = result.OriginX, y = result.OriginY },
+            scale = result.Scale,
+            windowRect = result.WindowRect is { } r ? new { x = r.X, y = r.Y, width = r.Width, height = r.Height } : null,
+            captureMethod = result.CaptureMethod,
+            occluded = result.Occluded
         };
     }
 
