@@ -33,6 +33,17 @@ public class CaptureMetadataTests
     }
 
     [Fact]
+    public void WgcOrigin_FollowsTheRectangleThatMatchesTheFrameSize()
+    {
+        var window = R(100, 100, 916, 708);   // includes the 8 px invisible resize border
+        var frame = R(108, 100, 908, 700);    // visible frame
+        Assert.Equal((108, 100), WindowCapture.WgcOrigin(800, 600, frame, window));
+        Assert.Equal((100, 100), WindowCapture.WgcOrigin(816, 608, frame, window));
+        Assert.Equal((100, 100), WindowCapture.WgcOrigin(816, 608, null, window));
+        Assert.Equal((108, 100), WindowCapture.WgcOrigin(640, 480, frame, window));   // neither matches: visible frame
+    }
+
+    [Fact]
     public void Occlusion_OnlyWhenAWindowAboveIntersectsTheTarget()
     {
         var target = R(100, 100, 500, 400);

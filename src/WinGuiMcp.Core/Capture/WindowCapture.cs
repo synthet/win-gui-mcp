@@ -115,10 +115,8 @@ public sealed class WindowCapture
                     {
                         if (!IsBlankBitmap(wgcBitmap))
                         {
-                            // WGC captures the window's visible frame (DWM extended frame bounds), which on
-                            // Windows 10/11 sits inside GetWindowRect's invisible resize border.
-                            var frame = ExtendedFrameBounds(hwnd) ?? windowRect;
-                            return new CaptureSource(wgcBitmap, MethodWgc, frame.Left, frame.Top, screenRect, false);
+                            var (ox, oy) = WgcOrigin(wgcBitmap.Width, wgcBitmap.Height, ExtendedFrameBounds(hwnd), windowRect);
+                            return new CaptureSource(wgcBitmap, MethodWgc, ox, oy, screenRect, false);
                         }
                         wgcBitmap.Dispose();
                     }
@@ -150,6 +148,21 @@ public sealed class WindowCapture
         var hr = NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS, out NativeMethods.RECT rect,
             System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.RECT>());
         return hr == 0 && rect.Width > 0 && rect.Height > 0 ? rect : null;
+    }
+
+    /// <summary>
+    /// Origin of a WGC window capture. WGC normally captures the window's visible frame (DWM extended frame
+    /// bounds), which on Windows 10/11 sits inside GetWindowRect's invisible resize border; pick whichever
+    /// rectangle matches the frame's size, preferring the visible frame.
+    /// </summary>
+    internal static (int X, int Y) WgcOrigin(int width, int height, NativeMethods.RECT? frame, NativeMethods.RECT windowRect)
+    {
+        if (frame is { } f && f.Width == width && f.Height == height)
+            return (f.Left, f.Top);
+        if (windowRect.Width == width && windowRect.Height == height)
+            return (windowRect.Left, windowRect.Top);
+        var best = frame ?? windowRect;
+        return (best.Left, best.Top);
     }
 
     /// <summary>Rectangles of the visible, uncloaked top-level windows above <paramref name="hwnd"/> in Z-order.</summary>
