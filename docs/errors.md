@@ -44,7 +44,7 @@ Successful calls may include warnings (not failures):
 | `FocusFailed` | recoverable | Could not foreground target window | Call `focus_window`; check if minimized |
 | `InvalidArgument` | client | Malformed params or unknown enum | Fix request schema |
 | `CVLowConfidence` | recoverable | Phase 3: vision detection below threshold | Retry with `useVision: true` or manual `screenshot` |
-| `CaptureFailed` | recoverable | Screenshot or WGC capture error | Retry; check if window is occluded. A covered window is not an error: `screenshot` will report `occluded: true` (ADR-0002, `wgui-cy6wh`) |
+| `CaptureFailed` | recoverable | Screenshot or WGC capture error | Retry; check if window is occluded. A covered window is not an error: `screenshot` reports `occluded: true` (ADR-0002) |
 | `LaunchFailed` | recoverable | `launch_app` could not start process | Verify path/AUMID and permissions |
 | `ConfirmationRequired` | hard | Phase 4: destructive action blocked pending user ack | User confirms via client; retry with `confirmationId` |
 | `InternalError` | hard | Unexpected server exception | Log and retry once; report if persistent |

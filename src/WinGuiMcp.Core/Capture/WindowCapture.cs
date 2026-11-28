@@ -7,14 +7,24 @@ namespace WinGuiMcp.Capture;
 
 public sealed class WindowCapture
 {
-    public CaptureResult Capture(nint? handle, CaptureRegion? region, double scale)
+    public const string MethodWgc = "wgc";
+    public const string MethodPrintWindow = "printWindow";
+    public const string MethodDesktop = "desktop";
+
+    public CaptureResult Capture(nint? handle, CaptureRegion? region, double scale) =>
+        Capture(handle, region, scale, forceMethod: null);
+
+    /// <param name="forceMethod">Tests only: skip to this method (<see cref="MethodDesktop"/>).</param>
+    internal CaptureResult Capture(nint? handle, CaptureRegion? region, double scale, string? forceMethod)
     {
         try
         {
             if (handle is 0)
                 throw new ToolException(ErrorCodes.InvalidArgument, "handle must be a non-zero HWND integer.");
 
-            using var bitmap = CaptureBitmap(handle);
+            var source = CaptureBitmap(handle, forceMethod);
+            using var bitmap = source.Bitmap;
+            var (originX, originY) = ImageOrigin(source.OriginX, source.OriginY, region, bitmap.Width, bitmap.Height);
             using var cropped = ApplyRegion(bitmap, region);
             using var scaled = ApplyScale(cropped, scale, out var finalWidth, out var finalHeight);
 
@@ -26,7 +36,13 @@ public sealed class WindowCapture
                 ImageBase64 = Convert.ToBase64String(ms.ToArray()),
                 MimeType = "image/png",
                 Width = finalWidth,
-                Height = finalHeight
+                Height = finalHeight,
+                OriginX = originX,
+                OriginY = originY,
+                Scale = EffectiveScale(scale),
+                CaptureMethod = source.Method,
+                WindowRect = source.WindowRect,
+                Occluded = source.Occluded
             };
         }
         catch (ToolException)
@@ -52,7 +68,7 @@ public sealed class WindowCapture
             if (handle is 0)
                 throw new ToolException(ErrorCodes.InvalidArgument, "handle must be a non-zero HWND integer.");
 
-            using var bitmap = CaptureBitmap(handle);
+            using var bitmap = CaptureBitmap(handle, forceMethod: null).Bitmap;
             using var cropped = ApplyRegion(bitmap, region);
             using var scaled = ApplyScale(cropped, scale, out var finalWidth, out var finalHeight);
 
@@ -76,7 +92,10 @@ public sealed class WindowCapture
         }
     }
 
-    private static Bitmap CaptureBitmap(nint? handle)
+    /// <summary>A captured bitmap plus where its pixel (0, 0) sits on the screen, in physical pixels.</summary>
+    private sealed record CaptureSource(Bitmap Bitmap, string Method, int OriginX, int OriginY, ScreenRect? WindowRect, bool Occluded);
+
+    private static CaptureSource CaptureBitmap(nint? handle, string? forceMethod)
     {
         if (handle is > 0)
         {
@@ -84,33 +103,93 @@ public sealed class WindowCapture
             if (!NativeMethods.IsWindow(hwnd))
                 throw new ToolException(ErrorCodes.WindowGone, "Window handle is no longer valid.");
 
-            try
+            var windowRect = NativeMethods.GetWindowRect(hwnd, out var wr) ? wr : default;
+            var screenRect = new ScreenRect(windowRect.Left, windowRect.Top, windowRect.Width, windowRect.Height);
+
+            if (forceMethod is null)
             {
-                var wgcBitmap = GraphicsCaptureProvider.TryCaptureWindow(hwnd);
-                if (wgcBitmap is not null)
+                try
                 {
-                    if (!IsBlankBitmap(wgcBitmap))
-                        return wgcBitmap;
-                    wgcBitmap.Dispose();
+                    var wgcBitmap = GraphicsCaptureProvider.TryCaptureWindow(hwnd);
+                    if (wgcBitmap is not null)
+                    {
+                        if (!IsBlankBitmap(wgcBitmap))
+                        {
+                            // WGC captures the window's visible frame (DWM extended frame bounds), which on
+                            // Windows 10/11 sits inside GetWindowRect's invisible resize border.
+                            var frame = ExtendedFrameBounds(hwnd) ?? windowRect;
+                            return new CaptureSource(wgcBitmap, MethodWgc, frame.Left, frame.Top, screenRect, false);
+                        }
+                        wgcBitmap.Dispose();
+                    }
+                }
+                catch
+                {
+                    // Fall back to PrintWindow / Desktop BitBlt when WGC fails.
+                }
+
+                var printBitmap = TryPrintWindow(hwnd);
+                if (printBitmap is not null)
+                {
+                    if (!IsBlankBitmap(printBitmap))
+                        return new CaptureSource(printBitmap, MethodPrintWindow, windowRect.Left, windowRect.Top, screenRect, false);
+                    printBitmap.Dispose();
                 }
             }
-            catch
-            {
-                // Fall back to PrintWindow / Desktop BitBlt when WGC fails.
-            }
 
-            var printBitmap = TryPrintWindow(hwnd);
-            if (printBitmap is not null)
-            {
-                if (!IsBlankBitmap(printBitmap))
-                    return printBitmap;
-                printBitmap.Dispose();
-            }
-
-            return CaptureWindowFromDesktop(hwnd);
+            var desktopBitmap = CaptureWindowFromDesktop(hwnd);
+            return new CaptureSource(desktopBitmap, MethodDesktop, windowRect.Left, windowRect.Top, screenRect,
+                Overlaps(windowRect, WindowsAbove(hwnd)));
         }
 
-        return CaptureFullDesktop();
+        return new CaptureSource(CaptureFullDesktop(), MethodDesktop, 0, 0, null, false);
+    }
+
+    private static NativeMethods.RECT? ExtendedFrameBounds(nint hwnd)
+    {
+        var hr = NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS, out NativeMethods.RECT rect,
+            System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.RECT>());
+        return hr == 0 && rect.Width > 0 && rect.Height > 0 ? rect : null;
+    }
+
+    /// <summary>Rectangles of the visible, uncloaked top-level windows above <paramref name="hwnd"/> in Z-order.</summary>
+    private static IEnumerable<NativeMethods.RECT> WindowsAbove(nint hwnd)
+    {
+        for (var above = NativeMethods.GetWindow(hwnd, NativeMethods.GW_HWNDPREV); above != 0;
+             above = NativeMethods.GetWindow(above, NativeMethods.GW_HWNDPREV))
+        {
+            if (!NativeMethods.IsWindowVisible(above) || NativeMethods.IsIconic(above))
+                continue;
+            if (NativeMethods.DwmGetWindowAttribute(above, NativeMethods.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+                continue;
+            if (NativeMethods.GetWindowRect(above, out var rect) && rect.Width > 0 && rect.Height > 0)
+                yield return ExtendedFrameBounds(above) ?? rect;
+        }
+    }
+
+    /// <summary>True when any of <paramref name="above"/> intersects <paramref name="target"/> (shared edges don't count).</summary>
+    internal static bool Overlaps(NativeMethods.RECT target, IEnumerable<NativeMethods.RECT> above) =>
+        above.Any(r => r.Left < target.Right && r.Right > target.Left && r.Top < target.Bottom && r.Bottom > target.Top);
+
+    /// <summary>Screen position of the returned image's pixel (0, 0): the source origin plus the clamped region offset.</summary>
+    internal static (int X, int Y) ImageOrigin(int sourceX, int sourceY, CaptureRegion? region, int sourceWidth, int sourceHeight)
+    {
+        if (region is null)
+            return (sourceX, sourceY);
+        var (x, y, _, _) = ClampRegion(region, sourceWidth, sourceHeight);
+        return (sourceX + x, sourceY + y);
+    }
+
+    /// <summary>The downscale factor <see cref="ApplyScale"/> really applies.</summary>
+    internal static double EffectiveScale(double scale) => scale >= 0.999 ? 1.0 : scale;
+
+    private static (int X, int Y, int Width, int Height) ClampRegion(CaptureRegion region, int sourceWidth, int sourceHeight)
+    {
+        var x = Math.Clamp(region.X, 0, Math.Max(0, sourceWidth - 1));
+        var y = Math.Clamp(region.Y, 0, Math.Max(0, sourceHeight - 1));
+        var width = Math.Clamp(region.Width, 1, sourceWidth - x);
+        var height = Math.Clamp(region.Height, 1, sourceHeight - y);
+        return (x, y, width, height);
     }
 
     private static Bitmap? TryPrintWindow(nint hwnd)
@@ -222,10 +301,7 @@ public sealed class WindowCapture
         if (region is null)
             return new Bitmap(source);
 
-        var x = Math.Clamp(region.X, 0, Math.Max(0, source.Width - 1));
-        var y = Math.Clamp(region.Y, 0, Math.Max(0, source.Height - 1));
-        var width = Math.Clamp(region.Width, 1, source.Width - x);
-        var height = Math.Clamp(region.Height, 1, source.Height - y);
+        var (x, y, width, height) = ClampRegion(region, source.Width, source.Height);
 
         var cropped = new Bitmap(width, height);
         using var g = Graphics.FromImage(cropped);
@@ -235,7 +311,7 @@ public sealed class WindowCapture
 
     private static Bitmap ApplyScale(Bitmap source, double scale, out int width, out int height)
     {
-        if (scale >= 0.999)
+        if (EffectiveScale(scale) >= 1.0)
         {
             width = source.Width;
             height = source.Height;
@@ -265,7 +341,16 @@ public sealed class CaptureResult
     public required string MimeType { get; init; }
     public required int Width { get; init; }
     public required int Height { get; init; }
+    public int OriginX { get; init; }
+    public int OriginY { get; init; }
+    public double Scale { get; init; } = 1.0;
+    public string CaptureMethod { get; init; } = WindowCapture.MethodDesktop;
+    public ScreenRect? WindowRect { get; init; }
+    public bool Occluded { get; init; }
 }
+
+/// <summary>A screen rectangle in physical pixels.</summary>
+public sealed record ScreenRect(int X, int Y, int Width, int Height);
 
 public sealed class CaptureFileResult
 {

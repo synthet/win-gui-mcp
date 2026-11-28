@@ -565,12 +565,12 @@ Captures a window or full screen.
 
 The result is one JSON text block plus the same object as `structuredContent`; there is no MCP image block.
 
-**Metadata** *(ADR-0002; not yet implemented — `wgui-cy6wh`)*:
+**Metadata** *(ADR-0002)*:
 
 - `origin`: physical screen position of image pixel (0, 0), including the region offset. Map an image point back with `x = origin.x + round(px / scale)`, `y = origin.y + round(py / scale)`.
 - `scale`: the applied downscale factor.
 - `windowRect`: `GetWindowRect` of `handle`, physical pixels (handle captures only).
-- `captureMethod`: `wgc`, `printWindow` or `desktop`. Full-screen captures are `desktop` and cover the primary monitor, origin (0, 0).
+- `captureMethod`: `wgc`, `printWindow` or `desktop`. Full-screen captures are `desktop` and cover the primary monitor, origin (0, 0). A `wgc` capture starts at the window's visible frame (DWM extended frame bounds), which on Windows 10/11 lies inside `windowRect`'s invisible resize border; `printWindow` and `desktop` captures start at `windowRect`.
 - `occluded`: `true` when a handle capture fell through to `desktop` while another window covers part of the target, so the image may show that window. Not an error.
 
 **`frameHash`** *(ADR-0002; not yet implemented — `wgui-4mx5e`)*: 256-bit dHash of the returned image (17×16 grayscale), 64 hex chars. Two frames whose Hamming distance is ≤ 3 count as unchanged (`region-stable`, `scroll.changed`).
