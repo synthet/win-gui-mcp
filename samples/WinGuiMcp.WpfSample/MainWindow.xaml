@@ -12,6 +12,8 @@
     </Menu>
     <StackPanel Margin="16">
       <TextBlock x:Name="StatusText" Text="Use File → Open Dialog..." />
+      <TextBox x:Name="EditableInput" AutomationProperties.AutomationId="editableInput" Margin="0,8,0,0" />
+      <TextBox x:Name="UnfocusableInput" Focusable="False" AutomationProperties.AutomationId="unfocusableInput" Margin="0,8,0,0" />
     </StackPanel>
   </DockPanel>
 </Window>

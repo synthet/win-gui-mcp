@@ -12,7 +12,7 @@ Schema: [tools.md#type_text](../../tools.md#type_text).
 **Depends on:** TR-P1-MOD-PatternExecutor-003, TR-P1-MOD-InputSimulator-003  
 **Spec refs:** [tools.md#type_text](../../tools.md#type_text)
 
-**Requirement:** Tool SHALL use ValuePattern.SetValue when element supports ValuePattern AND (`clearFirst: true` OR full field replace). Otherwise SendInput Unicode keystrokes. Report `method: ValuePattern` or SendInput equivalent.
+**Requirement:** Tool SHALL use ValuePattern.SetValue when the `ref` element supports a writable ValuePattern (`method` `auto` or `pattern`), replacing the value unless `append: true`. Otherwise SendInput Unicode keystrokes, sent only after keyboard focus is confirmed on the `ref` element or a descendant; if it is not keyboard-focusable or focus cannot be confirmed, fail with `FocusFailed` and send nothing (`wgui-q1qxw`). Report `method: ValuePattern` or SendInput equivalent.
 
 **Acceptance criteria:**
 - [ ] Optional `ref` focuses element via UIA SetFocus first.
@@ -30,7 +30,7 @@ Schema: [tools.md#type_text](../../tools.md#type_text).
 **Depends on:** TR-P1-TOOL-TypeText-001  
 **Spec refs:** [tools.md#type_text](../../tools.md#type_text)
 
-**Requirement:** `submit: true` SHALL send Enter after text. `clearFirst: true` SHALL clear before entry when using ValuePattern path.
+**Requirement:** `submit: true` SHALL send Enter after text only when keyboard focus is confirmed on the `ref` target, and report `submitted` (`false` when skipped); without `ref`, Enter goes to the foreground window. `clearFirst: true` replaces the value on the ValuePattern path and sends Ctrl+A only after focus is confirmed on the SendInput path.
 
 **Acceptance criteria:**
 - [ ] File Explorer rename flow can confirm with submit if needed.

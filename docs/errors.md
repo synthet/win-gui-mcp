@@ -41,7 +41,7 @@ Successful calls may include warnings (not failures):
 | `SecureDesktop` | hard | UAC / Winlogon / locked desktop | User must dismiss dialog or unlock session |
 | `Timeout` | recoverable | `wait_for` exceeded | Increase timeout, re-snapshot, or change condition |
 | `WindowGone` | recoverable | HWND invalid or window closed | `list_windows` and re-attach |
-| `FocusFailed` | recoverable | Could not foreground target window | Call `focus_window`; check if minimized |
+| `FocusFailed` | recoverable | Could not foreground target window, or the `type_text` ref did not take keyboard focus (nothing was typed) | Call `focus_window`; check if minimized; for `type_text`, pick a focusable ref or use `method: "pattern"` |
 | `InvalidArgument` | client | Malformed params or unknown enum | Fix request schema |
 | `CVLowConfidence` | recoverable | Phase 3: vision detection below threshold | Retry with `useVision: true` or manual `screenshot` |
 | `CaptureFailed` | recoverable | Screenshot or WGC capture error | Retry; check if window is occluded. A covered window is not an error: `screenshot` reports `occluded: true` (ADR-0002) |
