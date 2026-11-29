@@ -901,6 +901,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "append",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -1794,6 +1800,9 @@
             "type": "string"
           },
           "allowSelf": {
+            "type": "boolean"
+          },
+          "append": {
             "type": "boolean"
           }
         }

@@ -405,10 +405,15 @@ Types text into the focused control or a specific ref.
     "ref": { "type": "string" },
     "text": { "type": "string" },
     "clearFirst": { "type": "boolean", "default": false },
+    "append": {
+      "type": "boolean",
+      "default": false,
+      "description": "ValuePattern path: append to the current value instead of replacing it (ignored with clearFirst)"
+    },
     "submit": {
       "type": "boolean",
       "default": false,
-      "description": "Send Enter after text"
+      "description": "Send Enter after text, only when keyboard focus is confirmed on the target"
     },
     "includeSnapshot": { "type": "boolean", "default": false },
     "allowSelf": { "type": "boolean", "default": false, "description": "ADR-0002: allow input to a protected window" }
@@ -422,18 +427,21 @@ Types text into the focused control or a specific ref.
 ```json
 {
   "ok": true,
-  "method": "ValuePattern"
+  "method": "ValuePattern",
+  "submitted": false
 }
 ```
 
+`submitted` appears only when `submit` was requested: `true` when Enter was sent, `false` when it was skipped because keyboard focus was not on the target.
+
 **Execution:**
 
-1. If `ref`: focus element via UIA `SetFocus`.
-2. **ValuePattern path** — use `ValuePattern.SetValue` when the element supports ValuePattern AND either:
-   - `clearFirst: true`, or
-   - the operation replaces the entire field value (empty field or full replace semantics).
-3. **SendInput path** — use Unicode keystrokes when ValuePattern is unavailable, or when appending/editing without `clearFirst`.
-4. If `submit`: SendInput Enter.
+1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A.
+2. **SendInput path with `ref`**: foreground the window, then `SetFocus` the element. If the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` and send nothing. If focus is not on the element or a descendant, click its bbox center once and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes.
+3. **SendInput path without `ref`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks.
+4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; without `ref`, Enter goes to the foreground window.
+
+Keyboard input is never sent to a focus that could not be confirmed (`wgui-q1qxw`).
 
 Do not use `PostMessage` for keyboard simulation.
 

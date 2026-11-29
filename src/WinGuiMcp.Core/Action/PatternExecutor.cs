@@ -159,7 +159,14 @@ public sealed class PatternExecutor
         return entry.Element.Name ?? string.Empty;
     }
 
-    public ActionResult TypeText(RefEntry? entry, string text, bool clearFirst, bool submit, string method = "auto")
+    /// <summary>
+    /// Types into <paramref name="entry"/> or, without one, the foreground window. With a ref, keyboard input (Ctrl+A,
+    /// text, Enter) is sent only after keyboard focus is confirmed on the element or a descendant; otherwise
+    /// <c>FocusFailed</c> and nothing is sent. The ValuePattern path replaces the value unless <paramref name="append"/>.
+    /// <c>submit</c> presses Enter only when focus is confirmed on the target; <see cref="ActionResult.Submitted"/> says
+    /// whether it did.
+    /// </summary>
+    public ActionResult TypeText(RefEntry? entry, string text, bool clearFirst, bool submit, string method = "auto", bool append = false)
     {
         var normMethod = (method ?? "auto").ToLowerInvariant();
         if (normMethod is not ("auto" or "pattern" or "keyboard"))
@@ -177,14 +184,9 @@ public sealed class PatternExecutor
                 {
                     try
                     {
-                        entry.Element.Focus();
-                        var value = clearFirst
-                            ? text
-                            : (valPattern.Value.Value ?? string.Empty) + text;
-                        valPattern.SetValue(value);
-                        if (submit)
-                            _inputSimulator.SendEnter();
-                        return new ActionResult { Method = "ValuePattern" };
+                        try { entry.Element.Focus(); } catch { }
+                        valPattern.SetValue(ComposeValue(valPattern.Value.Value, text, clearFirst, append));
+                        return new ActionResult { Method = "ValuePattern", Submitted = submit ? TrySubmit(entry) : null };
                     }
                     catch when (normMethod == "auto")
                     {
@@ -205,22 +207,32 @@ public sealed class PatternExecutor
         if (entry is not null)
         {
             _windowEnumerator.FocusWindow(entry.Hwnd);
-            var focused = false;
-            try
-            {
-                entry.Element.Focus();
-                focused = entry.Element.Properties.HasKeyboardFocus.TryGetValue(out var hf) && hf;
-            }
-            catch { }
+            if (IsKeyboardFocusable(entry.Element) == false)
+                throw NotFocused(entry, "is not keyboard-focusable");
 
+            try { entry.Element.Focus(); } catch { }
+            var focused = IsFocusWithin(entry.Element);
+
+            // Some controls take focus only when clicked; click once, then check again.
             if (!focused && entry.Bbox.Width > 0 && entry.Bbox.Height > 0)
             {
                 EnsureBboxInCapturedFrame(entry);
                 var (cx, cy) = entry.Bbox.Center;
                 _inputSimulator.ClickAt(cx, cy, "left", 1);
+                Thread.Sleep(50);
+                focused = IsFocusWithin(entry.Element);
             }
+
+            if (!focused)
+                throw NotFocused(entry, "did not take keyboard focus");
+
+            if (clearFirst)
+                _inputSimulator.SelectAll();
+            _inputSimulator.TypeUnicode(text);
+            return new ActionResult { Method = "SendInput", Submitted = submit ? TrySubmit(entry) : null };
         }
 
+        // No ref: input goes to the foreground window (the caller guards it); there is no target to verify.
         if (clearFirst)
             _inputSimulator.SelectAll();
 
@@ -228,7 +240,60 @@ public sealed class PatternExecutor
         if (submit)
             _inputSimulator.SendEnter();
 
-        return new ActionResult { Method = "SendInput" };
+        return new ActionResult { Method = "SendInput", Submitted = submit ? true : null };
+    }
+
+    /// <summary>ValuePattern value for type_text: replace, unless <paramref name="append"/> (and not <paramref name="clearFirst"/>).</summary>
+    internal static string ComposeValue(string? current, string text, bool clearFirst, bool append) =>
+        append && !clearFirst ? (current ?? string.Empty) + text : text;
+
+    private bool TrySubmit(RefEntry entry)
+    {
+        if (!IsFocusWithin(entry.Element))
+            return false;
+        _inputSimulator.SendEnter();
+        return true;
+    }
+
+    private static ToolException NotFocused(RefEntry entry, string why) =>
+        new(ErrorCodes.FocusFailed, $"Element {entry.Ref} {why}; nothing was typed.", new Dictionary<string, object?> { ["ref"] = entry.Ref });
+
+    private static bool? IsKeyboardFocusable(AutomationElement element)
+    {
+        try
+        {
+            return element.Properties.IsKeyboardFocusable.TryGetValue(out var f) ? f : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>True when the element, or an element inside it, has keyboard focus.</summary>
+    internal static bool IsFocusWithin(AutomationElement element)
+    {
+        try
+        {
+            if (element.Properties.HasKeyboardFocus.TryGetValue(out var hf) && hf)
+                return true;
+        }
+        catch { }
+
+        try
+        {
+            var walker = element.Automation.TreeWalkerFactory.GetRawViewWalker();
+            var current = element.Automation.FocusedElement();
+            for (var depth = 0; current is not null && depth < 64; depth++)
+            {
+                if (current.Equals(element))
+                    return true;
+                current = walker.GetParent(current);
+            }
+        }
+        catch { }
+
+        return false;
     }
 
     public ActionResult Scroll(RefEntry? entry, int? pointX, int? pointY, string direction, int amount)
@@ -360,4 +425,6 @@ public sealed class PatternExecutor
 public sealed class ActionResult
 {
     public required string Method { get; init; }
+    /// <summary>type_text: whether Enter was sent for <c>submit</c>; null when <c>submit</c> was not requested.</summary>
+    public bool? Submitted { get; init; }
 }

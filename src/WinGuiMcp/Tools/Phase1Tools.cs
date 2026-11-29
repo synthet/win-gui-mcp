@@ -136,8 +136,9 @@ public sealed class Phase1Tools
         bool submit = false,
         bool includeSnapshot = false,
         string method = "auto",
-        bool allowSelf = false) =>
-        Execute(() => _tools.TypeText(text, @ref, clearFirst, submit, includeSnapshot, method, allowSelf));
+        bool allowSelf = false,
+        bool append = false) =>
+        Execute(() => _tools.TypeText(text, @ref, clearFirst, submit, includeSnapshot, method, allowSelf, append));
 
     [McpServerTool(Name = "set_value", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Sets control value directly via UIA ValuePattern or RangeValuePattern.")]

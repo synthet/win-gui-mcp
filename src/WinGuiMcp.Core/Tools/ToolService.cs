@@ -327,7 +327,7 @@ public sealed class ToolService
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
 
-    public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto", bool allowSelf = false)
+    public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto", bool allowSelf = false, bool append = false)
     {
         _session.EnsureNotExpired();
         RefEntry? entry = null;
@@ -341,9 +341,14 @@ public sealed class ToolService
 
         // Without a ref the text goes to the foreground window, so that is the target.
         GuardTarget(entry?.Hwnd ?? NativeMethods.GetForegroundWindow(), allowSelf, "type_text");
-        var result = _patternExecutor.TypeText(entry, text, clearFirst, submit, method);
+        var result = _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append);
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, refValue, includeSnapshot);
+        var response = BuildActionResponse(result.Method, refValue, includeSnapshot);
+        if (result.Submitted is not { } submitted)
+            return response;
+        var node = System.Text.Json.Nodes.JsonNode.Parse(ToolResponse.Serialize(response))!.AsObject();
+        node["submitted"] = submitted;
+        return node;
     }
 
     public object SetValue(string refValue, string value, bool includeSnapshot, bool allowSelf = false)
