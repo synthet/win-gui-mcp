@@ -6,7 +6,9 @@ using WinGuiMcp.Common;
 namespace WinGuiMcp.Tests;
 
 /// <summary>
-/// Closes windows and processes opened by integration gate tests.
+/// Closes windows and processes opened by integration gate tests. It closes tracked windows, but terminates
+/// only processes started after the scope was created: Notepad, Explorer and Calculator can put a new window in a
+/// process that already existed (the user's own Notepad, the Explorer shell), and killing it would lose the user's work.
 /// </summary>
 internal sealed class LaunchedAppScope : IDisposable
 {
@@ -14,6 +16,7 @@ internal sealed class LaunchedAppScope : IDisposable
 
     private readonly HashSet<int> _handles = [];
     private readonly HashSet<int> _pids = [];
+    private readonly DateTime _createdUtc = DateTime.UtcNow;
     private bool _disposed;
 
     public void Track(object launchResult)
@@ -62,7 +65,10 @@ internal sealed class LaunchedAppScope : IDisposable
         Thread.Sleep(250);
 
         foreach (var pid in _pids)
-            TryTerminateProcess(pid);
+        {
+            if (ShouldTerminate(pid, _createdUtc))
+                TryTerminateProcess(pid);
+        }
 
         foreach (var handle in _handles)
         {
@@ -70,8 +76,25 @@ internal sealed class LaunchedAppScope : IDisposable
                 continue;
 
             GetWindowThreadProcessId(handle, out var pid);
-            if (pid > 0)
+            if (pid > 0 && ShouldTerminate((int)pid, _createdUtc))
                 TryTerminateProcess((int)pid);
+        }
+    }
+
+    /// <summary>
+    /// True only for a process that started after <paramref name="scopeCreatedUtc"/>. A process that already existed,
+    /// has exited, or whose start time can't be read is left alone.
+    /// </summary>
+    internal static bool ShouldTerminate(int pid, DateTime scopeCreatedUtc)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return process.StartTime.ToUniversalTime() >= scopeCreatedUtc;
+        }
+        catch
+        {
+            return false;
         }
     }
 
