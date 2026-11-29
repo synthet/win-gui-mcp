@@ -23,6 +23,12 @@ public class ProtectedWindowsGateTests
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsIconic(nint h);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowRect(nint h, out Rect r);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] private struct Pt { public int X, Y; }
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(Pt p);
+
+    /// <summary>Point rows click and scroll for real: only ever where the test Notepad is the top window.</summary>
+    private static void AssertNotepadUnderPoint(int handle, int x, int y) =>
+        Assert.Equal((nint)handle, Platform.NativeMethods.GetAncestor(WindowFromPoint(new Pt { X = x, Y = y }), Platform.NativeMethods.GA_ROOT));
 
     public static TheoryData<string> Calls() => new()
     {
@@ -106,6 +112,13 @@ public class ProtectedWindowsGateTests
             Assert.Equal((nint)handle, GetForegroundWindow());
         }
 
+        var pointRow = call.EndsWith("_point", StringComparison.Ordinal);
+        if (pointRow)
+        {
+            GateTestHelpers.TryFocus(tools, handle);
+            AssertNotepadUnderPoint(handle, ctx.CenterX, ctx.CenterY);
+        }
+
         var textBefore = EditorText(tools, editorRef);
         Assert.Equal(ErrorCodes.TargetNotAllowed, ErrorCode(() => Invoke(ctx, call, allowSelf: false)));
         Assert.True(IsWindow(handle));
@@ -116,6 +129,8 @@ public class ProtectedWindowsGateTests
 
         if (call.EndsWith("_foreground", StringComparison.Ordinal))
             Assert.Equal((nint)handle, GetForegroundWindow());
+        if (pointRow)
+            AssertNotepadUnderPoint(handle, ctx.CenterX, ctx.CenterY);
         Assert.NotEqual(ErrorCodes.TargetNotAllowed, ErrorCode(() => Invoke(ctx, call, allowSelf: true)));
         snapshotBuilder.Dispose();
     }
