@@ -43,6 +43,18 @@ Utility: `screenshot`, `wait_for`
 - Do not expose raw pixel coordinates to agents as primary API.
 - Bboxes stay server-side; agents receive text trees with refs.
 
+## Desktop tests that send input
+
+Gate tests send real clicks and keys, so a wrong target lands in a real window, often the agent's own terminal.
+
+- Point the test at an app the test launched (Notepad, Calculator), and for guard tests inject that app as the
+  protected window. Never aim a test at the host terminal, even one meant to be refused: in the red phase the
+  refusal doesn't exist yet.
+- Before key input without a target, assert that the launched window is in the foreground. Before point input,
+  assert that it is the top-level window under the point (`GetAncestor(WindowFromPoint(p), GA_ROOT)`). Fail
+  without sending anything otherwise.
+- Gate tests (`*GateTests`) don't run in CI. Run them locally and name the ones that ran in the PR.
+
 ## Done criteria
 
 - Tool behavior matches `docs/tools.md` JSON schemas.
