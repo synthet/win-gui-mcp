@@ -44,6 +44,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -61,6 +67,12 @@
           "type": "Int32",
           "optional": false,
           "default": null
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -81,6 +93,12 @@
         },
         {
           "name": "includeSnapshot",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
+        },
+        {
+          "name": "allowSelf",
           "type": "Boolean",
           "optional": true,
           "default": "False"
@@ -160,6 +178,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -209,6 +233,12 @@
         },
         {
           "name": "includeSnapshot",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
+        },
+        {
+          "name": "allowSelf",
           "type": "Boolean",
           "optional": true,
           "default": "False"
@@ -350,6 +380,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -466,6 +502,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -560,6 +602,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -624,6 +672,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -650,6 +704,12 @@
         },
         {
           "name": "includeSnapshot",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
+        },
+        {
+          "name": "allowSelf",
           "type": "Boolean",
           "optional": true,
           "default": "False"
@@ -700,6 +760,12 @@
           "type": "Int32?",
           "optional": true,
           "default": null
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -776,6 +842,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -823,6 +895,12 @@
           "type": "String",
           "optional": true,
           "default": "auto"
+        },
+        {
+          "name": "allowSelf",
+          "type": "Boolean",
+          "optional": true,
+          "default": "False"
         }
       ]
     },
@@ -1090,6 +1168,9 @@
           },
           "includeSnapshot": {
             "type": "boolean"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1107,6 +1188,9 @@
         "properties": {
           "handle": {
             "type": "integer"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1126,6 +1210,9 @@
             "type": "string"
           },
           "includeSnapshot": {
+            "type": "boolean"
+          },
+          "allowSelf": {
             "type": "boolean"
           }
         }
@@ -1179,6 +1266,9 @@
           },
           "includeSnapshot": {
             "type": "boolean"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1221,6 +1311,9 @@
             "type": "string"
           },
           "includeSnapshot": {
+            "type": "boolean"
+          },
+          "allowSelf": {
             "type": "boolean"
           }
         }
@@ -1344,6 +1437,9 @@
           },
           "includeSnapshot": {
             "type": "boolean"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1431,6 +1527,9 @@
           },
           "includeSnapshot": {
             "type": "boolean"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1489,6 +1588,9 @@
           },
           "includeSnapshot": {
             "type": "boolean"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1538,6 +1640,9 @@
           },
           "includeSnapshot": {
             "type": "boolean"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1561,6 +1666,9 @@
             "type": "string"
           },
           "includeSnapshot": {
+            "type": "boolean"
+          },
+          "allowSelf": {
             "type": "boolean"
           }
         }
@@ -1594,6 +1702,9 @@
           },
           "height": {
             "type": "integer"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1646,6 +1757,9 @@
           },
           "includeSnapshot": {
             "type": "boolean"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }
@@ -1678,6 +1792,9 @@
           },
           "method": {
             "type": "string"
+          },
+          "allowSelf": {
+            "type": "boolean"
           }
         }
       }

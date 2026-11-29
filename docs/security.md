@@ -129,7 +129,7 @@ Product specs may still describe Settings flows for **manual operator** verifica
 
 ## Host-window protection
 
-The agent that drives WinGuiMcp usually runs in a window on the same desktop (a terminal or IDE), sometimes a window of the very app it was asked to drive. [ADR-0002](adr/0002-operator-gaps.md) specifies (not yet implemented — `wgui-sl5an`) that the server protects the windows of its ancestor processes that exist at startup, plus `WINGUI_PROTECTED_WINDOWS`; input to them fails with `TargetNotAllowed` unless the call passes `allowSelf: true`. Keyboard input without a target goes to the foreground window, so it is checked against the foreground window. See [tools.md](tools.md#protected-windows-and-allowself). This guards against mis-targeting, not against a hostile agent: `allowSelf` is a per-call opt-out.
+The agent that drives WinGuiMcp usually runs in a window on the same desktop (a terminal or IDE), sometimes a window of the very app it was asked to drive. [ADR-0002](adr/0002-operator-gaps.md) specifies that the server protects the windows of its ancestor processes that exist at startup, plus `WINGUI_PROTECTED_WINDOWS`; input to them fails with `TargetNotAllowed` unless the call passes `allowSelf: true`. Keyboard input without a target goes to the foreground window, so it is checked against the foreground window. See [tools.md](tools.md#protected-windows-and-allowself). This guards against mis-targeting, not against a hostile agent: `allowSelf` is a per-call opt-out.
 
 ## Confirmation gate (Phase 4)
 

@@ -35,6 +35,8 @@ public static partial class WinGuiCoreServiceCollectionExtensions
             Console.Error.WriteLine("warning: process is not Per-Monitor-V2 DPI aware; coordinates may not match physical pixels. Ship an app.manifest with <dpiAwareness>PerMonitorV2</dpiAwareness>.");
 
         services.AddSingleton(options);
+        // ADR-0002 M6: the protected set is recorded now, when the host is built, not on first use.
+        services.AddSingleton(ProtectedWindows.Detect(Environment.GetEnvironmentVariable(ProtectedWindows.EnvironmentVariable)));
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<UiaDispatcher>();
         services.AddSingleton<DpiManager>();

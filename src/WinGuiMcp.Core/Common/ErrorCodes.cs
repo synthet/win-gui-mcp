@@ -12,6 +12,7 @@ public static class ErrorCodes
     public const string Timeout = "Timeout";
     public const string WindowGone = "WindowGone";
     public const string FocusFailed = "FocusFailed";
+    public const string TargetNotAllowed = "TargetNotAllowed";
     public const string InvalidArgument = "InvalidArgument";
     public const string CaptureFailed = "CaptureFailed";
     public const string LaunchFailed = "LaunchFailed";

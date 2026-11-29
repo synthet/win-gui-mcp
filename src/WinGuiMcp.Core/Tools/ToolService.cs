@@ -16,6 +16,7 @@ public sealed class ToolService
     private readonly PatternExecutor _patternExecutor;
     private readonly InputSimulator _inputSimulator;
     private readonly WindowCapture _windowCapture;
+    private readonly ProtectedWindows _protectedWindows;
     public UiaDispatcher Dispatcher { get; }
 
     public ToolService(
@@ -25,7 +26,8 @@ public sealed class ToolService
         PatternExecutor patternExecutor,
         InputSimulator inputSimulator,
         WindowCapture windowCapture,
-        UiaDispatcher? dispatcher = null)
+        UiaDispatcher? dispatcher = null,
+        ProtectedWindows? protectedWindows = null)
     {
         _session = session;
         _windowEnumerator = windowEnumerator;
@@ -34,6 +36,18 @@ public sealed class ToolService
         _inputSimulator = inputSimulator;
         _windowCapture = windowCapture;
         Dispatcher = dispatcher ?? UiaDispatcher.Shared;
+        _protectedWindows = protectedWindows ?? ProtectedWindows.None;
+    }
+
+    /// <summary>ADR-0002 M6: refuse a protected target before any focus change, pattern call or input.</summary>
+    private void GuardTarget(nint target, bool allowSelf, string tool) =>
+        _protectedWindows.Check(target, allowSelf, tool);
+
+    /// <summary>The window that input at a screen point would reach (the foreground window when none is there).</summary>
+    private static nint WindowAt(int x, int y)
+    {
+        var hwnd = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
+        return hwnd != 0 ? hwnd : NativeMethods.GetForegroundWindow();
     }
 
     public object ListWindows(string? filter, bool includeMinimized)
@@ -78,10 +92,11 @@ public sealed class ToolService
         };
     }
 
-    public object CloseWindow(int handle)
+    public object CloseWindow(int handle, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         _windowEnumerator.ValidateHandle(handle);
+        GuardTarget(handle, allowSelf, "close_window");
         InputBoundary.ThrowIfBlocked((nint)handle);
 
         var closedViaPattern = false;
@@ -103,10 +118,11 @@ public sealed class ToolService
         return new { ok = true, handle, method = closedViaPattern ? "WindowPattern" : "WM_CLOSE" };
     }
 
-    public object SetWindowState(int handle, string state, int? x = null, int? y = null, int? width = null, int? height = null)
+    public object SetWindowState(int handle, string state, int? x = null, int? y = null, int? width = null, int? height = null, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         _windowEnumerator.ValidateHandle(handle);
+        GuardTarget(handle, allowSelf, "set_window_state");
         InputBoundary.ThrowIfBlocked((nint)handle);
 
         var normState = (state ?? "normal").ToLowerInvariant();
@@ -214,7 +230,7 @@ public sealed class ToolService
         return GetPropertiesEnvelope.From(node);
     }
 
-    public object Click(string? refValue, int? pointX, int? pointY, string button, int clickCount, bool includeSnapshot)
+    public object Click(string? refValue, int? pointX, int? pointY, string button, int clickCount, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         ActionResult result;
@@ -224,10 +240,12 @@ public sealed class ToolService
             var (windowIndex, _) = RefFormat.Parse(refValue);
             var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
             var entry = _session.RefTable.Resolve(refValue, snapshotId);
+            GuardTarget(entry.Hwnd, allowSelf, "click");
             result = _patternExecutor.Click(entry, button, clickCount);
         }
         else if (pointX.HasValue && pointY.HasValue)
         {
+            GuardTarget(WindowAt(pointX.Value, pointY.Value), allowSelf, "click");
             _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
             result = new ActionResult { Method = "SendInput" };
         }
@@ -248,7 +266,8 @@ public sealed class ToolService
         int? endX,
         int? endY,
         string button,
-        bool includeSnapshot)
+        bool includeSnapshot,
+        bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         RefEntry? sourceEntry = null;
@@ -266,6 +285,15 @@ public sealed class ToolService
             targetEntry = _session.RefTable.Resolve(targetRef, _session.GetCurrentSnapshotId(wIdx));
         }
 
+        if (sourceEntry is not null)
+            GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
+        else if (startX.HasValue && startY.HasValue)
+            GuardTarget(WindowAt(startX.Value, startY.Value), allowSelf, "drag");
+        if (targetEntry is not null)
+            GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
+        else if (endX.HasValue && endY.HasValue)
+            GuardTarget(WindowAt(endX.Value, endY.Value), allowSelf, "drag");
+
         var result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
         _session.TouchActivity();
         return BuildActionResponse(result.Method, sourceRef ?? targetRef, includeSnapshot);
@@ -277,7 +305,8 @@ public sealed class ToolService
         int? pointY,
         string direction,
         int amount,
-        bool includeSnapshot)
+        bool includeSnapshot,
+        bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         RefEntry? entry = null;
@@ -288,12 +317,17 @@ public sealed class ToolService
             entry = _session.RefTable.Resolve(refValue, _session.GetCurrentSnapshotId(wIdx));
         }
 
+        if (entry is not null)
+            GuardTarget(entry.Hwnd, allowSelf, "scroll");
+        else if (pointX.HasValue && pointY.HasValue)
+            GuardTarget(WindowAt(pointX.Value, pointY.Value), allowSelf, "scroll");
+
         var result = _patternExecutor.Scroll(entry, pointX, pointY, direction, amount);
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
 
-    public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto")
+    public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto", bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         RefEntry? entry = null;
@@ -305,25 +339,29 @@ public sealed class ToolService
             entry = _session.RefTable.Resolve(refValue, snapshotId);
         }
 
+        // Without a ref the text goes to the foreground window, so that is the target.
+        GuardTarget(entry?.Hwnd ?? NativeMethods.GetForegroundWindow(), allowSelf, "type_text");
         var result = _patternExecutor.TypeText(entry, text, clearFirst, submit, method);
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
 
-    public object SetValue(string refValue, string value, bool includeSnapshot)
+    public object SetValue(string refValue, string value, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
+        GuardTarget(entry.Hwnd, allowSelf, "set_value");
         _patternExecutor.SetValue(entry, value);
         _session.TouchActivity();
         return BuildActionResponse("ValuePattern", refValue, includeSnapshot, includeMethod: false);
     }
 
-    public object Hotkey(string keys, int? handle, bool includeSnapshot)
+    public object Hotkey(string keys, int? handle, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
+        GuardTarget(handle is > 0 ? handle.Value : NativeMethods.GetForegroundWindow(), allowSelf, "hotkey");
 
         if (handle is > 0)
             _windowEnumerator.FocusWindow(handle.Value);
@@ -333,9 +371,10 @@ public sealed class ToolService
         return BuildActionResponse("SendInput", null, includeSnapshot);
     }
 
-    public object PressKey(string key, int? handle, int count = 1, bool includeSnapshot = false)
+    public object PressKey(string key, int? handle, int count = 1, bool includeSnapshot = false, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
+        GuardTarget(handle is > 0 ? handle.Value : NativeMethods.GetForegroundWindow(), allowSelf, "press_key");
 
         if (handle is > 0)
             _windowEnumerator.FocusWindow(handle.Value);
@@ -371,45 +410,49 @@ public sealed class ToolService
         };
     }
 
-    public object Toggle(string refValue, bool includeSnapshot)
+    public object Toggle(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
+        GuardTarget(entry.Hwnd, allowSelf, "toggle");
         var result = _patternExecutor.Toggle(entry);
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
 
-    public object Select(string refValue, bool includeSnapshot)
+    public object Select(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
+        GuardTarget(entry.Hwnd, allowSelf, "select");
         var result = _patternExecutor.Select(entry);
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
 
-    public object Expand(string refValue, bool includeSnapshot)
+    public object Expand(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
+        GuardTarget(entry.Hwnd, allowSelf, "expand");
         var result = _patternExecutor.Expand(entry);
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
 
-    public object Collapse(string refValue, bool includeSnapshot)
+    public object Collapse(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
+        GuardTarget(entry.Hwnd, allowSelf, "collapse");
         var result = _patternExecutor.Collapse(entry);
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
