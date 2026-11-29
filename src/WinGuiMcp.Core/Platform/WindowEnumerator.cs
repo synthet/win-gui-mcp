@@ -141,10 +141,19 @@ public sealed class WindowEnumerator
             ["foregroundTitle"] = foreground == 0 ? string.Empty : GetWindowTitle(foreground)
         });
 
-    public LaunchResult LaunchApp(string? path, string? appUserModelId, string? args, int waitForWindowMs)
+    /// <summary>
+    /// Launches and returns the launched window (ADR-0002 B5). Windows that existed before the launch are skipped while
+    /// waiting, so the result is a new window with <c>IsNew = true</c>. If none appears within
+    /// <paramref name="waitForWindowMs"/>, an existing window of the expected process is returned with
+    /// <c>IsNew = false</c>, else <c>Timeout</c>. A window <paramref name="isProtected"/> reports is never returned.
+    /// </summary>
+    public LaunchResult LaunchApp(string? path, string? appUserModelId, string? args, int waitForWindowMs, Func<nint, bool>? isProtected = null)
     {
         if (string.IsNullOrWhiteSpace(path) && string.IsNullOrWhiteSpace(appUserModelId))
             throw new ToolException(ErrorCodes.InvalidArgument, "Either path or appUserModelId is required.");
+
+        isProtected ??= _ => false;
+        var before = TopLevelHandles();
 
         Process? process = null;
         var shellUriLaunch = IsShellUri(path);
@@ -190,7 +199,8 @@ public sealed class WindowEnumerator
         var deadline = DateTime.UtcNow.AddMilliseconds(waitForWindowMs);
         while (DateTime.UtcNow < deadline)
         {
-            var match = FindLaunchedWindow(path, appUserModelId, processId, processNameHint);
+            var windows = ListWindows(null, includeMinimized: true);
+            var match = ChooseLaunchWindow(windows, before, isProtected, allowExisting: false, path, appUserModelId, processId, processNameHint);
             if (match is not null)
                 return match;
 
@@ -200,7 +210,9 @@ public sealed class WindowEnumerator
                     !PreferProcessDiscovery(path) &&
                     process is not null &&
                     !process.HasExited &&
-                    process.MainWindowHandle != IntPtr.Zero)
+                    process.MainWindowHandle != IntPtr.Zero &&
+                    !before.Contains((int)process.MainWindowHandle) &&
+                    !isProtected(process.MainWindowHandle))
                 {
                     var handle = process.MainWindowHandle;
                     return new LaunchResult
@@ -219,12 +231,47 @@ public sealed class WindowEnumerator
             Thread.Sleep(200);
         }
 
-        throw new ToolException(ErrorCodes.Timeout, "Application launched but no window appeared within waitForWindowMs.");
+        var existing = ChooseLaunchWindow(ListWindows(null, includeMinimized: true), before, isProtected, allowExisting: true,
+            path, appUserModelId, processId, processNameHint);
+        if (existing is not null)
+            return existing;
+
+        throw new ToolException(ErrorCodes.Timeout, "Application launched but no new window appeared within waitForWindowMs, and no existing window of the expected process was found.");
     }
 
-    private LaunchResult? FindLaunchedWindow(string? path, string? appUserModelId, int launcherPid, string processNameHint)
+    /// <summary>Every top-level window, visible or not, so a window shown later is not mistaken for a new one.</summary>
+    internal static HashSet<int> TopLevelHandles()
     {
-        var windows = ListWindows(null, includeMinimized: true);
+        var handles = new HashSet<int>();
+        NativeMethods.EnumWindows((hWnd, _) =>
+        {
+            handles.Add((int)hWnd);
+            return true;
+        }, IntPtr.Zero);
+        return handles;
+    }
+
+    /// <summary>
+    /// Picks the launched window from <paramref name="windows"/>, skipping protected ones. With
+    /// <paramref name="allowExisting"/> false only windows absent from <paramref name="before"/> count. With it true
+    /// (the fallback after the wait) windows of the expected process count too, marked <c>IsNew = false</c>; the
+    /// title hint is not used then, since a title alone does not show which process owns the window.
+    /// </summary>
+    internal static LaunchResult? ChooseLaunchWindow(IReadOnlyList<WindowInfo> windows, IReadOnlySet<int> before, Func<nint, bool> isProtected,
+        bool allowExisting, string? path, string? appUserModelId, int launcherPid, string processNameHint)
+    {
+        var candidates = windows.Where(w => !isProtected(w.Handle) && (allowExisting || !before.Contains(w.Handle))).ToList();
+        var match = FindLaunchedWindow(candidates, path, appUserModelId, launcherPid, processNameHint, useTitleHint: !allowExisting);
+        if (match is null)
+            return null;
+        return before.Contains(match.Handle)
+            ? new LaunchResult { Handle = match.Handle, Title = match.Title, Pid = match.Pid, IsNew = false }
+            : match;
+    }
+
+    private static LaunchResult? FindLaunchedWindow(IReadOnlyList<WindowInfo> windows, string? path, string? appUserModelId, int launcherPid,
+        string processNameHint, bool useTitleHint)
+    {
 
         var byLauncherPid = launcherPid > 0
             ? windows.FirstOrDefault(w => w.Pid == launcherPid)
@@ -259,7 +306,7 @@ public sealed class WindowEnumerator
                 return ToLaunchResult(frameHost);
         }
 
-        var titleHint = ResolveTitleHint(path);
+        var titleHint = useTitleHint ? ResolveTitleHint(path) : null;
         if (!string.IsNullOrEmpty(titleHint))
         {
             var byTitle = windows

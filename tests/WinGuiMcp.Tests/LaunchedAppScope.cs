@@ -20,6 +20,9 @@ internal sealed class LaunchedAppScope : IDisposable
     {
         var json = ToolResponse.Serialize(launchResult);
         using var doc = JsonDocument.Parse(json);
+        // isNew: false means launch_app returned a window that existed before the test: never close it.
+        if (doc.RootElement.TryGetProperty("isNew", out var isNew) && isNew.ValueKind == JsonValueKind.False)
+            return;
         TrackHandle(doc.RootElement.GetProperty("handle").GetInt32());
 
         if (doc.RootElement.TryGetProperty("pid", out var pidElement))
