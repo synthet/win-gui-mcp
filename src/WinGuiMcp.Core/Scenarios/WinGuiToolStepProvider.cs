@@ -10,7 +10,8 @@ namespace WinGuiMcp.Scenarios;
 /// Exposes every win-gui tool (tools.md) as a scenario step under its own name, dispatched through
 /// <see cref="ToolCatalogRegistry.ExecuteToolAsync"/> so aliases and argument normalisation match execute_tool.
 /// Actuating steps pass <see cref="TargetGuard"/> first. <c>screenshot</c> with <c>outputPath</c> writes a PNG
-/// (relative paths land in the run directory) instead of returning base64.
+/// instead of returning base64, confined by <see cref="CapturePaths.ResolveScenarioOutput"/>: relative paths stay in the
+/// run directory, absolute paths must lie inside <see cref="CaptureRoot"/>.
 /// </summary>
 public sealed class WinGuiToolStepProvider : IScenarioStepProvider
 {
@@ -26,6 +27,9 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         _session = session;
         _capture = capture;
     }
+
+    /// <summary>Absolute scenario screenshot paths must lie inside this folder.</summary>
+    public string CaptureRoot { get; init; } = CapturePaths.DefaultRoot;
 
     public string Namespace => "";
 
@@ -111,7 +115,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
     private JsonNode CaptureToFile(StepInvocation step, string outputPath)
     {
         var a = step.Args;
-        var path = Path.IsPathRooted(outputPath) ? outputPath : Path.Combine(step.RunDir, outputPath);
+        var path = CapturePaths.ResolveScenarioOutput(outputPath, step.RunDir, CaptureRoot);
         nint? handle = ScenarioExpression.TryNum(a["handle"], out var h) ? (nint)(long)h : null;
         CaptureRegion? region = ScenarioExpression.TryNum(a["regionX"], out var rx) && ScenarioExpression.TryNum(a["regionY"], out var ry) &&
                                 ScenarioExpression.TryNum(a["regionWidth"], out var rw) && ScenarioExpression.TryNum(a["regionHeight"], out var rh)
