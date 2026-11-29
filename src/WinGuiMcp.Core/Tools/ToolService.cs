@@ -72,8 +72,8 @@ public sealed class ToolService
     public object LaunchApp(string? path, string? appUserModelId, string? args, int waitForWindowMs)
     {
         _session.EnsureNotExpired();
-        var result = _windowEnumerator.LaunchApp(path, appUserModelId, args, waitForWindowMs);
-        return new { ok = true, handle = result.Handle, title = result.Title, pid = result.Pid };
+        var result = _windowEnumerator.LaunchApp(path, appUserModelId, args, waitForWindowMs, _protectedWindows.IsProtected);
+        return new { ok = true, handle = result.Handle, title = result.Title, pid = result.Pid, isNew = result.IsNew };
     }
 
     public object FocusWindow(int handle)

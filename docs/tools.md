@@ -156,7 +156,7 @@ Starts an application by executable path or Application User Model ID (AUMID).
 
 **Execution:** `Process.Start` or shell `ShellExecute` for AUMID; poll `list_windows` until match or timeout → `LaunchFailed` / `Timeout`.
 
-**Window choice** *(ADR-0002; not yet implemented — `wgui-tjexv`)*: the server records the window set before launching. A window that was not in that set and matches the launch wins, with `isNew: true`. If none appears within `waitForWindowMs`, the server returns an existing window of the expected process with `isNew: false` (for apps that reuse a window or open a tab); it never returns a protected window. Otherwise `Timeout`.
+**Window choice** *(ADR-0002)*: the server records the window set before launching. A window that was not in that set and matches the launch wins, with `isNew: true`. If none appears within `waitForWindowMs`, the server returns an existing window of the expected process with `isNew: false` (for apps that reuse a window or open a tab); it never returns a protected window. Otherwise `Timeout`.
 
 ---
 
