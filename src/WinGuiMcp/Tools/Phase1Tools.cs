@@ -37,8 +37,8 @@ public sealed class Phase1Tools
 
     [McpServerTool(Name = "close_window", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Closes a window cleanly via WindowPattern.Close or WM_CLOSE.")]
-    public Task<CallToolResult> CloseWindow(int handle) =>
-        Execute(() => _tools.CloseWindow(handle));
+    public Task<CallToolResult> CloseWindow(int handle, bool allowSelf = false) =>
+        Execute(() => _tools.CloseWindow(handle, allowSelf));
 
     [McpServerTool(Name = "set_window_state", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Sets window state (minimize, maximize, restore, normal) and optionally moves/resizes the window.")]
@@ -48,8 +48,9 @@ public sealed class Phase1Tools
         int? x = null,
         int? y = null,
         int? width = null,
-        int? height = null) =>
-        Execute(() => _tools.SetWindowState(handle, state, x, y, width, height));
+        int? height = null,
+        bool allowSelf = false) =>
+        Execute(() => _tools.SetWindowState(handle, state, x, y, width, height, allowSelf));
 
     [McpServerTool(Name = "get_active_modal", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Checks whether a window is disabled by or owns an active modal dialog popup.")]
@@ -96,8 +97,9 @@ public sealed class Phase1Tools
         int? y = null,
         string button = "left",
         int clickCount = 1,
-        bool includeSnapshot = false) =>
-        Execute(() => _tools.Click(@ref, x, y, button, clickCount, includeSnapshot));
+        bool includeSnapshot = false,
+        bool allowSelf = false) =>
+        Execute(() => _tools.Click(@ref, x, y, button, clickCount, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "drag", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Drags from a source element or screen coordinates to a target element or screen coordinates.")]
@@ -109,8 +111,9 @@ public sealed class Phase1Tools
         int? endX = null,
         int? endY = null,
         string button = "left",
-        bool includeSnapshot = false) =>
-        Execute(() => _tools.Drag(sourceRef, startX, startY, targetRef, endX, endY, button, includeSnapshot));
+        bool includeSnapshot = false,
+        bool allowSelf = false) =>
+        Execute(() => _tools.Drag(sourceRef, startX, startY, targetRef, endX, endY, button, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "scroll", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Scrolls an element via ScrollPattern or mouse wheel at the target coordinates.")]
@@ -120,8 +123,9 @@ public sealed class Phase1Tools
         int? y = null,
         string direction = "down",
         int amount = 3,
-        bool includeSnapshot = false) =>
-        Execute(() => _tools.Scroll(@ref, x, y, direction, amount, includeSnapshot));
+        bool includeSnapshot = false,
+        bool allowSelf = false) =>
+        Execute(() => _tools.Scroll(@ref, x, y, direction, amount, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "type_text", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Types text into the focused control or a specific ref (auto-falls back to keyboard simulation if ValuePattern is read-only).")]
@@ -131,24 +135,27 @@ public sealed class Phase1Tools
         bool clearFirst = false,
         bool submit = false,
         bool includeSnapshot = false,
-        string method = "auto") =>
-        Execute(() => _tools.TypeText(text, @ref, clearFirst, submit, includeSnapshot, method));
+        string method = "auto",
+        bool allowSelf = false) =>
+        Execute(() => _tools.TypeText(text, @ref, clearFirst, submit, includeSnapshot, method, allowSelf));
 
     [McpServerTool(Name = "set_value", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Sets control value directly via UIA ValuePattern or RangeValuePattern.")]
     public Task<CallToolResult> SetValue(
         string @ref,
         string value,
-        bool includeSnapshot = false) =>
-        Execute(() => _tools.SetValue(@ref, value, includeSnapshot));
+        bool includeSnapshot = false,
+        bool allowSelf = false) =>
+        Execute(() => _tools.SetValue(@ref, value, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "hotkey", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Sends a key chord to the foreground window.")]
     public Task<CallToolResult> Hotkey(
         string keys,
         int? handle = null,
-        bool includeSnapshot = false) =>
-        Execute(() => _tools.Hotkey(keys, handle, includeSnapshot));
+        bool includeSnapshot = false,
+        bool allowSelf = false) =>
+        Execute(() => _tools.Hotkey(keys, handle, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "press_key", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Presses an individual key (e.g. Tab, Enter, Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Delete, Backspace, F1-F12) one or more times.")]
@@ -156,8 +163,9 @@ public sealed class Phase1Tools
         string key,
         int? handle = null,
         int count = 1,
-        bool includeSnapshot = false) =>
-        Execute(() => _tools.PressKey(key, handle, count, includeSnapshot));
+        bool includeSnapshot = false,
+        bool allowSelf = false) =>
+        Execute(() => _tools.PressKey(key, handle, count, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "screenshot", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Captures a window or full screen (automatically falls back to PrintWindow / Desktop DC for GPU/DirectX windows).")]
@@ -203,23 +211,23 @@ public sealed class Phase1Tools
 
     [McpServerTool(Name = "toggle", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Toggles a check box or toggle button via TogglePattern.")]
-    public Task<CallToolResult> Toggle(string @ref, bool includeSnapshot = false) =>
-        Execute(() => _tools.Toggle(@ref, includeSnapshot));
+    public Task<CallToolResult> Toggle(string @ref, bool includeSnapshot = false, bool allowSelf = false) =>
+        Execute(() => _tools.Toggle(@ref, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "select", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Selects a list item, tab item, or radio button via SelectionItemPattern.")]
-    public Task<CallToolResult> Select(string @ref, bool includeSnapshot = false) =>
-        Execute(() => _tools.Select(@ref, includeSnapshot));
+    public Task<CallToolResult> Select(string @ref, bool includeSnapshot = false, bool allowSelf = false) =>
+        Execute(() => _tools.Select(@ref, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "expand", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Expands a combo box, tree item, or expander via ExpandCollapsePattern.")]
-    public Task<CallToolResult> Expand(string @ref, bool includeSnapshot = false) =>
-        Execute(() => _tools.Expand(@ref, includeSnapshot));
+    public Task<CallToolResult> Expand(string @ref, bool includeSnapshot = false, bool allowSelf = false) =>
+        Execute(() => _tools.Expand(@ref, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "collapse", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Collapses a combo box, tree item, or expander via ExpandCollapsePattern.")]
-    public Task<CallToolResult> Collapse(string @ref, bool includeSnapshot = false) =>
-        Execute(() => _tools.Collapse(@ref, includeSnapshot));
+    public Task<CallToolResult> Collapse(string @ref, bool includeSnapshot = false, bool allowSelf = false) =>
+        Execute(() => _tools.Collapse(@ref, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "get_text", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Reads text from an element via TextPattern, ValuePattern, or Name.")]

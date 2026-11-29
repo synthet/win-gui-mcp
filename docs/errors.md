@@ -52,7 +52,7 @@ Successful calls may include warnings (not failures):
 | `StepNotFound` | client | A step names a tool or `ns.step` no provider serves | Check `list_scenarios` / tools.md names |
 | `AssertionFailed` | recoverable | An `assert`, `expect` or `fail` step was false | Inspect the receipt; adjust the app state or the scenario |
 | `WritesNotAllowed` | client | A non-read-only step ran without `allowWrites` | Review the scenario, then rerun with `allowWrites: true` |
-| `TargetNotAllowed` | hard | An actuating step hit a window outside `target.processes`, a restricted system app, or a stale handle; or the scenario declares no `target`. ADR-0002 (not yet implemented — `wgui-sl5an`): any actuating tool aimed at a protected window (the server's host window or a `WINGUI_PROTECTED_WINDOWS` entry) without `allowSelf: true` | Fix `target` or the step; never widen it to system apps. For a protected window, pick the intended window; pass `allowSelf` only when the host window really is the target |
+| `TargetNotAllowed` | hard | An actuating step hit a window outside `target.processes`, a restricted system app, or a stale handle; or the scenario declares no `target`. ADR-0002: any actuating tool aimed at a protected window (the server's host window or a `WINGUI_PROTECTED_WINDOWS` entry) without `allowSelf: true` | Fix `target` or the step; never widen it to system apps. For a protected window, pick the intended window; pass `allowSelf` only when the host window really is the target |
 | `GuardFailed` | recoverable | A step's `guard:` foreground check failed; nothing was sent | Wait, refocus, or re-capture; then resume or rerun |
 | `ResumeTokenInvalid` | client | Unknown, used, expired or forged token; scenario changed; secret param missing | Start a new run |
 
@@ -73,7 +73,7 @@ Errors may include machine-readable context for agents and trajectory logs:
 | `candidates` | Short list of `{ ref, name, role }` on `Ambiguous` |
 | `traceId` | Links to observability log entry |
 | `foregroundHwnd`, `foregroundTitle` | Errors from direct tool calls that go through `Phase1Tools.Execute` (not `wait_for` or `execute_tool`): the window holding the foreground when the error was returned. Catalog and scenario paths omit them ([ADR-0001](adr/0001-core-library-and-scenarios.md)) |
-| `protectedHandle`, `reason` | `TargetNotAllowed` for a protected window (ADR-0002, `wgui-sl5an`): the handle, and `"host-window"` or `"configured"` |
+| `protectedHandle`, `reason` | `TargetNotAllowed` for a protected window (ADR-0002): the handle, and `"host-window"` or `"configured"` |
 
 ### Research terminology aliases
 
@@ -97,9 +97,9 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 | `snapshot` | `WindowGone`, `CaptureFailed`, `UIPIBlocked` |
 | `find_element` | `ElementNotFound`, `Ambiguous`, `Timeout` |
 | `get_properties` | `ElementNotFound` |
-| `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed` (`wgui-sl5an`) |
-| `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `UIPIBlocked`, `FocusFailed` (with `handle`, `wgui-xs15j`), `TargetNotAllowed` (`wgui-sl5an`) |
-| `hotkey`, `press_key` | `InvalidArgument`, `FocusFailed`, `UIPIBlocked`, `TargetNotAllowed` (`wgui-sl5an`) |
+| `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed` |
+| `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `UIPIBlocked`, `FocusFailed` (with `handle`, `wgui-xs15j`), `TargetNotAllowed` |
+| `hotkey`, `press_key` | `InvalidArgument`, `FocusFailed`, `UIPIBlocked`, `TargetNotAllowed` |
 | `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked` |
 | `launch_app` | `LaunchFailed`, `Timeout` |
 | `wait_for` | `Timeout`, `WindowGone`, `InvalidArgument`, `CaptureFailed` (`region-*`, `wgui-2x3n5`) |

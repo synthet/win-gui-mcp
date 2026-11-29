@@ -1,0 +1,178 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using WinGuiMcp.Common;
+
+namespace WinGuiMcp.Platform;
+
+/// <summary>
+/// The server's protected windows (ADR-0002 M6, docs/tools.md "Protected windows and allowSelf"): the visible
+/// top-level windows of its ancestor processes that exist at startup, plus the entries of
+/// <c>WINGUI_PROTECTED_WINDOWS</c> (decimal HWNDs, or process names matched when a tool is called). Actuating
+/// tools refuse such a target with <c>TargetNotAllowed</c> unless the call passes <c>allowSelf: true</c>.
+/// </summary>
+public sealed class ProtectedWindows
+{
+    public const string EnvironmentVariable = "WINGUI_PROTECTED_WINDOWS";
+    public const string ReasonHostWindow = "host-window";
+    public const string ReasonConfigured = "configured";
+    private const int MaxAncestors = 32;
+
+    public sealed record ProcInfo(int ParentPid, string Name, int SessionId, DateTime StartTimeUtc);
+
+    private readonly IReadOnlyDictionary<nint, string> _windows;
+    private readonly HashSet<string> _processNames;
+    private readonly Func<nint, nint> _root;
+    private readonly Func<nint, string> _processName;
+
+    /// <summary>Protects nothing (tests and hosts that opt out).</summary>
+    public static ProtectedWindows None { get; } = new(new Dictionary<nint, string>(), [], h => h, _ => string.Empty);
+
+    internal ProtectedWindows(IReadOnlyDictionary<nint, string> windows, IEnumerable<string> processNames,
+        Func<nint, nint> root, Func<nint, string> processName)
+    {
+        _windows = windows;
+        _processNames = new HashSet<string>(processNames, StringComparer.OrdinalIgnoreCase);
+        _root = root;
+        _processName = processName;
+    }
+
+    /// <summary>Records the protected set now, at server start: later windows of those processes are not protected.</summary>
+    public static ProtectedWindows Detect(string? configured)
+    {
+        var windows = new Dictionary<nint, string>();
+        using var self = Process.GetCurrentProcess();
+        var ancestors = AncestorChain(self.Id, ReadProcInfo, self.SessionId).ToHashSet();
+        if (ancestors.Count > 0)
+        {
+            NativeMethods.EnumWindows((hWnd, _) =>
+            {
+                if (NativeMethods.IsWindowVisible(hWnd))
+                {
+                    NativeMethods.GetWindowThreadProcessId(hWnd, out var pid);
+                    if (ancestors.Contains((int)pid))
+                        windows[hWnd] = ReasonHostWindow;
+                }
+                return true;
+            }, IntPtr.Zero);
+        }
+
+        var (handles, names) = ParseConfigured(configured);
+        foreach (var handle in handles)
+            windows.TryAdd(handle, ReasonConfigured);
+
+        return new ProtectedWindows(windows, names, Root, ProcessNameOf);
+    }
+
+    /// <summary>
+    /// Ancestor PIDs of <paramref name="pid"/>, nearest first. Stops at <c>explorer.exe</c>, a process in another
+    /// session, a missing parent, or a "parent" that started after its child (its PID was reused).
+    /// </summary>
+    internal static IReadOnlyList<int> AncestorChain(int pid, Func<int, ProcInfo?> info, int mySession)
+    {
+        var chain = new List<int>();
+        var child = info(pid);
+        while (child is not null && chain.Count < MaxAncestors)
+        {
+            var parentPid = child.ParentPid;
+            var parent = parentPid > 0 && parentPid != pid && !chain.Contains(parentPid) ? info(parentPid) : null;
+            if (parent is null
+                || parent.Name.Equals("explorer", StringComparison.OrdinalIgnoreCase)
+                || parent.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)
+                || parent.SessionId != mySession
+                || parent.StartTimeUtc > child.StartTimeUtc)
+                break;
+
+            chain.Add(parentPid);
+            child = parent;
+        }
+        return chain;
+    }
+
+    /// <summary>Splits <c>WINGUI_PROTECTED_WINDOWS</c>: decimal entries are HWNDs, the rest process names (".exe" optional).</summary>
+    internal static (IReadOnlyList<nint> Handles, IReadOnlyList<string> Names) ParseConfigured(string? value)
+    {
+        var handles = new List<nint>();
+        var names = new List<string>();
+        foreach (var raw in (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (long.TryParse(raw, out var hwnd) && hwnd > 0)
+                handles.Add((nint)hwnd);
+            else
+                names.Add((raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? raw[..^4] : raw).ToLowerInvariant());
+        }
+        return (handles, names);
+    }
+
+    /// <summary>The protected top-level window that <paramref name="hwnd"/> belongs to, and why; null when not protected.</summary>
+    public (nint Handle, string Reason)? Find(nint hwnd)
+    {
+        if (hwnd == 0)
+            return null;
+        var root = _root(hwnd);
+        if (root == 0)
+            root = hwnd;
+        if (_windows.TryGetValue(root, out var reason))
+            return (root, reason);
+        if (_windows.TryGetValue(hwnd, out reason))
+            return (hwnd, reason);
+        if (_processNames.Count > 0 && _processNames.Contains(_processName(root)))
+            return (root, ReasonConfigured);
+        return null;
+    }
+
+    public bool IsProtected(nint hwnd) => Find(hwnd) is not null;
+
+    /// <summary>Throws <c>TargetNotAllowed</c> when <paramref name="hwnd"/> is protected and <paramref name="allowSelf"/> is false.</summary>
+    public void Check(nint hwnd, bool allowSelf, string tool)
+    {
+        if (allowSelf || Find(hwnd) is not { } hit)
+            return;
+
+        throw new ToolException(ErrorCodes.TargetNotAllowed,
+            $"{tool}: the target window is protected ({hit.Reason}); it belongs to the process that runs this server or is listed in {EnvironmentVariable}. Pick the intended window, or pass allowSelf: true if this window really is the target.",
+            new Dictionary<string, object?> { ["protectedHandle"] = (int)hit.Handle, ["reason"] = hit.Reason });
+    }
+
+    private static nint Root(nint hwnd) => NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT);
+
+    private static string ProcessNameOf(nint hwnd)
+    {
+        NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            return p.ProcessName.ToLowerInvariant();
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static ProcInfo? ReadProcInfo(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            var handle = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+            if (handle == IntPtr.Zero)
+                return null;
+            try
+            {
+                var status = NativeMethods.NtQueryInformationProcess(handle, 0, out var pbi,
+                    Marshal.SizeOf<NativeMethods.PROCESS_BASIC_INFORMATION>(), out _);
+                if (status != 0)
+                    return null;
+                return new ProcInfo((int)pbi.InheritedFromUniqueProcessId, p.ProcessName, p.SessionId, p.StartTime.ToUniversalTime());
+            }
+            finally
+            {
+                NativeMethods.CloseHandle(handle);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

@@ -54,9 +54,9 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 
 ### Protected windows and `allowSelf`
 
-*(ADR-0002; not yet implemented — `wgui-sl5an`)*
+*(ADR-0002)*
 
-At startup the server records its **protected windows**: the visible top-level windows owned by its ancestor processes (the terminal or IDE that launched it), walking up the parent chain and stopping at `explorer.exe`, a process in another session, or a missing parent; plus every entry in `WINGUI_PROTECTED_WINDOWS` (comma-separated decimal HWNDs or process names). Windows those processes open later are not protected.
+At startup the server records its **protected windows**: the visible top-level windows owned by its ancestor processes (the terminal or IDE that launched it), walking up the parent chain and stopping at `explorer.exe`, a process in another session, or a missing parent; plus every entry in `WINGUI_PROTECTED_WINDOWS` (comma-separated decimal HWNDs or process names, `.exe` optional). Windows those ancestor processes open later are not protected. Process-name entries are matched when a tool is called, so they cover every window of that process, including later ones. A parent process that started after its child is treated as missing (its PID was reused).
 
 Every actuating tool (`click`, `type_text`, `set_value`, `hotkey`, `press_key`, `scroll`, `drag`, `toggle`, `select`, `expand`, `collapse`, `close_window`, `set_window_state`) accepts optional `allowSelf` (boolean, default `false`). When the target window — the ref's window, `handle`, the top-level window under the point, or, for keyboard input without a target (`type_text` without `ref`, `hotkey` and `press_key` without `handle`), the foreground window — is protected and `allowSelf` is not `true`, the call fails with `TargetNotAllowed` and sends nothing. `details`: `protectedHandle`, `reason` (`"host-window"` or `"configured"`).
 
