@@ -206,9 +206,10 @@ public sealed class PatternExecutor
 
         if (entry is not null)
         {
-            _windowEnumerator.FocusWindow(entry.Hwnd);
+            // Refuse before FocusWindow: bringing the window forward can send an Alt tap to the current foreground app.
             if (IsKeyboardFocusable(entry.Element) == false)
                 throw NotFocused(entry, "is not keyboard-focusable");
+            _windowEnumerator.FocusWindow(entry.Hwnd);
 
             try { entry.Element.Focus(); } catch { }
             var focused = IsFocusWithin(entry.Element);

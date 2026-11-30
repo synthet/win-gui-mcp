@@ -84,6 +84,29 @@ public class TypeTextFocusGateTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Refused_keyboard_call_does_not_bring_its_window_forward()
+    {
+        // wgui-1h44i: the focusability check runs before FocusWindow, so a refused call leaves the foreground alone
+        // (FocusWindow would switch windows and may send an Alt tap to the current foreground app).
+        using var t = TestServiceFactoryExtensions.CreateDisposable();
+        using var scope = new LaunchedAppScope();
+        var (tools, first, _, unfocusable) = Open(t, scope);
+
+        var exe = SamplePathHelper.RequireSampleExe("WinGuiMcp.WpfSample", "WinGuiMcp.WpfSample.exe");
+        var secondLaunch = tools.LaunchApp(exe, null, null, 15000);
+        scope.Track(secondLaunch);
+        var secondHandle = GateTestHelpers.ReadHandle(secondLaunch);
+        Assert.NotEqual(first, secondHandle);
+        tools.FocusWindow(secondHandle);
+        RequireForeground(secondHandle);
+
+        var ex = Assert.Throws<ToolException>(() =>
+            tools.TypeText("X", unfocusable, clearFirst: true, submit: true, includeSnapshot: false, method: "keyboard"));
+        Assert.Equal(ErrorCodes.FocusFailed, ex.Error.Code);
+        Assert.Equal(secondHandle, (int)NativeMethods.GetForegroundWindow());
+    }
+
+    [Fact]
     public void Submit_is_skipped_when_focus_is_not_on_the_target()
     {
         using var t = TestServiceFactoryExtensions.CreateDisposable();
