@@ -141,7 +141,8 @@ Project-specific instructions in this file and nested instruction files govern t
 Project skills are authored in `.claude/skills/`; other harness trees are generated.
 Run installed helpers relative to their skill directory; run project checks from this workspace.
 Preserve user edits, credentials, model settings, permissions and unrelated configuration.
-Project build/test/lint commands were not detected; consult project documentation before executing checks.
+- Build: `dotnet build WinGuiMcp.sln`
+- Test: `dotnet test WinGuiMcp.sln`
 
 Shared skills are installed at user level. This repository's skill trees hold project-owned skills and opted-in stack packs only. Synchronize explicitly; startup hooks never install updates.
 <!-- END FRAMEWORK SETUP -->
@@ -151,7 +152,6 @@ Read the always-on project rules before working:
 - `.claude/rules/00-win-gui-mcp-overview.md`
 - `.claude/rules/20-security-and-safety.md`
 - `.claude/rules/agent-canonical-sources.md`
-- `.claude/rules/karpathy-coding.md`
 - `.claude/rules/safety-and-secrets.md`
 - `.claude/rules/sdlc-core.md`
 <!-- END FRAMEWORK RULE REFERENCES -->

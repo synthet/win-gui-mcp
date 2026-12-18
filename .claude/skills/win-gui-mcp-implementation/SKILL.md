@@ -15,7 +15,7 @@ description: Scaffold and implement WinGuiMcp Phase 1 modules per docs/architect
 
 - Module layout: [docs/architecture.md](../../../docs/architecture.md)
 - Phase 1 scope: [docs/phases.md](../../../docs/phases.md)
-- Stack: .NET 9, FlaUI 5, `ModelContextProtocol` SDK, `Microsoft.Extensions.Hosting`
+- Stack: .NET 10, FlaUI 5, `ModelContextProtocol` SDK, `Microsoft.Extensions.Hosting`
 
 ## Module map
 

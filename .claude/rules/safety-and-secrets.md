@@ -11,6 +11,7 @@ alwaysApply: true
 - Treat write-capable / destructive tools (run jobs, mutate config, execute code, `DELETE`/DDL SQL) as
   high-risk: prefer read-only diagnostics unless the user explicitly asks for the write.
 - External CLI reviews are review-only (`allowWrites: false`); never send secrets or full config.
-- Validate external inputs; side-effecting actions need confirmation/approval.
+- Validate external inputs. Destructive actions always need confirmation; other side-effecting actions need
+  it unless the owner's standing instructions already authorize them.
 
 Full detail: [`.agent/SAFETY.md`](../../.agent/SAFETY.md), [`docs/security.md`](../../docs/security.md).

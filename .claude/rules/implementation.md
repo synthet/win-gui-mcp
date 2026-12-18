@@ -12,7 +12,7 @@ paths: ["**/src/**", "**/.cursor/**"]
 
 ## C# / .NET conventions
 
-- .NET 9; `Microsoft.Extensions.Hosting` for DI and lifecycle.
+- .NET 10; `Microsoft.Extensions.Hosting` for DI and lifecycle.
 - FlaUI **UIA3** primary; UIA2 fallback for legacy WinForms only.
 - UIA control patterns before SendInput coordinate fallback.
 - Structured tool errors using codes from [docs/errors.md](../../docs/errors.md).

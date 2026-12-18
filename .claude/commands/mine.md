@@ -68,9 +68,8 @@ Show the table and wait for the user to pick. Do not write assets in this step.
 | … | skill / command / rule / spec / subagent | name the asset, or "none" | `NEW` \| `ENRICH <asset>` \| `REJECT — <reason>` |
 
 Rejection reasons must be concrete ("`graphify-knowledge-graph` already answers structural queries
-and there are no cross-session claims to reconcile"), never "out of scope". Per
-[`.claude/rules/karpathy-coding.md`](../rules/karpathy-coding.md), reject speculative infrastructure
-and say so explicitly — an idea being good in its source is not evidence this repo needs it.
+and there are no cross-session claims to reconcile"), never "out of scope". Reject
+speculative infrastructure and say so explicitly — an idea being good in its source is not evidence this repo needs it.
 
 ## Step 5 — Route each approved candidate
 

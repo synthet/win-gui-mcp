@@ -15,20 +15,17 @@ WinGuiMcp is an MCP server for **Playwright-style Windows desktop automation**:
 
 ## Stack
 
-- .NET 9, FlaUI 5 (UIA3), `ModelContextProtocol` SDK, stdio transport
+- .NET 10, FlaUI 5 (UIA3), `ModelContextProtocol` SDK, stdio transport
 - Modules per [docs/architecture.md](../../docs/architecture.md): `Transport/`, `Tools/`, `Session/`, `Perception/`, `Action/`, `Capture/`, `Platform/`
 
-## Phase 1 scope (current target)
+## Status
 
-Tools: `list_windows`, `launch_app`, `focus_window`, `snapshot`, `find_element`, `get_properties`, `click`, `type_text`, `set_value`, `hotkey`, `screenshot`, `wait_for`
-
-Acceptance: multi-step flows on Calculator, Notepad, File Explorer, Settings, WinForms/WPF samples — see [docs/phases.md](../../docs/phases.md).
-
-**Out of scope for Phase 1:** vision, scroll/drag, UIA events, HTTP transport.
+The Phase 1 tools and many later ones are implemented; gate coverage is partial. [docs/tools.md](../../docs/tools.md)
+marks what exists, [docs/phases.md](../../docs/phases.md) holds the gates. Agents never run the Windows Settings
+gate: it is a manual check by the operator.
 
 ## Agent entry points
 
 - [AGENTS.md](../../AGENTS.md) — commands, build, MCP setup
 - [docs/README.md](../../docs/README.md) — spec reading order
-- `/bootstrap-phase1` — scaffold modules when code is still stub-only
 - `/implement-tool` — add one tool from [docs/tools.md](../../docs/tools.md)
