@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using WinGuiMcp.Common;
 using WinGuiMcp.Platform;
@@ -322,7 +323,13 @@ public sealed class WindowCapture
         return cropped;
     }
 
-    private static Bitmap ApplyScale(Bitmap source, double scale, out int width, out int height)
+    /// <summary>
+    /// Downscales by exactly <paramref name="scale"/>. The image size is rounded down to whole pixels, so only the
+    /// part of the source those pixels cover is drawn: stretching the whole source to fit would break the documented
+    /// mapping <c>origin + px / scale</c>. The fraction goes in the source rectangle because GDI+ may round a
+    /// fractional destination; the high-quality modes keep small images from shifting.
+    /// </summary>
+    internal static Bitmap ApplyScale(Bitmap source, double scale, out int width, out int height)
     {
         if (EffectiveScale(scale) >= 1.0)
         {
@@ -335,7 +342,12 @@ public sealed class WindowCapture
         height = Math.Max(1, (int)(source.Height * scale));
         var scaled = new Bitmap(width, height);
         using var g = Graphics.FromImage(scaled);
-        g.DrawImage(source, 0, 0, width, height);
+        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        using var attributes = new ImageAttributes();
+        attributes.SetWrapMode(WrapMode.TileFlipXY);   // no dark fringe where the filter reaches past the edge
+        g.DrawImage(source, new Rectangle(0, 0, width, height), 0, 0, (float)(width / scale), (float)(height / scale),
+            GraphicsUnit.Pixel, attributes);
         return scaled;
     }
 }

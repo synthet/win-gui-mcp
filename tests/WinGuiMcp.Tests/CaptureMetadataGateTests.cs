@@ -1,6 +1,8 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using FlaUI.UIA3;
+using Xunit.Abstractions;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
 
@@ -8,7 +10,7 @@ namespace WinGuiMcp.Tests;
 
 /// <summary>wgui-cy6wh on a real desktop: origin/scale map the image back onto the screen; occlusion is flagged.</summary>
 [Collection("Phase1Gate")]
-public class CaptureMetadataGateTests
+public class CaptureMetadataGateTests(ITestOutputHelper output)
 {
     [DllImport("user32.dll")]
     private static extern nint SetThreadDpiAwarenessContext(nint context);
@@ -129,6 +131,119 @@ public class CaptureMetadataGateTests
             var normal = capture.Capture(target, null, 1.0);
             Assert.NotEqual(WindowCapture.MethodDesktop, normal.CaptureMethod);
             Assert.False(normal.Occluded);   // only the desktop fallback can show another window
+        }
+        finally
+        {
+            SetThreadDpiAwarenessContext(previous);
+        }
+    }
+
+    private const uint WsPopup = 0x80000000, WsVisible = 0x10000000, WsChild = 0x40000000;
+    private const uint WsExTopmost = 0x8, WsExToolWindow = 0x80, WsExNoActivate = 0x08000000;
+    private const uint SsBlackRect = 4, SsWhiteRect = 6;
+    private const uint WmQuit = 0x0012;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Msg { public nint Hwnd; public uint Message; public nint W, L; public uint Time; public int X, Y; public uint Private; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowExW(uint exStyle, string className, string title, uint style, int x, int y, int cx, int cy,
+        nint parent, nint menu, nint instance, nint param);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int GetMessageW(out Msg msg, nint hWnd, uint min, uint max);
+
+    [DllImport("user32.dll")]
+    private static extern nint DispatchMessageW(ref Msg msg);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostThreadMessageW(uint threadId, uint msg, nint w, nint l);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    /// <summary>A white window with one dark element near its bottom-right corner. It never activates and takes no input.</summary>
+    private sealed class MarkerWindow : IDisposable
+    {
+        private readonly Thread _thread;
+        private uint _threadId;
+
+        public nint Handle { get; private set; }
+        public nint ElementHandle { get; private set; }
+
+        public MarkerWindow()
+        {
+            using var ready = new ManualResetEventSlim();
+            _thread = new Thread(() =>
+            {
+                SetThreadDpiAwarenessContext(PerMonitorV2);
+                _threadId = GetCurrentThreadId();
+                Handle = CreateWindowExW(WsExTopmost | WsExToolWindow | WsExNoActivate, "STATIC", "WinGuiMcp capture mapping test",
+                    WsPopup | WsVisible | SsWhiteRect, 120, 120, 909, 609, 0, 0, 0, 0);
+                ElementHandle = CreateWindowExW(0, "STATIC", "", WsChild | WsVisible | SsBlackRect, 839, 539, 60, 60, Handle, 0, 0, 0);
+                ready.Set();
+                while (GetMessageW(out var msg, 0, 0, 0) > 0)
+                    DispatchMessageW(ref msg);
+                if (Handle != 0)
+                    DestroyWindow(Handle);
+            }) { IsBackground = true };
+            _thread.Start();
+            Assert.True(ready.Wait(TimeSpan.FromSeconds(10)));
+            Assert.NotEqual(0, Handle);
+            Assert.NotEqual(0, ElementHandle);
+        }
+
+        public void Dispose()
+        {
+            PostThreadMessageW(_threadId, WmQuit, 0, 0);
+            _thread.Join(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    /// <summary>AC-2 as written: the element's image-space center maps onto its UIA bbox center within 2 px.</summary>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.5)]
+    [InlineData(0.3)]
+    [InlineData(0.1)]
+    public void Screenshot_ElementCenterMapsOntoItsUiaCenterWithin2px(double scale)
+    {
+        var previous = SetThreadDpiAwarenessContext(PerMonitorV2);
+        try
+        {
+            using var tools = TestServiceFactoryExtensions.CreateDisposable();
+            using var window = new MarkerWindow();
+            var handle = (int)window.Handle;
+            Thread.Sleep(300);   // let the window paint
+
+            using var automation = new UIA3Automation();
+            var bbox = automation.FromHandle(window.ElementHandle).BoundingRectangle;
+            Assert.Equal(new Size(60, 60), bbox.Size);
+
+            var shot = tools.Service.Screenshot(handle, null, scale);
+            using var image = new Bitmap(new MemoryStream(Convert.FromBase64String(shot.ImageBase64)));
+            double sumX = 0, sumY = 0, weight = 0;
+            // The element is the only dark area; the half it sits in skips any border on the other sides.
+            for (var y = image.Height / 2; y < image.Height; y++)
+            for (var x = image.Width / 2; x < image.Width; x++)
+            {
+                double v = 255 - image.GetPixel(x, y).G;
+                sumX += v * (x + 0.5);
+                sumY += v * (y + 0.5);
+                weight += v;
+            }
+
+            Assert.True(weight > 0, "the element is not visible in the capture");
+            var dx = shot.Origin.X + sumX / weight / shot.Scale - (bbox.X + bbox.Width / 2.0);
+            var dy = shot.Origin.Y + sumY / weight / shot.Scale - (bbox.Y + bbox.Height / 2.0);
+            output.WriteLine($"{shot.CaptureMethod} at scale {scale}: off by ({dx:F2},{dy:F2}) px");
+            Assert.True(Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2,
+                $"{shot.CaptureMethod} at scale {scale}: mapped center is off by ({dx:F2},{dy:F2}) px");
         }
         finally
         {
