@@ -128,7 +128,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.Scroll(@ref, x, y, direction, amount, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "type_text", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Types text into the focused control or a specific ref (auto-falls back to keyboard simulation if ValuePattern is read-only).")]
+    [Description("Types text into a ref, or into the window given by handle (focused and verified first). Without ref or handle, keys go to the foreground window. Falls back to keyboard input if ValuePattern is unavailable or read-only; keyboard results name the receiving window in target.")]
     public Task<CallToolResult> TypeText(
         string text,
         string? @ref = null,
@@ -137,8 +137,9 @@ public sealed class Phase1Tools
         bool includeSnapshot = false,
         string method = "auto",
         bool allowSelf = false,
-        bool append = false) =>
-        Execute(() => _tools.TypeText(text, @ref, clearFirst, submit, includeSnapshot, method, allowSelf, append));
+        bool append = false,
+        int? handle = null) =>
+        Execute(() => _tools.TypeText(text, @ref, clearFirst, submit, includeSnapshot, method, allowSelf, append, handle));
 
     [McpServerTool(Name = "set_value", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Sets control value directly via UIA ValuePattern or RangeValuePattern.")]
@@ -150,7 +151,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.SetValue(@ref, value, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "hotkey", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Sends a key chord to the foreground window.")]
+    [Description("Sends a key chord to the window given by handle (focused and verified first), or to the foreground window. The result names the receiving window in target.")]
     public Task<CallToolResult> Hotkey(
         string keys,
         int? handle = null,
@@ -159,7 +160,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.Hotkey(keys, handle, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "press_key", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Presses an individual key (e.g. Tab, Enter, Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Delete, Backspace, F1-F12) one or more times.")]
+    [Description("Presses an individual key (e.g. Tab, Enter, Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Delete, Backspace, F1-F12) one or more times. The foreground window is checked before every repeat; details.sentCount reports how many were sent if it stops.")]
     public Task<CallToolResult> PressKey(
         string key,
         int? handle = null,

@@ -97,9 +97,9 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 | `snapshot` | `WindowGone`, `CaptureFailed`, `UIPIBlocked` |
 | `find_element` | `ElementNotFound`, `Ambiguous`, `Timeout` |
 | `get_properties` | `ElementNotFound` |
-| `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed` |
+| `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `type_text` with `handle` also `WindowGone`, `InvalidArgument` |
 | `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `UIPIBlocked`, `FocusFailed` (with `handle`, `wgui-xs15j`), `TargetNotAllowed` |
-| `hotkey`, `press_key` | `InvalidArgument`, `FocusFailed`, `UIPIBlocked`, `TargetNotAllowed` |
+| `hotkey`, `press_key` | `InvalidArgument`, `WindowGone`, `FocusFailed` (`details.sentCount`), `UIPIBlocked`, `TargetNotAllowed` |
 | `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked` |
 | `launch_app` | `LaunchFailed`, `Timeout` |
 | `wait_for` | `Timeout`, `WindowGone`, `InvalidArgument`, `CaptureFailed` (`region-*`, `wgui-2x3n5`) |

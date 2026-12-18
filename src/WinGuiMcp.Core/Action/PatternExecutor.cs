@@ -166,7 +166,7 @@ public sealed class PatternExecutor
     /// <c>submit</c> presses Enter only when focus is confirmed on the target; <see cref="ActionResult.Submitted"/> says
     /// whether it did.
     /// </summary>
-    public ActionResult TypeText(RefEntry? entry, string text, bool clearFirst, bool submit, string method = "auto", bool append = false)
+    public ActionResult TypeText(RefEntry? entry, string text, bool clearFirst, bool submit, string method = "auto", bool append = false, nint? window = null)
     {
         var normMethod = (method ?? "auto").ToLowerInvariant();
         if (normMethod is not ("auto" or "pattern" or "keyboard"))
@@ -233,15 +233,16 @@ public sealed class PatternExecutor
             return new ActionResult { Method = "SendInput", Submitted = submit ? TrySubmit(entry) : null };
         }
 
-        // No ref: input goes to the foreground window (the caller guards it); there is no target to verify.
+        // No ref: input goes to the foreground window. The caller guards it, and focuses it when it named a window.
         if (clearFirst)
             _inputSimulator.SelectAll();
 
         _inputSimulator.TypeUnicode(text);
-        if (submit)
+        var submitted = submit && (window is null || NativeMethods.GetForegroundWindow() == window.Value);
+        if (submitted)
             _inputSimulator.SendEnter();
 
-        return new ActionResult { Method = "SendInput", Submitted = submit ? true : null };
+        return new ActionResult { Method = "SendInput", Submitted = submit ? submitted : null };
     }
 
     /// <summary>ValuePattern value for type_text: replace, unless <paramref name="append"/> (and not <paramref name="clearFirst"/>).</summary>
