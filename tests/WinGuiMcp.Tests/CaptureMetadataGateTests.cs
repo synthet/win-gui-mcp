@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using FlaUI.UIA3;
+using Xunit.Abstractions;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
 
@@ -9,7 +10,7 @@ namespace WinGuiMcp.Tests;
 
 /// <summary>wgui-cy6wh on a real desktop: origin/scale map the image back onto the screen; occlusion is flagged.</summary>
 [Collection("Phase1Gate")]
-public class CaptureMetadataGateTests
+public class CaptureMetadataGateTests(ITestOutputHelper output)
 {
     [DllImport("user32.dll")]
     private static extern nint SetThreadDpiAwarenessContext(nint context);
@@ -240,6 +241,7 @@ public class CaptureMetadataGateTests
             Assert.True(weight > 0, "the element is not visible in the capture");
             var dx = shot.Origin.X + sumX / weight / shot.Scale - (bbox.X + bbox.Width / 2.0);
             var dy = shot.Origin.Y + sumY / weight / shot.Scale - (bbox.Y + bbox.Height / 2.0);
+            output.WriteLine($"{shot.CaptureMethod} at scale {scale}: off by ({dx:F2},{dy:F2}) px");
             Assert.True(Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2,
                 $"{shot.CaptureMethod} at scale {scale}: mapped center is off by ({dx:F2},{dy:F2}) px");
         }

@@ -64,9 +64,19 @@ public class CaptureMetadataTests
     [InlineData(1919, 1079, 0.15)]
     [InlineData(1919, 1079, 0.1)]
     [InlineData(900, 600, 0.1)]
+    [InlineData(2557, 1433, 0.1)]    // these drift when GDI+ rounds a fractional destination
+    [InlineData(2557, 1433, 0.13)]
+    [InlineData(2557, 1433, 0.15)]
+    [InlineData(909, 609, 0.15)]
+    [InlineData(333, 217, 0.1)]
+    [InlineData(333, 217, 0.13)]
+    [InlineData(333, 217, 0.2)]
+    [InlineData(333, 217, 0.3)]
+    [InlineData(300, 100, 0.13)]
+    [InlineData(3840, 2160, 0.37)]
     public void ScaledImage_MapsBackWithin2pxAtTheFarCorner(int width, int height, double scale)
     {
-        var element = new Rectangle(width - 50, height - 50, 40, 40);
+        var element = new Rectangle(width - 60, height - 60, 40, 40);   // clear of the partial pixel cut off at the edge
         using var source = new Bitmap(width, height);
         using (var g = Graphics.FromImage(source))
         {
