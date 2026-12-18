@@ -162,7 +162,7 @@ Starts an application by executable path or Application User Model ID (AUMID).
 
 **Window choice** *(ADR-0002)*: the server records the window set before launching. A window that was not in that set and matches the launch wins, with `isNew: true`. If none appears within `waitForWindowMs`, the server returns an existing window of the expected process with `isNew: false` (for apps that reuse a window or open a tab); it never returns a protected window. Otherwise `Timeout`.
 
-A window matches the launch by, in order: the launched process id, the expected process name (`wt.exe` hands off to `WindowsTerminal`), the app frame host for Calculator and Settings, then a title hint for known apps (new windows only). Zero-size windows are never returned. When several windows match the same rule, the best one wins: not cloaked, not a tool window, has its own title, not minimized, in the foreground, then largest area (`wgui-t1saf`).
+A window matches the launch by, in order: the launched process id, the expected process name (`wt.exe` hands off to `WindowsTerminal`), the app frame host for Calculator and Settings (only a frame that hosts that app; a new frame whose app is not known yet also counts), then a title hint for known apps (new windows only). For a window that was already open the process name must match exactly (Notepad never returns Notepad++); a `shell:` path or `appUserModelId` does not identify the process, so those launches return only new windows. Zero-size windows are never returned. When several windows match the same rule, the best one wins: not cloaked, not a tool window, has its own title, not minimized, in the foreground, then largest area (`wgui-t1saf`).
 
 ---
 

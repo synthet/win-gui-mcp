@@ -75,6 +75,97 @@ public sealed class LaunchWindowChoiceTests
     }
 
     [Fact]
+    public void After_the_wait_a_new_window_still_wins_over_a_better_ranked_existing_one()
+    {
+        // The new window can appear after the last poll, and with waitForWindowMs 0 there is no poll at all.
+        var r = WindowEnumerator.ChooseLaunchWindow([Existing, Fresh], new HashSet<int> { 900 }, NoneProtected,
+            Normal, allowExisting: true, "notepad.exe", null, -1, "");
+        Assert.Equal(500, r!.Handle);
+        Assert.True(r.IsNew);
+    }
+
+    [Theory]
+    [InlineData("calc.exe", "calc")]
+    [InlineData("ms-settings:", "explorer")]    // LaunchApp opens Settings through explorer.exe
+    public void Fallback_ignores_a_frame_host_window_of_another_app(string path, string hint)
+    {
+        var photos = W(900, "ApplicationFrameHost", title: "Photos", foreground: true);
+        var r = WindowEnumerator.ChooseLaunchWindow([photos], new HashSet<int> { 900 }, NoneProtected,
+            Normal, allowExisting: true, path, null, -1, hint);
+        Assert.Null(r);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Settings_never_resolves_to_an_explorer_window(bool existing)
+    {
+        var folder = W(900, "explorer", title: "Documents", foreground: true, pid: 100);
+        var settings = W(901, "ApplicationFrameHost", title: "Window", pid: 300);
+        var before = existing ? new HashSet<int> { 900, 901 } : [];
+        WindowEnumerator.WindowTraits Describe(WindowInfo w) => Traits() with { HostedProcess = w.Handle == 901 ? "SystemSettings" : null };
+
+        Assert.Null(WindowEnumerator.ChooseLaunchWindow([folder], before, NoneProtected,
+            Describe, allowExisting: true, "ms-settings:display", null, -1, "explorer"));
+        var r = WindowEnumerator.ChooseLaunchWindow([folder, settings], before, NoneProtected,
+            Describe, allowExisting: true, "ms-settings:display", null, -1, "explorer");
+        Assert.Equal(901, r!.Handle);
+        Assert.Equal(!existing, r.IsNew);
+    }
+
+    private const string CalculatorUri = @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+
+    [Theory]
+    [InlineData("notepad.exe", null, "notepad", "notepad++", false)]
+    [InlineData("notepad.exe", null, "", "notepad++", false)]
+    [InlineData("notepad.exe", null, "notepad", "Notepad", true)]
+    [InlineData("cmd.exe", null, "cmd", "Microsoft.CmdPal.UI", false)]
+    [InlineData(CalculatorUri, null, "", "Microsoft.Photos", false)]    // the file stem would be "Microsoft"
+    [InlineData(CalculatorUri, null, "explorer", "explorer", false)]    // the shell that starts the app is not the app
+    [InlineData(null, "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "explorer", "explorer", false)]
+    [InlineData("calc.exe", null, "calc", "CalculatorApp", true)]
+    [InlineData("calc.exe", null, "", "CalculatorApp", true)]
+    [InlineData("calc.exe", null, "calc", "LibreCalc", false)]
+    [InlineData("wt.exe", null, "wt", "WindowsTerminal", true)]
+    [InlineData("wt.exe", null, "wt", "WindowsTerminalHelper", false)]
+    public void Fallback_needs_the_exact_process(string? path, string? appUserModelId, string hint, string process, bool returned)
+    {
+        var r = WindowEnumerator.ChooseLaunchWindow([W(900, process, foreground: true)], new HashSet<int> { 900 }, NoneProtected,
+            Normal, allowExisting: true, path, appUserModelId, -1, hint);
+        Assert.Equal(returned ? 900 : null, r?.Handle);
+        if (returned)
+            Assert.False(r!.IsNew);
+    }
+
+    [Fact]
+    public void Fallback_prefers_the_exact_process_over_a_foreground_window_with_a_similar_name()
+    {
+        var r = WindowEnumerator.ChooseLaunchWindow([W(901, "notepad++", foreground: true), W(900, "Notepad")], new HashSet<int> { 900, 901 },
+            NoneProtected, Normal, allowExisting: true, "notepad.exe", null, -1, "notepad");
+        Assert.Equal(900, r!.Handle);
+        Assert.False(r.IsNew);
+    }
+
+    [Theory]
+    [InlineData("CalculatorApp", true, true)]
+    [InlineData("CalculatorApp", false, true)]
+    [InlineData("LibreCalc", true, false)]
+    [InlineData("Microsoft.Photos", true, false)]
+    [InlineData("Microsoft.Photos", false, false)]
+    [InlineData(null, true, false)]    // open before the launch and not identified: not enough
+    [InlineData(null, false, true)]    // just opened: the app's window may not be inside yet
+    public void A_frame_host_window_counts_by_the_app_it_hosts(string? hosted, bool existing, bool returned)
+    {
+        var frame = W(900, "ApplicationFrameHost", title: "Window");
+        var before = existing ? new HashSet<int> { 900 } : [];
+        var r = WindowEnumerator.ChooseLaunchWindow([frame], before, NoneProtected,
+            _ => Traits() with { HostedProcess = hosted }, allowExisting: true, "calc.exe", null, -1, "calc");
+        Assert.Equal(returned ? 900 : null, r?.Handle);
+        if (returned)
+            Assert.Equal(!existing, r!.IsNew);
+    }
+
+    [Fact]
     public void Launcher_pid_window_is_new()
     {
         var r = WindowEnumerator.ChooseLaunchWindow([Existing, Fresh], new HashSet<int> { 900 }, NoneProtected,

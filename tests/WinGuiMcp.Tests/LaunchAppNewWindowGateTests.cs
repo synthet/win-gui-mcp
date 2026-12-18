@@ -50,6 +50,30 @@ public class LaunchAppNewWindowGateTests(ITestOutputHelper output)
         }
     }
 
+    // The fallback after the wait, on a real Calculator: its frame window is recognised by the app it hosts.
+    [Fact]
+    public void OpenCalculator_IsFoundByTheFallbackWithIsNewFalse()
+    {
+        using var tools = TestServiceFactoryExtensions.CreateDisposable();
+        using var launchedApp = new LaunchedAppScope();
+        var launch = Json(tools.Service.LaunchApp("calc.exe", null, null, 15000));
+        var handle = launch.GetProperty("handle").GetInt32();
+        if (launch.GetProperty("isNew").GetBoolean())
+            launchedApp.TrackHandle(handle);
+        Thread.Sleep(1000);   // let the app's window settle inside the frame
+
+        // Calculator's own window starts as a top-level window and then moves into the frame, so look at its root.
+        var root = (int)NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT);
+        output.WriteLine($"launched={launch}, root={root}");
+        var window = Assert.Single(new WindowEnumerator().ListWindows(null, includeMinimized: true), w => w.Handle == root);
+        var traits = WindowEnumerator.DescribeWindow(window);
+        output.WriteLine($"branch: process={window.ProcessName}, hosted={traits.HostedProcess}");
+        var found = WindowEnumerator.ChooseLaunchWindow([window], new HashSet<int> { root }, _ => false,
+            WindowEnumerator.DescribeWindow, allowExisting: true, "calc.exe", null, -1, "calc");
+        Assert.Equal(root, found?.Handle);
+        Assert.False(found!.IsNew);
+    }
+
     // wgui-t1saf: wt.exe hands off to WindowsTerminal and exits. Launches only; no input. Returns early when Windows
     // Terminal is missing or already running, so the cleanup can never close a terminal the user has open.
     [Fact]
