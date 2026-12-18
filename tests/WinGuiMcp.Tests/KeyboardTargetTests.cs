@@ -94,6 +94,20 @@ public class KeyboardTargetTests
     [InlineData("type_text")]
     [InlineData("hotkey")]
     [InlineData("press_key")]
+    public async Task NonIntegerHandle_IsRefusedInsteadOfIgnored(string tool)
+    {
+        // Dropping it would send the keys to the foreground window. The message check matters: "ctrl" alone is InvalidArgument too.
+        var result = await Execute(TestServiceFactory.Create(), tool, "132456");
+        Assert.True(result.IsError);
+        var error = Assert.IsType<JsonElement>(result.StructuredContent);
+        Assert.Equal(ErrorCodes.InvalidArgument, error.GetProperty("code").GetString());
+        Assert.Contains("handle must be an integer", error.GetProperty("message").GetString());
+    }
+
+    [Theory]
+    [InlineData("type_text")]
+    [InlineData("hotkey")]
+    [InlineData("press_key")]
     public void ProtectedHandle_IsRefusedBeforeItIsFocused(string tool)
     {
         var hidden = CreateWindowExW(0, "STATIC", "WinGuiMcp keyboard target test", 0, 0, 0, 10, 10, 0, 0, 0, 0);
@@ -122,13 +136,18 @@ public class KeyboardTargetTests
         }
     }
 
-    /// <summary>Goes through execute_tool dispatch. The key "ctrl" alone is not a valid chord, so it can never be sent.</summary>
     private static async Task<string?> ErrorCodeOf(ToolService tools, string tool, int handle)
+    {
+        var result = await Execute(tools, tool, handle);
+        Assert.True(result.IsError);
+        return Assert.IsType<JsonElement>(result.StructuredContent).GetProperty("code").GetString();
+    }
+
+    /// <summary>Goes through execute_tool dispatch. The key "ctrl" alone is not a valid chord, so it can never be sent.</summary>
+    private static Task<ModelContextProtocol.Protocol.CallToolResult> Execute(ToolService tools, string tool, JsonNode handle)
     {
         var args = new JsonObject { ["handle"] = handle };
         args[tool switch { "type_text" => "text", "hotkey" => "keys", _ => "key" }] = tool == "type_text" ? "" : "ctrl";
-        var result = await new Phase1Tools(tools).ExecuteTool(tool, args);
-        Assert.True(result.IsError);
-        return Assert.IsType<JsonElement>(result.StructuredContent).GetProperty("code").GetString();
+        return new Phase1Tools(tools).ExecuteTool(tool, args);
     }
 }

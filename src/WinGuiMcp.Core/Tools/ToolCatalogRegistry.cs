@@ -542,10 +542,10 @@ public static class ToolCatalogRegistry
         "click" => tools.Click(GetString(args, "ref"), GetInt(args, "x"), GetInt(args, "y"), GetString(args, "button") ?? "left", GetInt(args, "clickCount") ?? 1, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "drag" => tools.Drag(GetString(args, "sourceRef"), GetInt(args, "startX"), GetInt(args, "startY"), GetString(args, "targetRef"), GetInt(args, "endX"), GetInt(args, "endY"), GetString(args, "button") ?? "left", GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "scroll" => tools.Scroll(GetString(args, "ref"), GetInt(args, "x"), GetInt(args, "y"), GetString(args, "direction") ?? "down", GetInt(args, "amount") ?? 3, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
-        "type_text" => tools.TypeText(GetString(args, "text")!, GetString(args, "ref"), GetBool(args, "clearFirst") ?? false, GetBool(args, "submit") ?? false, GetBool(args, "includeSnapshot") ?? false, GetString(args, "method") ?? "auto", AllowSelf(args), GetBool(args, "append") ?? false, GetInt(args, "handle")),
+        "type_text" => tools.TypeText(GetString(args, "text")!, GetString(args, "ref"), GetBool(args, "clearFirst") ?? false, GetBool(args, "submit") ?? false, GetBool(args, "includeSnapshot") ?? false, GetString(args, "method") ?? "auto", AllowSelf(args), GetBool(args, "append") ?? false, GetKeyboardHandle(args)),
         "set_value" => tools.SetValue(GetString(args, "ref")!, GetString(args, "value")!, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
-        "hotkey" => tools.Hotkey(GetString(args, "keys")!, GetInt(args, "handle"), GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
-        "press_key" => tools.PressKey(GetString(args, "key")!, GetInt(args, "handle"), GetInt(args, "count") ?? 1, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
+        "hotkey" => tools.Hotkey(GetString(args, "keys")!, GetKeyboardHandle(args), GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
+        "press_key" => tools.PressKey(GetString(args, "key")!, GetKeyboardHandle(args), GetInt(args, "count") ?? 1, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "screenshot" => tools.Screenshot(
             GetInt(args, "handle"),
             GetInt(args, "regionX") is not null && GetInt(args, "regionY") is not null && GetInt(args, "regionWidth") is not null && GetInt(args, "regionHeight") is not null
@@ -577,6 +577,12 @@ public static class ToolCatalogRegistry
     private static int? GetInt(JsonObject args, string key) =>
         args[key] is JsonValue v && v.TryGetValue<int>(out var i) ? i :
         args[key] is JsonValue vd && vd.TryGetValue<double>(out var d) ? (int)d : null;
+
+    /// <summary>A handle that is present but unreadable must fail: ignoring it would send keys to the foreground window.</summary>
+    private static int? GetKeyboardHandle(JsonObject args) =>
+        args["handle"] is null
+            ? null
+            : GetInt(args, "handle") ?? throw new ToolException(ErrorCodes.InvalidArgument, "handle must be an integer HWND.");
 
     private static long? GetLong(JsonObject args, string key) =>
         args[key] is JsonValue v && v.TryGetValue<long>(out var l) ? l :

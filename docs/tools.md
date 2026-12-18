@@ -191,7 +191,7 @@ Brings a window to the foreground.
 
 **Execution:** `SetForegroundWindow` with `AttachThreadInput` fallback if needed. Errors: `WindowGone`, `FocusFailed`, `UIPIBlocked`.
 
-`focused: true` means the target held the foreground when the server checked, and `foregroundHwnd` / `foregroundTitle` name the window that holds it. When the server had to switch windows, it checks again after 100 ms and fails with `FocusFailed` if the foreground moved. Every tool that focuses a window first (`hotkey` and `press_key` with `handle`, and ref actions that need focus) inherits this check. `FocusFailed` carries `details.foregroundHwnd` / `foregroundTitle` of the window that holds the foreground.
+`focused: true` means the target held the foreground when the server checked, and `foregroundHwnd` / `foregroundTitle` name the window that holds it. When the server had to switch windows, it checks again after 100 ms and fails with `FocusFailed` if the foreground moved. Every tool that focuses a window first (`hotkey`, `press_key` and `type_text` with `handle`, and ref actions that need focus) inherits this check. `FocusFailed` carries `details.foregroundHwnd` / `foregroundTitle` of the window that holds the foreground.
 
 ---
 
@@ -445,7 +445,7 @@ Types text into a specific ref, into the window given by `handle`, or into the f
 
 1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A.
 2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes.
-3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. A `ref` from another window than `handle` is `InvalidArgument`.
+3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. The foreground is checked again before every character; if it changes, typing stops with `FocusFailed` and `details.sentCount` is the number of characters sent. A `ref` from another window than `handle` is `InvalidArgument`.
    **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks.
 4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; with `handle` and no `ref`, only while that window still holds the foreground; without either, Enter goes to the foreground window.
 
@@ -737,7 +737,7 @@ Input: `{ handle }`. Checks whether a window is disabled by or owns an active mo
 
 Input: `{ key, handle?, count?, includeSnapshot? }`. Sends a single key (`Tab`, `Enter`, `Escape`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Delete`, `Backspace`, `F1`-`F12`) one or more times. `handle` and `target` work as in [`hotkey`](#hotkey).
 
-The foreground window is checked before every repeat. With `handle`, a different foreground window stops the call with `FocusFailed`; with or without `handle`, a protected one stops it with `TargetNotAllowed` (unless `allowSelf`). Nothing more is sent, and `details.sentCount` is the number of presses already sent. Without `handle`, a move to another unprotected window does not stop the repeats.
+The foreground window is checked before every repeat. With `handle`, a different foreground window stops the call with `FocusFailed`; with or without `handle`, a protected one stops it with `TargetNotAllowed` (unless `allowSelf`). Nothing more is sent, and `details.sentCount` is the number of presses already sent. An error raised before the first check (an invalid or protected `handle`, or one that cannot take the foreground) has no `sentCount`: nothing was sent. Without `handle`, a move to another unprotected window does not stop the repeats.
 
 ### `search_tools` (Implemented)
 

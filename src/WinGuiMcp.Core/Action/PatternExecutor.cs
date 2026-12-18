@@ -237,7 +237,7 @@ public sealed class PatternExecutor
         if (clearFirst)
             _inputSimulator.SelectAll();
 
-        _inputSimulator.TypeUnicode(text);
+        _inputSimulator.TypeUnicode(text, window);
         var submitted = submit && (window is null || NativeMethods.GetForegroundWindow() == window.Value);
         if (submitted)
             _inputSimulator.SendEnter();
