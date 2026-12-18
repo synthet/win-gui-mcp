@@ -32,7 +32,7 @@ public class ProtectedWindowsGateTests
 
     public static TheoryData<string> Calls() => new()
     {
-        "click_ref", "click_point", "type_text_ref", "type_text_foreground", "set_value",
+        "click_ref", "click_point", "type_text_ref", "type_text_handle", "type_text_foreground", "set_value",
         "hotkey_handle", "hotkey_foreground", "press_key_handle", "press_key_foreground",
         "scroll_ref", "scroll_point", "drag_ref", "toggle", "select", "expand", "collapse",
         "close_window", "set_window_state", "execute_tool_click"
@@ -45,6 +45,7 @@ public class ProtectedWindowsGateTests
         "click_ref" => c.Tools.Click(c.EditorRef, null, null, "left", 1, false, allowSelf),
         "click_point" => c.Tools.Click(null, c.CenterX, c.CenterY, "left", 1, false, allowSelf),
         "type_text_ref" => c.Tools.TypeText("x", c.EditorRef, false, false, false, "auto", allowSelf),
+        "type_text_handle" => c.Tools.TypeText("x", null, false, false, false, "keyboard", allowSelf, handle: c.Handle),
         "type_text_foreground" => c.Tools.TypeText("x", null, false, false, false, "keyboard", allowSelf),
         "set_value" => c.Tools.SetValue(c.EditorRef, "changed", false, allowSelf),
         "hotkey_handle" => c.Tools.Hotkey("ctrl+End", c.Handle, false, allowSelf),

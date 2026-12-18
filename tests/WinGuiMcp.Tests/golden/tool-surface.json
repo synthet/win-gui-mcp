@@ -361,7 +361,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Sends a key chord to the foreground window.",
+      "description": "Sends a key chord to the window given by handle (focused and verified first), or to the foreground window. The result names the receiving window in target.",
       "parameters": [
         {
           "name": "keys",
@@ -477,7 +477,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Presses an individual key (e.g. Tab, Enter, Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Delete, Backspace, F1-F12) one or more times.",
+      "description": "Presses an individual key (e.g. Tab, Enter, Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Delete, Backspace, F1-F12) one or more times. The foreground window is checked before every repeat; details.sentCount reports how many were sent if it stops.",
       "parameters": [
         {
           "name": "key",
@@ -858,7 +858,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Types text into the focused control or a specific ref (auto-falls back to keyboard simulation if ValuePattern is read-only).",
+      "description": "Types text into a ref, or into the window given by handle (focused and verified first). Without ref or handle, keys go to the foreground window. Falls back to keyboard input if ValuePattern is unavailable or read-only; keyboard results name the receiving window in target.",
       "parameters": [
         {
           "name": "text",
@@ -907,6 +907,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "handle",
+          "type": "Int32?",
+          "optional": true,
+          "default": null
         }
       ]
     },
@@ -1774,7 +1780,7 @@
       "name": "type_text",
       "plugin": "action",
       "readOnly": false,
-      "description": "Types text into the focused control or a specific ref (auto-falls back to keyboard simulation if ValuePattern is read-only).",
+      "description": "Types text into a ref, or into the window given by handle (focused and verified first). Without ref or handle, keys go to the foreground window. Falls back to keyboard input if ValuePattern is unavailable or read-only; keyboard results name the receiving window in target.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1804,6 +1810,9 @@
           },
           "append": {
             "type": "boolean"
+          },
+          "handle": {
+            "type": "integer"
           }
         }
       }

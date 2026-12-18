@@ -58,7 +58,7 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 
 At startup the server records its **protected windows**: the visible top-level windows owned by its ancestor processes (the terminal or IDE that launched it), walking up the parent chain and stopping at `explorer.exe`, a process in another session, or a missing parent; plus every entry in `WINGUI_PROTECTED_WINDOWS` (comma-separated decimal HWNDs or process names, `.exe` optional). Windows those ancestor processes open later are not protected. Process-name entries are matched when a tool is called, so they cover every window of that process, including later ones. A parent process that started after its child is treated as missing (its PID was reused).
 
-Every actuating tool (`click`, `type_text`, `set_value`, `hotkey`, `press_key`, `scroll`, `drag`, `toggle`, `select`, `expand`, `collapse`, `close_window`, `set_window_state`) accepts optional `allowSelf` (boolean, default `false`). When the target window — the ref's window, `handle`, the top-level window under the point, or, for keyboard input without a target (`type_text` without `ref`, `hotkey` and `press_key` without `handle`), the foreground window — is protected and `allowSelf` is not `true`, the call fails with `TargetNotAllowed` and sends nothing. `details`: `protectedHandle`, `reason` (`"host-window"` or `"configured"`).
+Every actuating tool (`click`, `type_text`, `set_value`, `hotkey`, `press_key`, `scroll`, `drag`, `toggle`, `select`, `expand`, `collapse`, `close_window`, `set_window_state`) accepts optional `allowSelf` (boolean, default `false`). When the target window — the ref's window, `handle`, the top-level window under the point, or, for keyboard input without a target (`type_text` without `ref` or `handle`, `hotkey` and `press_key` without `handle`), the foreground window — is protected and `allowSelf` is not `true`, the call fails with `TargetNotAllowed` and sends nothing. `details`: `protectedHandle`, `reason` (`"host-window"` or `"configured"`).
 
 ---
 
@@ -158,6 +158,8 @@ Starts an application by executable path or Application User Model ID (AUMID).
 
 **Window choice** *(ADR-0002)*: the server records the window set before launching. A window that was not in that set and matches the launch wins, with `isNew: true`. If none appears within `waitForWindowMs`, the server returns an existing window of the expected process with `isNew: false` (for apps that reuse a window or open a tab); it never returns a protected window. Otherwise `Timeout`.
 
+A window matches the launch by, in order: the launched process id, the expected process name (`wt.exe` hands off to `WindowsTerminal`), the app frame host for Calculator and Settings, then a title hint for known apps (new windows only). Zero-size windows are never returned. When several windows match the same rule, the best one wins: not cloaked, not a tool window, has its own title, not minimized, in the foreground, then largest area (`wgui-t1saf`).
+
 ---
 
 ### `focus_window`
@@ -189,9 +191,9 @@ Brings a window to the foreground.
 }
 ```
 
-**Execution:** `SetForegroundWindow` with `AttachThreadInput` fallback if needed. Errors: `WindowGone`, `FocusFailed`, `UIPIBlocked`.
+**Execution:** `SetForegroundWindow` with `AttachThreadInput`. If Windows refuses the switch, the server taps an unassigned key (`0xE8`) and tries again, then taps Alt as a last resort; these taps go to the window that holds the foreground at that moment. Errors: `WindowGone`, `FocusFailed`, `UIPIBlocked`.
 
-`focused: true` means the target held the foreground when the server checked, and `foregroundHwnd` / `foregroundTitle` name the window that holds it. When the server had to switch windows, it checks again after 100 ms and fails with `FocusFailed` if the foreground moved. Every tool that focuses a window first (`hotkey` and `press_key` with `handle`, and ref actions that need focus) inherits this check. `FocusFailed` carries `details.foregroundHwnd` / `foregroundTitle` of the window that holds the foreground.
+`focused: true` means the target held the foreground when the server checked, and `foregroundHwnd` / `foregroundTitle` name the window that holds it. When the server had to switch windows, it checks again after 100 ms and fails with `FocusFailed` if the foreground moved. Every tool that focuses a window first (`hotkey`, `press_key` and `type_text` with `handle`, and ref actions that need focus) inherits this check. `FocusFailed` carries `details.foregroundHwnd` / `foregroundTitle` of the window that holds the foreground.
 
 ---
 
@@ -393,7 +395,7 @@ Never use deprecated `mouse_event`.
 
 ### `type_text`
 
-Types text into the focused control or a specific ref.
+Types text into a specific ref, into the window given by `handle`, or into the foreground window.
 
 **Input**
 
@@ -403,6 +405,10 @@ Types text into the focused control or a specific ref.
   "required": ["text"],
   "properties": {
     "ref": { "type": "string" },
+    "handle": {
+      "type": "integer",
+      "description": "HWND to focus and verify before typing; with ref it must be the ref's window"
+    },
     "text": { "type": "string" },
     "clearFirst": { "type": "boolean", "default": false },
     "append": {
@@ -427,19 +433,23 @@ Types text into the focused control or a specific ref.
 ```json
 {
   "ok": true,
-  "method": "ValuePattern",
-  "submitted": false
+  "method": "SendInput",
+  "submitted": false,
+  "target": { "handle": 132456, "title": "Untitled - Notepad" }
 }
 ```
 
-`submitted` appears only when `submit` was requested: `true` when Enter was sent, `false` when it was skipped because keyboard focus was not on the target.
+`target` is the window that received the keystrokes, read just before they were sent. It appears only for `method: "SendInput"`, not on the ValuePattern path.
+
+`submitted` appears only when `submit` was requested: `true` when Enter was sent, `false` when it was skipped because keyboard focus was not on the target (with `handle` and no `ref`: that window no longer held the foreground).
 
 **Execution:**
 
 1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A.
 2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes.
-3. **SendInput path without `ref`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks.
-4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; without `ref`, Enter goes to the foreground window.
+3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. The foreground is checked again before every character; if it changes, typing stops with `FocusFailed` and `details.sentCount` is the number of characters sent. A `ref` from another window than `handle` is `InvalidArgument`.
+   **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks.
+4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; with `handle` and no `ref`, only while that window still holds the foreground; without either, Enter goes to the foreground window.
 
 Keyboard input is never sent to a focus that could not be confirmed (`wgui-q1qxw`).
 
@@ -510,13 +520,17 @@ Sends a key chord to the foreground window.
 ```json
 {
   "ok": true,
-  "method": "SendInput"
+  "method": "SendInput",
+  "target": { "handle": 132456, "title": "Untitled - Notepad" }
 }
 ```
 
-**Execution:** If `handle` is supplied, focus that window first. Parse modifier
+`target` is the window that received the chord, read just before it was sent.
+
+**Execution:** If `handle` is supplied, focus and verify that window first (`0` is
+`InvalidArgument`, a stale handle is `WindowGone`). Parse modifier
 and key names, then send the sequence through SendInput. Error:
-`InvalidArgument`, `FocusFailed`, `UIPIBlocked`.
+`InvalidArgument`, `WindowGone`, `FocusFailed`, `UIPIBlocked`.
 
 Do not use `PostMessage` for keyboard simulation.
 
@@ -724,7 +738,9 @@ Input: `{ handle }`. Checks whether a window is disabled by or owns an active mo
 
 ### `press_key` (Implemented)
 
-Input: `{ key, handle?, count?, includeSnapshot? }`. Sends a single key (`Tab`, `Enter`, `Escape`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Delete`, `Backspace`, `F1`-`F12`) one or more times.
+Input: `{ key, handle?, count?, includeSnapshot? }`. Sends a single key (`Tab`, `Enter`, `Escape`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Delete`, `Backspace`, `F1`-`F12`) one or more times. `handle` and `target` work as in [`hotkey`](#hotkey).
+
+The foreground window is checked before every repeat. With `handle`, a different foreground window stops the call with `FocusFailed`; with or without `handle`, a protected one stops it with `TargetNotAllowed` (unless `allowSelf`). Nothing more is sent, and `details.sentCount` is the number of presses already sent. An error raised before the first check (an invalid or protected `handle`, or one that cannot take the foreground) has no `sentCount`: nothing was sent. Without `handle`, a move to another unprotected window does not stop the repeats.
 
 ### `search_tools` (Implemented)
 

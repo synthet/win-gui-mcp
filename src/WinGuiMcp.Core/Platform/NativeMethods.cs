@@ -184,6 +184,11 @@ internal static partial class NativeMethods
     public const uint GW_HWNDPREV = 3;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
+    public const int GWL_EXSTYLE = -20;
+    public const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    [LibraryImport("user32.dll")]
+    public static partial int GetWindowLongW(IntPtr hWnd, int nIndex);
 
     [LibraryImport("user32.dll")]
     public static partial IntPtr GetWindow(IntPtr hWnd, uint uCmd);
@@ -293,6 +298,8 @@ internal static partial class NativeMethods
     public const uint MOUSEEVENTF_HWHEEL = 0x01000;
     public const int WHEEL_DELTA = 120;
     public const byte VK_MENU = 0x12;
+    /// <summary>Unassigned virtual key: apps normally ignore it, but one that waits for any key may react.</summary>
+    public const byte VK_UNASSIGNED = 0xE8;
 
     public const uint DESKTOP_READOBJECTS = 0x0001;
     public const int UOI_NAME = 2;

@@ -12,7 +12,7 @@ Schema: [tools.md#launch_app](../../tools.md#launch_app).
 **Depends on:** TR-P1-MOD-WindowEnumerator-001  
 **Spec refs:** [tools.md#launch_app](../../tools.md#launch_app)
 
-**Requirement:** Tool SHALL start process via `path` (and optional `args`), poll for new top-level window until `waitForWindowMs` (default 10000), return handle, title, pid.
+**Requirement:** Tool SHALL start process via `path` (and optional `args`), poll for new top-level window until `waitForWindowMs` (default 10000), return handle, title, pid. Zero-size helper windows are never returned, and the remaining matches are ranked as in tools.md (`wgui-t1saf`).
 
 **Acceptance criteria:**
 - [ ] Successful launch returns `ok: true` with valid handle.

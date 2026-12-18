@@ -30,7 +30,7 @@ Schema: [tools.md#hotkey](../../tools.md#hotkey).
 **Depends on:** TR-P1-TOOL-Hotkey-001, TR-P1-TOOL-FocusWindow-001  
 **Spec refs:** [tools.md#hotkey](../../tools.md#hotkey)
 
-**Requirement:** When `handle` provided, focus that window before sending chord.
+**Requirement:** When `handle` provided, focus and verify that window before sending chord; an invalid `handle` never falls back to the foreground window. The response `target` names the window that received it (`wgui-vikzx`).
 
 **Acceptance criteria:**
 - [ ] Focus failure → `FocusFailed`.

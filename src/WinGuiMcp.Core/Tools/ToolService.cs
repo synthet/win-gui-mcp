@@ -327,10 +327,12 @@ public sealed class ToolService
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
 
-    public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto", bool allowSelf = false, bool append = false)
+    public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto", bool allowSelf = false, bool append = false, int? handle = null)
     {
         _session.EnsureNotExpired();
         RefEntry? entry = null;
+        if (handle is not null)
+            _windowEnumerator.ValidateHandle(handle.Value);
 
         if (!string.IsNullOrEmpty(refValue))
         {
@@ -339,16 +341,20 @@ public sealed class ToolService
             entry = _session.RefTable.Resolve(refValue, snapshotId);
         }
 
-        // Without a ref the text goes to the foreground window, so that is the target.
-        GuardTarget(entry?.Hwnd ?? NativeMethods.GetForegroundWindow(), allowSelf, "type_text");
-        var result = _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append);
+        if (entry is not null && handle is not null && entry.Hwnd != handle.Value)
+            throw new ToolException(ErrorCodes.InvalidArgument, $"ref {refValue} belongs to window {entry.Hwnd}, not to handle {handle}. Pass one of them.");
+
+        // Without a ref or handle the text goes to the foreground window, so that is the target.
+        var window = entry?.Hwnd ?? handle ?? NativeMethods.GetForegroundWindow();
+        GuardTarget(window, allowSelf, "type_text");
+        if (entry is null && handle is not null)
+            _windowEnumerator.FocusWindow(window);
+
+        var target = KeyboardTarget(window);
+        var result = _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, handle);
         _session.TouchActivity();
-        var response = BuildActionResponse(result.Method, refValue, includeSnapshot);
-        if (result.Submitted is not { } submitted)
-            return response;
-        var node = System.Text.Json.Nodes.JsonNode.Parse(ToolResponse.Serialize(response))!.AsObject();
-        node["submitted"] = submitted;
-        return node;
+        return BuildActionResponse(result.Method, refValue, includeSnapshot,
+            target: result.Method == "SendInput" ? target : null, submitted: result.Submitted);
     }
 
     public object SetValue(string refValue, string value, bool includeSnapshot, bool allowSelf = false)
@@ -365,31 +371,76 @@ public sealed class ToolService
 
     public object Hotkey(string keys, int? handle, bool includeSnapshot, bool allowSelf = false)
     {
-        _session.EnsureNotExpired();
-        GuardTarget(handle is > 0 ? handle.Value : NativeMethods.GetForegroundWindow(), allowSelf, "hotkey");
-
-        if (handle is > 0)
-            _windowEnumerator.FocusWindow(handle.Value);
-
-        _inputSimulator.SendHotkey(keys);
-        _session.TouchActivity();
-        return BuildActionResponse("SendInput", null, includeSnapshot);
+        return SendKeys("hotkey", keys, handle, 1, includeSnapshot, allowSelf);
     }
 
     public object PressKey(string key, int? handle, int count = 1, bool includeSnapshot = false, bool allowSelf = false)
     {
+        return SendKeys("press_key", key, handle, count, includeSnapshot, allowSelf);
+    }
+
+    private object SendKeys(string tool, string keys, int? handle, int count, bool includeSnapshot, bool allowSelf)
+    {
         _session.EnsureNotExpired();
-        GuardTarget(handle is > 0 ? handle.Value : NativeMethods.GetForegroundWindow(), allowSelf, "press_key");
-
-        if (handle is > 0)
+        if (handle is not null)
+        {
+            _windowEnumerator.ValidateHandle(handle.Value);
+            GuardTarget(handle.Value, allowSelf, tool);
             _windowEnumerator.FocusWindow(handle.Value);
+        }
 
-        for (var i = 0; i < Math.Max(1, count); i++)
-            _inputSimulator.SendHotkey(key);
+        object? target = null;
+        SendToVerifiedWindow(Math.Max(1, count), handle, NativeMethods.GetForegroundWindow,
+            window => GuardTarget(window, allowSelf, tool),
+            window =>
+            {
+                target = KeyboardTarget(window);
+                _inputSimulator.SendHotkey(keys);
+            });
 
         _session.TouchActivity();
-        return BuildActionResponse("SendInput", null, includeSnapshot);
+        return BuildActionResponse("SendInput", null, includeSnapshot, target: target);
     }
+
+    /// <summary>
+    /// Sends <paramref name="count"/> times, checking the foreground window before each one: it must still be
+    /// <paramref name="handle"/> when given, and must pass <paramref name="guard"/>. A failed check sends nothing more
+    /// and reports how many were sent in <c>details.sentCount</c>.
+    /// </summary>
+    internal static void SendToVerifiedWindow(int count, nint? handle, Func<nint> foreground, Action<nint> guard, Action<nint> send)
+    {
+        for (var sent = 0; sent < count; sent++)
+        {
+            var window = foreground();
+            if (handle is not null && window != handle.Value)
+            {
+                throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground; no further keys were sent.",
+                    new Dictionary<string, object?>
+                    {
+                        ["handle"] = (int)handle.Value,
+                        ["sentCount"] = sent,
+                        ["foregroundHwnd"] = (int)window,
+                        ["foregroundTitle"] = window == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(window)
+                    });
+            }
+
+            try
+            {
+                guard(window);
+            }
+            catch (ToolException ex) when (ex.Error.Details is not null)
+            {
+                ex.Error.Details["sentCount"] = sent;
+                throw;
+            }
+
+            send(window);
+        }
+    }
+
+    /// <summary>The window that receives keyboard input, read before sending because the keys may close or rename it.</summary>
+    private static object KeyboardTarget(nint window) =>
+        new { handle = (int)window, title = window == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(window) };
 
     public ScreenshotResponse Screenshot(int? handle, CaptureRegion? region, double scale)
     {
@@ -693,32 +744,23 @@ public sealed class ToolService
         }
     }
 
-    private object BuildActionResponse(string method, string? refValue, bool includeSnapshot, bool includeMethod = true)
+    private object BuildActionResponse(string method, string? refValue, bool includeSnapshot, bool includeMethod = true,
+        object? target = null, bool? submitted = null)
     {
-        if (!includeSnapshot)
-        {
-            if (includeMethod)
-                return new { ok = true, method };
-            return new { ok = true };
-        }
+        var response = new Dictionary<string, object?> { ["ok"] = true };
+        if (includeMethod)
+            response["method"] = method;
+        if (submitted is not null)
+            response["submitted"] = submitted;
+        if (target is not null)
+            response["target"] = target;
 
-        if (string.IsNullOrEmpty(refValue))
-            return includeMethod ? new { ok = true, method } : new { ok = true };
+        if (!includeSnapshot || string.IsNullOrEmpty(refValue))
+            return response;
 
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var handle = (int)_session.GetHandle(windowIndex);
-        var snapshot = Snapshot(handle, "window", "control", includeOffscreen: false);
-
-        if (includeMethod)
-        {
-            return new
-            {
-                ok = true,
-                method,
-                snapshotDelta = snapshot
-            };
-        }
-
-        return new { ok = true, snapshotDelta = snapshot };
+        response["snapshotDelta"] = Snapshot(handle, "window", "control", includeOffscreen: false);
+        return response;
     }
 }
