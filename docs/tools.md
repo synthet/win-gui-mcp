@@ -52,6 +52,10 @@ Diff-only snapshots are a Phase 2 optimization; MVP always returns the full prun
 
 Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside `snapshotDelta`. Warning emission is **specified now**; implementation is Phase 2.
 
+### Server instructions
+
+The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions and the safety rules. This file stays the authority (`wgui-b0iei`).
+
 ### Protected windows and `allowSelf`
 
 *(ADR-0002)*

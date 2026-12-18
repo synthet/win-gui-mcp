@@ -22,6 +22,7 @@ Large PDF sources are **not tracked** in this repository. If you have local copi
 |---------------|---------------------|
 | [open-source-windows-gui-control-for-ai-agents.pdf](open-source-windows-gui-control-for-ai-agents.pdf) | [deep-research-report.md](deep-research-report.md) |
 | [RESEARCH.pdf](RESEARCH.pdf) | [design-research.md](design-research.md) (likely source) |
+| [agent-transcript-findings-2026-11.md](agent-transcript-findings-2026-11.md) | What went wrong when agents used win-gui-mcp (Oct–Nov 2026 transcripts), root causes and fix status |
 
 Redirect notes for old paths: [../deep-research-report.md](../deep-research-report.md), [../open-source-windows-gui-control-for-ai-agents.pdf.md](../open-source-windows-gui-control-for-ai-agents.pdf.md).
 
