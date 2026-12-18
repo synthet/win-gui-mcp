@@ -418,7 +418,7 @@ public sealed class WindowEnumerator
         }
     }
 
-    /// <summary>Taps a key that does nothing, alone or inside an Alt tap, so Windows lets this process switch windows.</summary>
+    /// <summary>Taps an unassigned key, alone or inside an Alt tap, so Windows lets this process switch windows.</summary>
     private static void SendUnlockTap(bool withAlt)
     {
         InputBoundary.ThrowIfInteractiveDesktop();
