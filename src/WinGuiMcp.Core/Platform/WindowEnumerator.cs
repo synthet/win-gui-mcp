@@ -94,14 +94,17 @@ public sealed class WindowEnumerator
             NativeMethods.ShowWindow(handle, NativeMethods.SW_SHOW);
             NativeMethods.BringWindowToTop(handle);
 
-            // ALT trick helps bypass foreground lock on some Windows versions.
-            SendAltTap();
+            // Windows may refuse the switch until this process has sent input (the foreground lock). Alt comes last:
+            // an Alt tap can move the focus to the app's menu bar, and the next keys would then pick menu items.
             if (!NativeMethods.SetForegroundWindow(handle))
             {
-                SendAltTap();
-                NativeMethods.SetForegroundWindow(handle);
+                SendUnlockTap(withAlt: false);
+                if (!NativeMethods.SetForegroundWindow(handle))
+                {
+                    SendUnlockTap(withAlt: true);
+                    NativeMethods.SetForegroundWindow(handle);
+                }
             }
-
         }
         finally
         {
@@ -415,22 +418,22 @@ public sealed class WindowEnumerator
         }
     }
 
-    private static void SendAltTap()
+    /// <summary>Taps a key that does nothing, alone or inside an Alt tap, so Windows lets this process switch windows.</summary>
+    private static void SendUnlockTap(bool withAlt)
     {
         InputBoundary.ThrowIfInteractiveDesktop();
 
-        var down = new NativeMethods.INPUT
+        NativeMethods.INPUT[] tap = [Key(NativeMethods.VK_UNASSIGNED, 0), Key(NativeMethods.VK_UNASSIGNED, NativeMethods.KEYEVENTF_KEYUP)];
+        NativeMethods.INPUT[] inputs = withAlt
+            ? [Key(NativeMethods.VK_MENU, 0), .. tap, Key(NativeMethods.VK_MENU, NativeMethods.KEYEVENTF_KEYUP)]
+            : tap;
+        _ = NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.INPUT>());
+
+        static NativeMethods.INPUT Key(ushort vk, uint flags) => new()
         {
             Type = NativeMethods.INPUT_KEYBOARD,
-            U = new NativeMethods.InputUnion
-            {
-                Keyboard = new NativeMethods.KEYBDINPUT { wVk = NativeMethods.VK_MENU }
-            }
+            U = new NativeMethods.InputUnion { Keyboard = new NativeMethods.KEYBDINPUT { wVk = vk, dwFlags = flags } }
         };
-        var up = down;
-        up.U.Keyboard.dwFlags = NativeMethods.KEYEVENTF_KEYUP;
-        _ = NativeMethods.SendInput(1, [down], System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
-        _ = NativeMethods.SendInput(1, [up], System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
     }
 
     private static string GetProcessName(int pid)
