@@ -169,7 +169,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.PressKey(key, handle, count, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "screenshot", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Captures a window or full screen (automatically falls back to PrintWindow / Desktop DC for GPU/DirectX windows).")]
+    [Description("Captures a window or full screen and returns the PNG as an image block, with origin and scale in the JSON: screen x = origin.x + round(imageX / scale). Falls back to PrintWindow / Desktop DC for GPU/DirectX windows.")]
     public Task<CallToolResult> Screenshot(
         int? handle = null,
         int? regionX = null,

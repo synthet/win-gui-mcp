@@ -558,7 +558,6 @@ Captures a window or full screen.
 ```json
 {
   "ok": true,
-  "imageBase64": "…",
   "mimeType": "image/png",
   "width": 1024,
   "height": 768,
@@ -571,7 +570,9 @@ Captures a window or full screen.
 }
 ```
 
-The result is one JSON text block plus the same object as `structuredContent`; there is no MCP image block.
+The MCP result has two content blocks: an `image` block with the PNG, then a text block with the JSON above, which is also the `structuredContent`. `execute_tool` returns the same shape.
+
+**Breaking change** (`wgui-ogs3n`): the JSON no longer contains `imageBase64`. Clients that read it must read the `data` field of the `image` block instead. In-process callers, such as scenario steps, still get `imageBase64`.
 
 **Metadata** *(ADR-0002)*:
 
@@ -583,7 +584,7 @@ The result is one JSON text block plus the same object as `structuredContent`; t
 
 **`frameHash`** *(ADR-0002; not yet implemented — `wgui-4mx5e`)*: 256-bit dHash of the returned image (17×16 grayscale), 64 hex chars. Two frames whose Hamming distance is ≤ 3 count as unchanged (`region-stable`, `scroll.changed`).
 
-**`outputPath`** *(ADR-0002; not yet implemented — `wgui-7zzf7`)*: writes the PNG instead of returning `imageBase64`. The path must end in `.png`; relative paths resolve under the capture root (`WINGUI_CAPTURE_ROOT`, default `%LOCALAPPDATA%\WinGuiMcp\captures`); after full-path normalization the file must lie inside that root, else `InvalidArgument` and nothing is written. An existing file is overwritten. The result replaces `imageBase64` with `path`, `bytes` and `sha256`; other fields are unchanged. Scenario steps apply the same `.png` rule; relative paths go in the run folder and must stay inside it after normalization (no `..` escape), and an absolute path must lie inside the capture root ([scenarios.md](scenarios.md)).
+**`outputPath`** *(ADR-0002; not yet implemented — `wgui-7zzf7`)*: writes the PNG instead of returning the `image` block. The path must end in `.png`; relative paths resolve under the capture root (`WINGUI_CAPTURE_ROOT`, default `%LOCALAPPDATA%\WinGuiMcp\captures`); after full-path normalization the file must lie inside that root, else `InvalidArgument` and nothing is written. An existing file is overwritten. The result has no `image` block and adds `path`, `bytes` and `sha256`; other fields are unchanged. Scenario steps apply the same `.png` rule; relative paths go in the run folder and must stay inside it after normalization (no `..` escape), and an absolute path must lie inside the capture root ([scenarios.md](scenarios.md)).
 
 **Execution:** Windows.Graphics.Capture (WGC) per-window, then `PrintWindow(PW_RENDERFULLCONTENT)`, then a crop of the desktop at the window rect when both come back blank. Phase 2: DXGI for full-screen games.
 

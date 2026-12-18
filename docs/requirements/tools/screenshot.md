@@ -6,13 +6,13 @@ Schema: [tools.md#screenshot](../../tools.md#screenshot).
 
 ---
 
-### TR-P1-TOOL-Screenshot-001 - PNG base64 output
+### TR-P1-TOOL-Screenshot-001 - PNG image block output
 
 **Priority:** Must  
 **Depends on:** TR-P1-MOD-WindowCapture-001, TR-P1-MOD-WindowCapture-002  
 **Spec refs:** [tools.md#screenshot](../../tools.md#screenshot)
 
-**Requirement:** Tool SHALL return imageBase64, mimeType image/png, width, height. WGC primary, BitBlt fallback.
+**Requirement:** Tool SHALL return the PNG as an MCP `image` content block and the metadata (mimeType image/png, width, height, origin, scale) as JSON without the pixels (`wgui-ogs3n`). WGC primary, BitBlt fallback.
 
 **Acceptance criteria:**
 - [ ] Window handle capture matches visible window bounds.
