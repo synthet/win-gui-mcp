@@ -86,13 +86,31 @@ public sealed class LaunchWindowChoiceTests
 
     [Theory]
     [InlineData("calc.exe", "calc")]
-    [InlineData("ms-settings:", "")]
+    [InlineData("ms-settings:", "explorer")]    // LaunchApp opens Settings through explorer.exe
     public void Fallback_ignores_a_frame_host_window_of_another_app(string path, string hint)
     {
         var photos = W(900, "ApplicationFrameHost", title: "Photos", foreground: true);
         var r = WindowEnumerator.ChooseLaunchWindow([photos], new HashSet<int> { 900 }, NoneProtected,
             Normal, allowExisting: true, path, null, -1, hint);
         Assert.Null(r);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Settings_never_resolves_to_an_explorer_window(bool existing)
+    {
+        var folder = W(900, "explorer", title: "Documents", foreground: true, pid: 100);
+        var settings = W(901, "ApplicationFrameHost", title: "Window", pid: 300);
+        var before = existing ? new HashSet<int> { 900, 901 } : [];
+        WindowEnumerator.WindowTraits Describe(WindowInfo w) => Traits() with { HostedProcess = w.Handle == 901 ? "SystemSettings" : null };
+
+        Assert.Null(WindowEnumerator.ChooseLaunchWindow([folder], before, NoneProtected,
+            Describe, allowExisting: true, "ms-settings:display", null, -1, "explorer"));
+        var r = WindowEnumerator.ChooseLaunchWindow([folder, settings], before, NoneProtected,
+            Describe, allowExisting: true, "ms-settings:display", null, -1, "explorer");
+        Assert.Equal(901, r!.Handle);
+        Assert.Equal(!existing, r.IsNew);
     }
 
     [Theory]

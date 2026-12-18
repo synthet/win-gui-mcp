@@ -401,14 +401,15 @@ public sealed class WindowEnumerator
         if (IsWindowsTerminalPath(path))
             return "WindowsTerminal";
 
+        // Settings is opened through explorer.exe, so the hint would name File Explorer.
+        if (IsSettingsPath(path))
+            return "SystemSettings";
+
         if (!string.IsNullOrWhiteSpace(processNameHint))
             return processNameHint;
 
         if (string.IsNullOrWhiteSpace(path))
             return null;
-
-        if (path.StartsWith("ms-settings", StringComparison.OrdinalIgnoreCase))
-            return "SystemSettings";
 
         return Path.GetFileNameWithoutExtension(path).ToLowerInvariant() switch
         {
