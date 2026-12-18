@@ -442,7 +442,7 @@ public sealed class ToolService
     private static object KeyboardTarget(nint window) =>
         new { handle = (int)window, title = window == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(window) };
 
-    public object Screenshot(int? handle, CaptureRegion? region, double scale)
+    public ScreenshotResponse Screenshot(int? handle, CaptureRegion? region, double scale)
     {
         _session.EnsureNotExpired();
         _session.TouchActivity();
@@ -451,18 +451,17 @@ public sealed class ToolService
             throw new ToolException(ErrorCodes.InvalidArgument, "handle must be a non-zero HWND integer.");
 
         var result = _windowCapture.Capture(handle, region, scale);
-        return new
+        return new ScreenshotResponse
         {
-            ok = true,
-            imageBase64 = result.ImageBase64,
-            mimeType = result.MimeType,
-            width = result.Width,
-            height = result.Height,
-            origin = new { x = result.OriginX, y = result.OriginY },
-            scale = result.Scale,
-            windowRect = result.WindowRect is { } r ? new { x = r.X, y = r.Y, width = r.Width, height = r.Height } : null,
-            captureMethod = result.CaptureMethod,
-            occluded = result.Occluded
+            ImageBase64 = result.ImageBase64,
+            MimeType = result.MimeType,
+            Width = result.Width,
+            Height = result.Height,
+            Origin = new ScreenPoint(result.OriginX, result.OriginY),
+            Scale = result.Scale,
+            WindowRect = result.WindowRect,
+            CaptureMethod = result.CaptureMethod,
+            Occluded = result.Occluded
         };
     }
 

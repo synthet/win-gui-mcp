@@ -365,6 +365,27 @@ public sealed class CaptureResult
 /// <summary>A screen rectangle in physical pixels.</summary>
 public sealed record ScreenRect(int X, int Y, int Width, int Height);
 
+/// <summary>A screen point in physical pixels.</summary>
+public sealed record ScreenPoint(int X, int Y);
+
+/// <summary>
+/// The <c>screenshot</c> result. In-process callers (scenarios, tests) get the PNG as <see cref="ImageBase64"/>;
+/// the MCP layer sends it as an image block and leaves it out of the JSON.
+/// </summary>
+public sealed class ScreenshotResponse
+{
+    public bool Ok { get; } = true;
+    public required string ImageBase64 { get; init; }
+    public required string MimeType { get; init; }
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+    public required ScreenPoint Origin { get; init; }
+    public required double Scale { get; init; }
+    public ScreenRect? WindowRect { get; init; }
+    public required string CaptureMethod { get; init; }
+    public required bool Occluded { get; init; }
+}
+
 public sealed class CaptureFileResult
 {
     public required string Path { get; init; }

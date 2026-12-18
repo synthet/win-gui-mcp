@@ -518,7 +518,7 @@
       "destructive": false,
       "openWorld": false,
       "structured": true,
-      "description": "Captures a window or full screen (automatically falls back to PrintWindow / Desktop DC for GPU/DirectX windows).",
+      "description": "Captures a window or full screen and returns the PNG as an image block, with origin and scale in the JSON: screen x = origin.x \u002B round(imageX / scale). Falls back to PrintWindow / Desktop DC for GPU/DirectX windows.",
       "parameters": [
         {
           "name": "handle",
@@ -1550,7 +1550,7 @@
       "name": "screenshot",
       "plugin": "capture",
       "readOnly": true,
-      "description": "Captures a window or full screen (automatically falls back to PrintWindow / Desktop DC for GPU/DirectX windows).",
+      "description": "Captures a window or full screen and returns the PNG as an image block, with origin and scale in the JSON: screen x = origin.x \u002B round(imageX / scale). Falls back to PrintWindow / Desktop DC for GPU/DirectX windows.",
       "inputSchema": {
         "type": "object",
         "properties": {
