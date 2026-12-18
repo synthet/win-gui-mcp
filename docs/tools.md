@@ -540,7 +540,7 @@ Captures a window or full screen.
     "regionY": { "type": "integer" },
     "regionWidth": { "type": "integer" },
     "regionHeight": { "type": "integer" },
-    "outputPath": { "type": "string", "description": "ADR-0002: write a PNG under the capture root instead of returning base64" },
+    "outputPath": { "type": "string", "description": "ADR-0002: write a PNG under the capture root instead of returning the image block" },
     "scale": {
       "type": "number",
       "default": 1.0,
