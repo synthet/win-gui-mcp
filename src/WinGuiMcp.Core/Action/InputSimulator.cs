@@ -102,12 +102,27 @@ public sealed class InputSimulator
         SendInputs([input]);
     }
 
-    public void TypeUnicode(string text)
+    /// <param name="window">When given, checked before every character: typing stops with <c>FocusFailed</c> once it loses the foreground.</param>
+    public void TypeUnicode(string text, nint? window = null)
     {
         InputBoundary.ThrowIfBlocked(NativeMethods.GetForegroundWindow());
 
-        foreach (var ch in text)
+        for (var i = 0; i < text.Length; i++)
         {
+            var foreground = NativeMethods.GetForegroundWindow();
+            if (window is not null && foreground != window.Value)
+            {
+                throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
+                    new Dictionary<string, object?>
+                    {
+                        ["handle"] = (int)window.Value,
+                        ["sentCount"] = i,
+                        ["foregroundHwnd"] = (int)foreground,
+                        ["foregroundTitle"] = foreground == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(foreground)
+                    });
+            }
+
+            var ch = text[i];
             var down = new NativeMethods.INPUT
             {
                 Type = NativeMethods.INPUT_KEYBOARD,

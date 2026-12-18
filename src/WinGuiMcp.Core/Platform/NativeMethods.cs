@@ -298,6 +298,8 @@ internal static partial class NativeMethods
     public const uint MOUSEEVENTF_HWHEEL = 0x01000;
     public const int WHEEL_DELTA = 120;
     public const byte VK_MENU = 0x12;
+    /// <summary>Unassigned virtual key: apps normally ignore it, but one that waits for any key may react.</summary>
+    public const byte VK_UNASSIGNED = 0xE8;
 
     public const uint DESKTOP_READOBJECTS = 0x0001;
     public const int UOI_NAME = 2;
