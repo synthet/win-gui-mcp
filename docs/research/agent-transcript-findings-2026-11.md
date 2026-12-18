@@ -35,7 +35,7 @@ Background note, not normative. Contracts live in [../tools.md](../tools.md); PR
 | # | Problem | Root cause | Status |
 |---|---------|------------|--------|
 | 1 | Screenshots unusable; agents wrote base64 decoders | PNG embedded as base64 in the JSON text content | Fixed: `origin`/`scale` in #12, MCP `image` block in #23 |
-| 2 | Keys typed into the wrong window (the agent's own terminal, a console) | `type_text` had no `handle`; no foreground check before SendInput | Fixed: foreground verification in #11, protected windows in #13, `ref` focus checks in #18 and #19, `type_text` `handle`, per-repeat checks and `target` in #22 |
+| 2 | Keys typed into the wrong window (the agent's own terminal, a console) | `type_text` had no `handle`; no foreground check before SendInput | Fixed: foreground verification in #11, protected windows in #13, `ref` focus checks in #18 and #19, `type_text` `handle`, per-repeat checks and `target` in #22. Open: with `ref`, or with no target, `type_text` does not re-check the window mid-text (`wgui-ngddi`) |
 | 3 | `launch_app` returned a zero-size helper window (GPUI) | First window owned by the process id was taken in z-order; empty titles replaced by the process name | Fixed: new windows only in #16, candidate ranking in #24 |
 | 4 | `launch_app` timed out on every `wt.exe` launch | Launcher stub exits; the window belongs to another process | Fixed in #24: `wt.exe` is matched to `WindowsTerminal` |
 | 5 | Stale bboxes after a window move (`drag` → `VisibilityMismatch`) | `find_element` reuses the last snapshot; pre-input check uses the cached bbox | Open |
@@ -44,7 +44,7 @@ Background note, not normative. Contracts live in [../tools.md](../tools.md); PR
 | 8 | Generic `InternalError` for invalid UIA state or unsupported properties | Exceptions not mapped to typed codes; `inspect_at` reads properties without fallbacks | Open |
 | 9 | Agents guessed `wait_for` conditions (`window_title_contains`, `window_idle`) | Tool descriptions are one line and list no valid values | Mitigated: the server instructions list the conditions |
 | 10 | Context menus and tray icons not reachable | Popup menus missing from `list_windows`; no tray tool | Open |
-| 11 | Snapshot crashed on `Infinity` coordinates | Non-finite doubles in bounding boxes | Fixed earlier (named float literals allowed); values still serialize as strings |
+| 11 | Snapshot crashed on `Infinity` coordinates | Non-finite doubles in bounding boxes | Fixed in commit 9b7444c (no pull request): bounding boxes are clamped integers, non-finite range values become null |
 | 12 | `get_properties` and `find_element` return no bbox | Envelope omits bounding rectangles | Open |
 
 ## Environment lessons (not server bugs)

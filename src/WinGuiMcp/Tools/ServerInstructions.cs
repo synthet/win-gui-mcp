@@ -7,7 +7,7 @@ namespace WinGuiMcp.Tools;
 internal static class ServerInstructions
 {
     public const string Text = """
-        WinGuiMcp drives Windows desktop apps through UI Automation. Work from refs, not pixels, when the app exposes them.
+        WinGuiMcp drives Windows desktop apps through UI Automation. Work from refs, not pixels, when the app exposes them. If a tool named here is not in your tool list, call it through `execute_tool`.
 
         Loop: `list_windows` or `launch_app`, then `snapshot` or `find_element`, act by ref, then verify with `get_text`, `snapshot` or `screenshot`.
 
