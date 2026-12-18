@@ -1,3 +1,4 @@
+using System.Drawing;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Platform;
 
@@ -50,5 +51,44 @@ public class CaptureMetadataTests
         Assert.False(WindowCapture.Overlaps(target, []));
         Assert.False(WindowCapture.Overlaps(target, [R(600, 100, 900, 400), R(100, 400, 500, 600)]));   // beside, touching edge
         Assert.True(WindowCapture.Overlaps(target, [R(600, 100, 900, 400), R(450, 350, 700, 700)]));
+    }
+
+    /// <summary>The documented mapping, origin + px / scale, must hold at the far corner, where a size rounding error is largest.</summary>
+    [Theory]
+    [InlineData(909, 609, 1.0)]
+    [InlineData(909, 609, 0.5)]
+    [InlineData(909, 609, 0.3)]
+    [InlineData(909, 609, 0.2)]
+    [InlineData(909, 609, 0.1)]
+    [InlineData(1919, 1079, 0.3)]
+    [InlineData(1919, 1079, 0.15)]
+    [InlineData(1919, 1079, 0.1)]
+    [InlineData(900, 600, 0.1)]
+    public void ScaledImage_MapsBackWithin2pxAtTheFarCorner(int width, int height, double scale)
+    {
+        var element = new Rectangle(width - 50, height - 50, 40, 40);
+        using var source = new Bitmap(width, height);
+        using (var g = Graphics.FromImage(source))
+        {
+            g.Clear(Color.Black);
+            g.FillRectangle(Brushes.White, element);
+        }
+
+        using var image = WindowCapture.ApplyScale(source, scale, out var imageWidth, out var imageHeight);
+        Assert.Equal((image.Width, image.Height), (imageWidth, imageHeight));
+
+        double sumX = 0, sumY = 0, weight = 0;
+        for (var y = 0; y < image.Height; y++)
+        for (var x = 0; x < image.Width; x++)
+        {
+            double v = image.GetPixel(x, y).R;
+            sumX += v * (x + 0.5);
+            sumY += v * (y + 0.5);
+            weight += v;
+        }
+
+        var applied = WindowCapture.EffectiveScale(scale);
+        Assert.InRange(sumX / weight / applied - (element.X + 20), -2, 2);
+        Assert.InRange(sumY / weight / applied - (element.Y + 20), -2, 2);
     }
 }

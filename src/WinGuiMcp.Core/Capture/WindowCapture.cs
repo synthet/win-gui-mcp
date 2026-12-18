@@ -322,7 +322,12 @@ public sealed class WindowCapture
         return cropped;
     }
 
-    private static Bitmap ApplyScale(Bitmap source, double scale, out int width, out int height)
+    /// <summary>
+    /// Downscales by exactly <paramref name="scale"/>. The image size is rounded down to whole pixels, so the drawing
+    /// is clipped at the right and bottom edges rather than stretched to fit: stretching would break the documented
+    /// mapping <c>origin + px / scale</c>.
+    /// </summary>
+    internal static Bitmap ApplyScale(Bitmap source, double scale, out int width, out int height)
     {
         if (EffectiveScale(scale) >= 1.0)
         {
@@ -335,7 +340,7 @@ public sealed class WindowCapture
         height = Math.Max(1, (int)(source.Height * scale));
         var scaled = new Bitmap(width, height);
         using var g = Graphics.FromImage(scaled);
-        g.DrawImage(source, 0, 0, width, height);
+        g.DrawImage(source, new RectangleF(0, 0, (float)(source.Width * scale), (float)(source.Height * scale)));
         return scaled;
     }
 }
