@@ -62,12 +62,15 @@ public class LaunchAppNewWindowGateTests(ITestOutputHelper output)
             launchedApp.TrackHandle(handle);
         Thread.Sleep(1000);   // let the app's window settle inside the frame
 
-        var window = Assert.Single(new WindowEnumerator().ListWindows(null, includeMinimized: true), w => w.Handle == handle);
+        // Calculator's own window starts as a top-level window and then moves into the frame, so look at its root.
+        var root = (int)NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT);
+        output.WriteLine($"launched={launch}, root={root}");
+        var window = Assert.Single(new WindowEnumerator().ListWindows(null, includeMinimized: true), w => w.Handle == root);
         var traits = WindowEnumerator.DescribeWindow(window);
         output.WriteLine($"branch: process={window.ProcessName}, hosted={traits.HostedProcess}");
-        var found = WindowEnumerator.ChooseLaunchWindow([window], new HashSet<int> { handle }, _ => false,
+        var found = WindowEnumerator.ChooseLaunchWindow([window], new HashSet<int> { root }, _ => false,
             WindowEnumerator.DescribeWindow, allowExisting: true, "calc.exe", null, -1, "calc");
-        Assert.Equal(handle, found?.Handle);
+        Assert.Equal(root, found?.Handle);
         Assert.False(found!.IsNew);
     }
 
