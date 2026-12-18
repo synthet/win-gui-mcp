@@ -200,7 +200,7 @@ public sealed class WindowEnumerator
         while (DateTime.UtcNow < deadline)
         {
             var windows = ListWindows(null, includeMinimized: true);
-            var match = ChooseLaunchWindow(windows, before, isProtected, allowExisting: false, path, appUserModelId, processId, processNameHint);
+            var match = ChooseLaunchWindow(windows, before, isProtected, DescribeWindow, allowExisting: false, path, appUserModelId, processId, processNameHint);
             if (match is not null)
                 return match;
 
@@ -212,7 +212,8 @@ public sealed class WindowEnumerator
                     !process.HasExited &&
                     process.MainWindowHandle != IntPtr.Zero &&
                     !before.Contains((int)process.MainWindowHandle) &&
-                    !isProtected(process.MainWindowHandle))
+                    !isProtected(process.MainWindowHandle) &&
+                    WindowArea(process.MainWindowHandle) > 0)
                 {
                     var handle = process.MainWindowHandle;
                     return new LaunchResult
@@ -231,7 +232,7 @@ public sealed class WindowEnumerator
             Thread.Sleep(200);
         }
 
-        var existing = ChooseLaunchWindow(ListWindows(null, includeMinimized: true), before, isProtected, allowExisting: true,
+        var existing = ChooseLaunchWindow(ListWindows(null, includeMinimized: true), before, isProtected, DescribeWindow, allowExisting: true,
             path, appUserModelId, processId, processNameHint);
         if (existing is not null)
             return existing;
@@ -252,15 +253,17 @@ public sealed class WindowEnumerator
     }
 
     /// <summary>
-    /// Picks the launched window from <paramref name="windows"/>, skipping protected ones. With
+    /// Picks the launched window from <paramref name="windows"/>, skipping protected and zero-size ones. With
     /// <paramref name="allowExisting"/> false only windows absent from <paramref name="before"/> count. With it true
     /// (the fallback after the wait) windows of the expected process count too, marked <c>IsNew = false</c>; the
     /// title hint is not used then, since a title alone does not show which process owns the window.
     /// </summary>
     internal static LaunchResult? ChooseLaunchWindow(IReadOnlyList<WindowInfo> windows, IReadOnlySet<int> before, Func<nint, bool> isProtected,
-        bool allowExisting, string? path, string? appUserModelId, int launcherPid, string processNameHint)
+        Func<WindowInfo, WindowTraits> describe, bool allowExisting, string? path, string? appUserModelId, int launcherPid, string processNameHint)
     {
-        var candidates = windows.Where(w => !isProtected(w.Handle) && (allowExisting || !before.Contains(w.Handle))).ToList();
+        var candidates = RankLaunchCandidates(windows
+            .Where(w => !isProtected(w.Handle) && (allowExisting || !before.Contains(w.Handle)))
+            .Select(w => (w, describe(w))));
         var match = FindLaunchedWindow(candidates, path, appUserModelId, launcherPid, processNameHint, useTitleHint: !allowExisting);
         if (match is null)
             return null;
@@ -269,6 +272,41 @@ public sealed class WindowEnumerator
             : match;
     }
 
+    /// <summary>What tells an app's main window from its helper windows.</summary>
+    internal readonly record struct WindowTraits(long Area, bool IsCloaked, bool IsToolWindow, bool HasTitle);
+
+    /// <summary>
+    /// Drops zero-size windows and puts the most likely main window first. Foreground ranks above area because apps
+    /// that restore a session (Windows 11 Notepad) open older, larger windows next to the new one.
+    /// </summary>
+    internal static IReadOnlyList<WindowInfo> RankLaunchCandidates(IEnumerable<(WindowInfo Window, WindowTraits Traits)> candidates) =>
+        candidates
+            .Where(c => c.Traits.Area > 0)
+            .OrderBy(c => c.Traits.IsCloaked)
+            .ThenBy(c => c.Traits.IsToolWindow)
+            .ThenByDescending(c => c.Traits.HasTitle)
+            .ThenBy(c => c.Window.IsMinimized)
+            .ThenByDescending(c => c.Window.IsForeground)
+            .ThenByDescending(c => c.Traits.Area)
+            .ThenByDescending(c => c.Window.Handle)
+            .Select(c => c.Window)
+            .ToList();
+
+    private static WindowTraits DescribeWindow(WindowInfo window)
+    {
+        nint hwnd = window.Handle;
+        var cloaked = NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out int value, sizeof(int)) == 0 && value != 0;
+        var toolWindow = (NativeMethods.GetWindowLongW(hwnd, NativeMethods.GWL_EXSTYLE) & NativeMethods.WS_EX_TOOLWINDOW) != 0;
+        // ListWindows shows the process name for an untitled window, so read the real title.
+        return new WindowTraits(WindowArea(hwnd), cloaked, toolWindow, !string.IsNullOrWhiteSpace(GetWindowTitle(hwnd)));
+    }
+
+    private static long WindowArea(nint hwnd) =>
+        NativeMethods.GetWindowRect(hwnd, out var r)
+            ? (long)Math.Max(0, r.Right - r.Left) * Math.Max(0, r.Bottom - r.Top)
+            : 0;
+
+    /// <param name="windows">Candidates, best first (<see cref="RankLaunchCandidates"/>).</param>
     private static LaunchResult? FindLaunchedWindow(IReadOnlyList<WindowInfo> windows, string? path, string? appUserModelId, int launcherPid,
         string processNameHint, bool useTitleHint)
     {
@@ -282,13 +320,7 @@ public sealed class WindowEnumerator
         var expectedProcess = ResolveExpectedProcessName(path, appUserModelId, processNameHint);
         if (!string.IsNullOrEmpty(expectedProcess))
         {
-            var byProcess = windows
-                .Where(w => w.ProcessName.Equals(expectedProcess, StringComparison.OrdinalIgnoreCase) ||
-                            w.ProcessName.Contains(expectedProcess, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(w => w.IsMinimized)
-                .ThenByDescending(w => w.IsForeground)
-                .ThenByDescending(w => w.Handle)
-                .FirstOrDefault();
+            var byProcess = windows.FirstOrDefault(w => w.ProcessName.Contains(expectedProcess, StringComparison.OrdinalIgnoreCase));
 
             if (byProcess is not null)
                 return ToLaunchResult(byProcess);
@@ -296,11 +328,7 @@ public sealed class WindowEnumerator
 
         if (IsCalculatorPath(path) || IsSettingsPath(path))
         {
-            var frameHost = windows
-                .Where(w => w.ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(w => w.IsMinimized)
-                .ThenByDescending(w => w.IsForeground)
-                .FirstOrDefault();
+            var frameHost = windows.FirstOrDefault(w => w.ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase));
 
             if (frameHost is not null)
                 return ToLaunchResult(frameHost);
@@ -309,10 +337,7 @@ public sealed class WindowEnumerator
         var titleHint = useTitleHint ? ResolveTitleHint(path) : null;
         if (!string.IsNullOrEmpty(titleHint))
         {
-            var byTitle = windows
-                .Where(w => w.Title.Contains(titleHint, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(w => w.IsForeground)
-                .FirstOrDefault();
+            var byTitle = windows.FirstOrDefault(w => w.Title.Contains(titleHint, StringComparison.OrdinalIgnoreCase));
 
             if (byTitle is not null)
                 return ToLaunchResult(byTitle);
@@ -338,6 +363,10 @@ public sealed class WindowEnumerator
 
     private static string? ResolveExpectedProcessName(string? path, string? appUserModelId, string processNameHint)
     {
+        // wt.exe only starts WindowsTerminal.exe and exits, so its own name never owns the window.
+        if (IsWindowsTerminalPath(path))
+            return "WindowsTerminal";
+
         if (!string.IsNullOrWhiteSpace(processNameHint))
             return processNameHint;
 
@@ -376,6 +405,10 @@ public sealed class WindowEnumerator
     private static bool IsCalculatorPath(string? path) =>
         !string.IsNullOrWhiteSpace(path) &&
         Path.GetFileName(path).Equals("calc.exe", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsWindowsTerminalPath(string? path) =>
+        !string.IsNullOrWhiteSpace(path) &&
+        Path.GetFileNameWithoutExtension(path).Equals("wt", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSettingsPath(string? path) =>
         !string.IsNullOrWhiteSpace(path) &&

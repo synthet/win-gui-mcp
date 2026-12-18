@@ -12,6 +12,10 @@ public sealed class LaunchWindowChoiceTests
         new() { Handle = handle, Title = title, ProcessName = process, Pid = pid, IsForeground = foreground, IsMinimized = false };
 
     private static readonly Func<nint, bool> NoneProtected = _ => false;
+    private static readonly Func<WindowInfo, WindowEnumerator.WindowTraits> Normal = _ => Traits();
+
+    private static WindowEnumerator.WindowTraits Traits(long area = 800 * 600, bool cloaked = false, bool tool = false, bool title = true) =>
+        new(area, cloaked, tool, title);
 
     // The old choice preferred the foreground, highest-handle window of the process, which is the existing one here.
     private static readonly WindowInfo Existing = W(900, "Notepad", foreground: true, pid: 100);
@@ -21,7 +25,7 @@ public sealed class LaunchWindowChoiceTests
     public void New_window_wins_over_an_existing_window_of_the_same_process()
     {
         var r = WindowEnumerator.ChooseLaunchWindow([Existing, Fresh], new HashSet<int> { 900 }, NoneProtected,
-            allowExisting: false, "notepad.exe", null, launcherPid: -1, processNameHint: "");
+            Normal, allowExisting: false, "notepad.exe", null, launcherPid: -1, processNameHint: "");
         Assert.NotNull(r);
         Assert.Equal(500, r.Handle);
         Assert.True(r.IsNew);
@@ -31,7 +35,7 @@ public sealed class LaunchWindowChoiceTests
     public void While_waiting_an_existing_window_is_not_returned()
     {
         var r = WindowEnumerator.ChooseLaunchWindow([Existing], new HashSet<int> { 900 }, NoneProtected,
-            allowExisting: false, "notepad.exe", null, -1, "");
+            Normal, allowExisting: false, "notepad.exe", null, -1, "");
         Assert.Null(r);
     }
 
@@ -39,7 +43,7 @@ public sealed class LaunchWindowChoiceTests
     public void After_the_wait_an_existing_window_of_the_process_is_returned_with_isNew_false()
     {
         var r = WindowEnumerator.ChooseLaunchWindow([Existing], new HashSet<int> { 900 }, NoneProtected,
-            allowExisting: true, "notepad.exe", null, -1, "");
+            Normal, allowExisting: true, "notepad.exe", null, -1, "");
         Assert.NotNull(r);
         Assert.Equal(900, r.Handle);
         Assert.False(r.IsNew);
@@ -49,7 +53,7 @@ public sealed class LaunchWindowChoiceTests
     public void Fallback_never_returns_a_protected_window()
     {
         var r = WindowEnumerator.ChooseLaunchWindow([Existing], new HashSet<int> { 900 }, h => h == 900,
-            allowExisting: true, "notepad.exe", null, -1, "");
+            Normal, allowExisting: true, "notepad.exe", null, -1, "");
         Assert.Null(r);
     }
 
@@ -57,7 +61,7 @@ public sealed class LaunchWindowChoiceTests
     public void A_new_protected_window_is_skipped()
     {
         var r = WindowEnumerator.ChooseLaunchWindow([Fresh], new HashSet<int>(), h => h == 500,
-            allowExisting: false, "notepad.exe", null, -1, "");
+            Normal, allowExisting: false, "notepad.exe", null, -1, "");
         Assert.Null(r);
     }
 
@@ -66,7 +70,7 @@ public sealed class LaunchWindowChoiceTests
     {
         var browser = W(700, "msedge", title: "notepad tips - Browser", pid: 300);
         var r = WindowEnumerator.ChooseLaunchWindow([browser], new HashSet<int> { 700 }, NoneProtected,
-            allowExisting: true, "notepad.exe", null, -1, "");
+            Normal, allowExisting: true, "notepad.exe", null, -1, "");
         Assert.Null(r);
     }
 
@@ -74,8 +78,69 @@ public sealed class LaunchWindowChoiceTests
     public void Launcher_pid_window_is_new()
     {
         var r = WindowEnumerator.ChooseLaunchWindow([Existing, Fresh], new HashSet<int> { 900 }, NoneProtected,
-            allowExisting: false, "notepad.exe", null, launcherPid: 200, processNameHint: "");
+            Normal, allowExisting: false, "notepad.exe", null, launcherPid: 200, processNameHint: "");
         Assert.Equal(500, r!.Handle);
         Assert.True(r.IsNew);
+    }
+
+    // wgui-t1saf: helper windows, ranking and wt.exe
+
+    private static int? Best(params (WindowInfo, WindowEnumerator.WindowTraits)[] candidates) =>
+        WindowEnumerator.RankLaunchCandidates(candidates).FirstOrDefault()?.Handle;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_zero_size_window_is_never_returned(bool allowExisting)
+    {
+        // Seen with a GPUI app: a zero-size helper with the launcher's pid came first in z-order.
+        var helper = W(1, "app", title: "app", foreground: true, pid: 200);
+        var main = W(2, "app", title: "App", pid: 200);
+        WindowEnumerator.WindowTraits Describe(WindowInfo w) => w.Handle == 1 ? Traits(area: 0, title: false) : Traits();
+
+        var r = WindowEnumerator.ChooseLaunchWindow([helper, main], new HashSet<int>(), NoneProtected,
+            Describe, allowExisting, "app.exe", null, launcherPid: 200, processNameHint: "app");
+        Assert.Equal(2, r!.Handle);
+        Assert.Null(WindowEnumerator.ChooseLaunchWindow([helper], new HashSet<int>(), NoneProtected,
+            Describe, allowExisting, "app.exe", null, 200, "app"));
+    }
+
+    [Fact]
+    public void Ranking_applies_each_rule_before_the_next()
+    {
+        var big = 4000L * 2000;
+        var min = new WindowInfo { Handle = 1, Title = "a", ProcessName = "app", Pid = 1, IsForeground = false, IsMinimized = true };
+        Assert.Equal(2, Best((W(1, "app", foreground: true), Traits(big, cloaked: true)), (W(2, "app"), Traits(tool: true, title: false))));
+        Assert.Equal(2, Best((W(1, "app", foreground: true), Traits(big, tool: true)), (W(2, "app"), Traits(title: false))));
+        Assert.Equal(2, Best((W(1, "app", foreground: true), Traits(big, title: false)), (W(2, "app"), Traits())));
+        Assert.Equal(2, Best((min, Traits(big)), (W(2, "app"), Traits())));
+        Assert.Equal(2, Best((W(1, "app"), Traits(big)), (W(2, "app", foreground: true), Traits())));
+        Assert.Equal(2, Best((W(9, "app"), Traits(100)), (W(2, "app"), Traits(200))));
+    }
+
+    [Fact]
+    public void A_better_ranked_existing_or_protected_window_does_not_beat_the_new_one()
+    {
+        var windows = new[] { W(1, "app", foreground: true), W(2, "app", foreground: true), W(3, "app") };
+        var r = WindowEnumerator.ChooseLaunchWindow(windows, new HashSet<int> { 1 }, h => h == 2,
+            w => w.Handle == 3 ? Traits(area: 1, cloaked: true, title: false) : Traits(), allowExisting: false, "app.exe", null, -1, "");
+        Assert.Equal(3, r!.Handle);
+        Assert.True(r.IsNew);
+    }
+
+    [Theory]
+    [InlineData("wt.exe", "")]
+    [InlineData("wt", "wt")]
+    [InlineData(@"C:\Users\me\AppData\Local\Microsoft\WindowsApps\wt.exe", "wt")]
+    public void Wt_finds_the_new_Windows_Terminal_window_and_not_an_unrelated_one(string path, string hint)
+    {
+        var unrelated = W(50, "chrome", title: "New tab", foreground: true, pid: 300);
+        var terminal = W(40, "WindowsTerminal", title: "PowerShell", pid: 400);
+
+        var r = WindowEnumerator.ChooseLaunchWindow([unrelated, terminal], new HashSet<int>(), NoneProtected,
+            Normal, allowExisting: false, path, null, launcherPid: 200, processNameHint: hint);
+        Assert.Equal(40, r!.Handle);
+        Assert.Null(WindowEnumerator.ChooseLaunchWindow([unrelated], new HashSet<int>(), NoneProtected,
+            Normal, allowExisting: false, path, null, 200, hint));
     }
 }
