@@ -75,6 +75,45 @@ public sealed class LaunchWindowChoiceTests
     }
 
     [Fact]
+    public void After_the_wait_a_new_window_still_wins_over_a_better_ranked_existing_one()
+    {
+        // The new window can appear after the last poll, and with waitForWindowMs 0 there is no poll at all.
+        var r = WindowEnumerator.ChooseLaunchWindow([Existing, Fresh], new HashSet<int> { 900 }, NoneProtected,
+            Normal, allowExisting: true, "notepad.exe", null, -1, "");
+        Assert.Equal(500, r!.Handle);
+        Assert.True(r.IsNew);
+    }
+
+    [Theory]
+    [InlineData("calc.exe", "calc")]
+    [InlineData("ms-settings:", "")]
+    public void Fallback_ignores_a_frame_host_window_of_another_app(string path, string hint)
+    {
+        var photos = W(900, "ApplicationFrameHost", title: "Photos", foreground: true);
+        var r = WindowEnumerator.ChooseLaunchWindow([photos], new HashSet<int> { 900 }, NoneProtected,
+            Normal, allowExisting: true, path, null, -1, hint);
+        Assert.Null(r);
+    }
+
+    [Theory]
+    [InlineData("CalculatorApp", true, true)]
+    [InlineData("CalculatorApp", false, true)]
+    [InlineData("Microsoft.Photos", true, false)]
+    [InlineData("Microsoft.Photos", false, false)]
+    [InlineData(null, true, false)]    // open before the launch and not identified: not enough
+    [InlineData(null, false, true)]    // just opened: the app's window may not be inside yet
+    public void A_frame_host_window_counts_by_the_app_it_hosts(string? hosted, bool existing, bool returned)
+    {
+        var frame = W(900, "ApplicationFrameHost", title: "Window");
+        var before = existing ? new HashSet<int> { 900 } : [];
+        var r = WindowEnumerator.ChooseLaunchWindow([frame], before, NoneProtected,
+            _ => Traits() with { HostedProcess = hosted }, allowExisting: true, "calc.exe", null, -1, "calc");
+        Assert.Equal(returned ? 900 : null, r?.Handle);
+        if (returned)
+            Assert.Equal(!existing, r!.IsNew);
+    }
+
+    [Fact]
     public void Launcher_pid_window_is_new()
     {
         var r = WindowEnumerator.ChooseLaunchWindow([Existing, Fresh], new HashSet<int> { 900 }, NoneProtected,
