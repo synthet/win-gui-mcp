@@ -103,7 +103,7 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 | `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked` |
 | `launch_app` | `LaunchFailed`, `Timeout` |
 | `wait_for` | `Timeout`, `WindowGone`, `InvalidArgument`, `CaptureFailed` (`region-*`, `wgui-2x3n5`) |
-| `screenshot` | `WindowGone`, `CaptureFailed`, `InvalidArgument` (partial region; `outputPath` outside the capture root or not `.png`, `wgui-7zzf7`) |
+| `screenshot` | `WindowGone`, `CaptureFailed`, `InvalidArgument` (partial region; `outputPath` outside the capture root or not `.png`) |
 
 ## Post-action warnings
 

@@ -66,7 +66,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
             if (!descriptor.ReadOnly && !step.DryRun)
                 Guard(step);
 
-            if (step.Name == "screenshot" && step.Args["outputPath"]?.ToString() is { } outputPath)
+            if (ToolCatalogRegistry.ResolveToolAndArguments(step.Name, null).ResolvedTool == "screenshot" && step.Args["outputPath"]?.ToString() is { } outputPath)
                 return StepResult.Success(await _tools.Dispatcher.InvokeAsync(() => CaptureToFile(step, outputPath), ct).ConfigureAwait(false));
 
             var result = await ToolCatalogRegistry.ExecuteToolAsync(_tools, step.Name, step.Args, step.DryRun, ct).ConfigureAwait(false);

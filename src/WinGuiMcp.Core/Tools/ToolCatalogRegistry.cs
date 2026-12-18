@@ -546,12 +546,7 @@ public static class ToolCatalogRegistry
         "set_value" => tools.SetValue(GetString(args, "ref")!, GetString(args, "value")!, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "hotkey" => tools.Hotkey(GetString(args, "keys")!, GetKeyboardHandle(args), GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "press_key" => tools.PressKey(GetString(args, "key")!, GetKeyboardHandle(args), GetInt(args, "count") ?? 1, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
-        "screenshot" => tools.Screenshot(
-            GetInt(args, "handle"),
-            GetInt(args, "regionX") is not null && GetInt(args, "regionY") is not null && GetInt(args, "regionWidth") is not null && GetInt(args, "regionHeight") is not null
-                ? new CaptureRegion { X = GetInt(args, "regionX")!.Value, Y = GetInt(args, "regionY")!.Value, Width = GetInt(args, "regionWidth")!.Value, Height = GetInt(args, "regionHeight")!.Value }
-                : null,
-            GetDouble(args, "scale") ?? 1.0),
+        "screenshot" => Screenshot(tools, args),
         "toggle" => tools.Toggle(GetString(args, "ref")!, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "select" => tools.Select(GetString(args, "ref")!, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "expand" => tools.Expand(GetString(args, "ref")!, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
@@ -560,6 +555,18 @@ public static class ToolCatalogRegistry
         "inspect_at" => tools.InspectAt(GetInt(args, "x")!.Value, GetInt(args, "y")!.Value),
         _ => throw new ToolException(ErrorCodes.InvalidArgument, $"Unsupported tool '{name}'.")
     };
+
+    private static object Screenshot(ToolService tools, JsonObject args)
+    {
+        var handle = GetInt(args, "handle");
+        var region = GetInt(args, "regionX") is { } x && GetInt(args, "regionY") is { } y && GetInt(args, "regionWidth") is { } width && GetInt(args, "regionHeight") is { } height
+            ? new CaptureRegion { X = x, Y = y, Width = width, Height = height }
+            : null;
+        var scale = GetDouble(args, "scale") ?? 1.0;
+        return GetString(args, "outputPath") is { } outputPath
+            ? tools.ScreenshotToFile(handle, region, scale, outputPath)
+            : tools.Screenshot(handle, region, scale);
+    }
 
     private static void ValidateRequiredArguments(WinGuiToolDescriptor descriptor, JsonObject args)
     {
@@ -667,7 +674,7 @@ public static class ToolCatalogRegistry
             Make("set_value", "action", false, "Sets control value directly via UIA ValuePattern or RangeValuePattern.", """{"type":"object","required":["ref","value"],"properties":{"ref":{"type":"string"},"value":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),
             Make("hotkey", "action", false, "Sends a key chord to the foreground or specified window.", """{"type":"object","required":["keys"],"properties":{"keys":{"type":"string"},"handle":{"type":"integer"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", handleAlias),
             Make("press_key", "action", false, "Presses an individual key (e.g. Tab, Enter, Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight) one or more times.", """{"type":"object","required":["key"],"properties":{"key":{"type":"string"},"handle":{"type":"integer"},"count":{"type":"integer"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", handleAlias),
-            Make("screenshot", "capture", true, "Captures a window or full screen and returns the PNG as an image block, with origin and scale in the JSON: screen x = origin.x + round(imageX / scale). Falls back to PrintWindow / Desktop DC for GPU/DirectX windows.", """{"type":"object","properties":{"handle":{"type":"integer"},"regionX":{"type":"integer"},"regionY":{"type":"integer"},"regionWidth":{"type":"integer"},"regionHeight":{"type":"integer"},"scale":{"type":"number"}}}""", handleAlias),
+            Make("screenshot", "capture", true, "Captures a window or full screen and returns the PNG as an image block, with origin and scale in the JSON: screen x = origin.x + round(imageX / scale). With outputPath it writes the PNG there instead (a .png under the capture root; an existing file is overwritten) and returns path, bytes and sha256. Falls back to PrintWindow / Desktop DC for GPU/DirectX windows.", """{"type":"object","properties":{"handle":{"type":"integer"},"regionX":{"type":"integer"},"regionY":{"type":"integer"},"regionWidth":{"type":"integer"},"regionHeight":{"type":"integer"},"scale":{"type":"number"},"outputPath":{"type":"string"}}}""", handleAlias),
             Make("wait_for", "perception", true, "Waits until a UI or file condition holds or timeout.", """{"type":"object","required":["handle","condition"],"properties":{"handle":{"type":"integer"},"condition":{"type":"string"},"target":{"type":"string"},"timeoutMs":{"type":"integer"},"settleMs":{"type":"integer"},"minBytes":{"type":"integer"},"changedSinceUtc":{"type":"string"}}}""", handleAlias),
             Make("toggle", "action", false, "Toggles a check box or toggle button via TogglePattern.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),
             Make("select", "action", false, "Selects a list item, tab item, or radio button via SelectionItemPattern.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),

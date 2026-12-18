@@ -58,7 +58,8 @@ public sealed class WindowCapture
 
     /// <summary>
     /// Captures like <see cref="Capture"/> but writes a PNG to <paramref name="outputPath"/> instead of
-    /// returning base64 (large captures overflow MCP tool results). Returns path, size and SHA-256.
+    /// returning base64 (large captures overflow MCP tool results). Returns path, size, SHA-256 and the same metadata.
+    /// Callers check the path first (<see cref="CapturePaths"/>).
     /// </summary>
     public CaptureFileResult CaptureToFile(nint? handle, CaptureRegion? region, double scale, string outputPath)
     {
@@ -69,7 +70,9 @@ public sealed class WindowCapture
             if (handle is 0)
                 throw new ToolException(ErrorCodes.InvalidArgument, "handle must be a non-zero HWND integer.");
 
-            using var bitmap = CaptureBitmap(handle, forceMethod: null).Bitmap;
+            var source = CaptureBitmap(handle, forceMethod: null);
+            using var bitmap = source.Bitmap;
+            var (originX, originY) = ImageOrigin(source.OriginX, source.OriginY, region, bitmap.Width, bitmap.Height);
             using var cropped = ApplyRegion(bitmap, region);
             using var scaled = ApplyScale(cropped, scale, out var finalWidth, out var finalHeight);
 
@@ -80,7 +83,20 @@ public sealed class WindowCapture
                 scaled.Save(ms, ImageFormat.Png);
                 File.WriteAllBytes(full, ms.ToArray());
                 var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(ms.ToArray())).ToLowerInvariant();
-                return new CaptureFileResult { Path = full, Width = finalWidth, Height = finalHeight, Sha256 = sha };
+                return new CaptureFileResult
+                {
+                    Path = full,
+                    Width = finalWidth,
+                    Height = finalHeight,
+                    Sha256 = sha,
+                    Bytes = ms.Length,
+                    OriginX = originX,
+                    OriginY = originY,
+                    Scale = EffectiveScale(scale),
+                    CaptureMethod = source.Method,
+                    WindowRect = source.WindowRect,
+                    Occluded = source.Occluded
+                };
             }
         }
         catch (ToolException)
@@ -398,10 +414,34 @@ public sealed class ScreenshotResponse
     public required bool Occluded { get; init; }
 }
 
+/// <summary>The <c>screenshot</c> result with <c>outputPath</c>: the file instead of the pixels.</summary>
+public sealed class ScreenshotFileResponse
+{
+    public bool Ok { get; } = true;
+    public required string Path { get; init; }
+    public required long Bytes { get; init; }
+    public required string Sha256 { get; init; }
+    public required string MimeType { get; init; }
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+    public required ScreenPoint Origin { get; init; }
+    public required double Scale { get; init; }
+    public ScreenRect? WindowRect { get; init; }
+    public required string CaptureMethod { get; init; }
+    public required bool Occluded { get; init; }
+}
+
 public sealed class CaptureFileResult
 {
     public required string Path { get; init; }
     public required int Width { get; init; }
     public required int Height { get; init; }
     public required string Sha256 { get; init; }
+    public required long Bytes { get; init; }
+    public required int OriginX { get; init; }
+    public required int OriginY { get; init; }
+    public required double Scale { get; init; }
+    public required string CaptureMethod { get; init; }
+    public ScreenRect? WindowRect { get; init; }
+    public required bool Occluded { get; init; }
 }

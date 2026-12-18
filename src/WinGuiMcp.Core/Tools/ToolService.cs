@@ -19,6 +19,9 @@ public sealed class ToolService
     private readonly ProtectedWindows _protectedWindows;
     public UiaDispatcher Dispatcher { get; }
 
+    /// <summary>The only folder <see cref="ScreenshotToFile"/> writes to.</summary>
+    public string CaptureRoot { get; init; } = CapturePaths.DefaultRoot;
+
     public ToolService(
         SnapshotSession session,
         WindowEnumerator windowEnumerator,
@@ -455,6 +458,33 @@ public sealed class ToolService
         {
             ImageBase64 = result.ImageBase64,
             MimeType = result.MimeType,
+            Width = result.Width,
+            Height = result.Height,
+            Origin = new ScreenPoint(result.OriginX, result.OriginY),
+            Scale = result.Scale,
+            WindowRect = result.WindowRect,
+            CaptureMethod = result.CaptureMethod,
+            Occluded = result.Occluded
+        };
+    }
+
+    /// <summary>
+    /// <see cref="Screenshot"/> with <c>outputPath</c>: writes the PNG inside <see cref="CaptureRoot"/> and returns the
+    /// same metadata without the pixels. The path is checked before anything is captured.
+    /// </summary>
+    public ScreenshotFileResponse ScreenshotToFile(int? handle, CaptureRegion? region, double scale, string outputPath)
+    {
+        _session.EnsureNotExpired();
+        _session.TouchActivity();
+
+        var path = CapturePaths.ResolveToolOutput(outputPath, CaptureRoot);
+        var result = _windowCapture.CaptureToFile(handle, region, scale, path);
+        return new ScreenshotFileResponse
+        {
+            Path = result.Path,
+            Bytes = result.Bytes,
+            Sha256 = result.Sha256,
+            MimeType = "image/png",
             Width = result.Width,
             Height = result.Height,
             Origin = new ScreenPoint(result.OriginX, result.OriginY),

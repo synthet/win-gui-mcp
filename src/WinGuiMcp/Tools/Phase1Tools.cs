@@ -170,14 +170,15 @@ public sealed class Phase1Tools
         Execute(() => _tools.PressKey(key, handle, count, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "screenshot", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Captures a window or full screen and returns the PNG as an image block, with origin and scale in the JSON: screen x = origin.x + round(imageX / scale). Falls back to PrintWindow / Desktop DC for GPU/DirectX windows.")]
+    [Description("Captures a window or full screen and returns the PNG as an image block, with origin and scale in the JSON: screen x = origin.x + round(imageX / scale). With outputPath it writes the PNG there instead (a .png under the capture root; an existing file is overwritten) and returns path, bytes and sha256. Falls back to PrintWindow / Desktop DC for GPU/DirectX windows.")]
     public Task<CallToolResult> Screenshot(
         int? handle = null,
         int? regionX = null,
         int? regionY = null,
         int? regionWidth = null,
         int? regionHeight = null,
-        double scale = 1.0) =>
+        double scale = 1.0,
+        string? outputPath = null) =>
         Execute(() =>
         {
             Capture.CaptureRegion? region = null;
@@ -195,7 +196,9 @@ public sealed class Phase1Tools
                 };
             }
 
-            return _tools.Screenshot(handle, region, scale);
+            return outputPath is null
+                ? _tools.Screenshot(handle, region, scale)
+                : _tools.ScreenshotToFile(handle, region, scale, outputPath);
         });
 
     [McpServerTool(Name = "wait_for", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
