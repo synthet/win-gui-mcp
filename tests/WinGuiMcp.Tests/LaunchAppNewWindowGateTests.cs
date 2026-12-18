@@ -50,6 +50,38 @@ public class LaunchAppNewWindowGateTests(ITestOutputHelper output)
         }
     }
 
+    // wgui-t1saf: wt.exe hands off to WindowsTerminal and exits. Launches only; no input. Returns early when Windows
+    // Terminal is missing or already running, so the cleanup can never close a terminal the user has open.
+    [Fact]
+    public void WtLaunch_ReturnsTheNewWindowsTerminalWindow()
+    {
+        if (System.Diagnostics.Process.GetProcessesByName("WindowsTerminal").Length > 0)
+        {
+            output.WriteLine("branch: not run, Windows Terminal is already open");
+            return;
+        }
+
+        using var tools = TestServiceFactoryExtensions.CreateDisposable();
+        using var launchedApp = new LaunchedAppScope();
+        object launch;
+        try
+        {
+            launch = tools.Service.LaunchApp("wt.exe", null, null, 15000);
+        }
+        catch (ToolException ex) when (ex.Error.Code == ErrorCodes.LaunchFailed)
+        {
+            output.WriteLine("branch: not run, wt.exe is not installed");
+            return;
+        }
+
+        launchedApp.Track(launch);
+        var result = Json(launch);
+        output.WriteLine($"branch: {result}");
+        Assert.True(result.GetProperty("isNew").GetBoolean());
+        using var owner = System.Diagnostics.Process.GetProcessById(result.GetProperty("pid").GetInt32());
+        Assert.Equal("WindowsTerminal", owner.ProcessName);
+    }
+
     private static JsonElement Json(object result) =>
         JsonDocument.Parse(ToolResponse.Serialize(result)).RootElement.Clone();
 }
