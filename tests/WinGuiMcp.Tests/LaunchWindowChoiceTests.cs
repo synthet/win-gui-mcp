@@ -113,9 +113,43 @@ public sealed class LaunchWindowChoiceTests
         Assert.Equal(!existing, r.IsNew);
     }
 
+    private const string CalculatorUri = @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+
+    [Theory]
+    [InlineData("notepad.exe", null, "notepad", "notepad++", false)]
+    [InlineData("notepad.exe", null, "", "notepad++", false)]
+    [InlineData("notepad.exe", null, "notepad", "Notepad", true)]
+    [InlineData("cmd.exe", null, "cmd", "Microsoft.CmdPal.UI", false)]
+    [InlineData(CalculatorUri, null, "", "Microsoft.Photos", false)]    // the file stem would be "Microsoft"
+    [InlineData(CalculatorUri, null, "explorer", "explorer", false)]    // the shell that starts the app is not the app
+    [InlineData(null, "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "explorer", "explorer", false)]
+    [InlineData("calc.exe", null, "calc", "CalculatorApp", true)]
+    [InlineData("calc.exe", null, "", "CalculatorApp", true)]
+    [InlineData("calc.exe", null, "calc", "LibreCalc", false)]
+    [InlineData("wt.exe", null, "wt", "WindowsTerminal", true)]
+    [InlineData("wt.exe", null, "wt", "WindowsTerminalHelper", false)]
+    public void Fallback_needs_the_exact_process(string? path, string? appUserModelId, string hint, string process, bool returned)
+    {
+        var r = WindowEnumerator.ChooseLaunchWindow([W(900, process, foreground: true)], new HashSet<int> { 900 }, NoneProtected,
+            Normal, allowExisting: true, path, appUserModelId, -1, hint);
+        Assert.Equal(returned ? 900 : null, r?.Handle);
+        if (returned)
+            Assert.False(r!.IsNew);
+    }
+
+    [Fact]
+    public void Fallback_prefers_the_exact_process_over_a_foreground_window_with_a_similar_name()
+    {
+        var r = WindowEnumerator.ChooseLaunchWindow([W(901, "notepad++", foreground: true), W(900, "Notepad")], new HashSet<int> { 900, 901 },
+            NoneProtected, Normal, allowExisting: true, "notepad.exe", null, -1, "notepad");
+        Assert.Equal(900, r!.Handle);
+        Assert.False(r.IsNew);
+    }
+
     [Theory]
     [InlineData("CalculatorApp", true, true)]
     [InlineData("CalculatorApp", false, true)]
+    [InlineData("LibreCalc", true, false)]
     [InlineData("Microsoft.Photos", true, false)]
     [InlineData("Microsoft.Photos", false, false)]
     [InlineData(null, true, false)]    // open before the launch and not identified: not enough

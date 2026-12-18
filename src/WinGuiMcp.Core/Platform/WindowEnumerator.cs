@@ -337,7 +337,8 @@ public sealed class WindowEnumerator
             : 0;
 
     /// <param name="windows">Candidates, best first (<see cref="RankLaunchCandidates"/>).</param>
-    /// <param name="existing">The candidates were open before the launch, so a title or an unidentified frame is not enough.</param>
+    /// <param name="existing">The candidates were open before the launch, so only the exact process counts: a similar name, a title or an
+    /// unidentified frame is not enough.</param>
     private static LaunchResult? FindLaunchedWindow(IReadOnlyList<WindowInfo> windows, Func<WindowInfo, string?> hostedProcess, string? path,
         string? appUserModelId, int launcherPid, string processNameHint, bool existing)
     {
@@ -351,7 +352,9 @@ public sealed class WindowEnumerator
         var expectedProcess = ResolveExpectedProcessName(path, appUserModelId, processNameHint);
         if (!string.IsNullOrEmpty(expectedProcess))
         {
-            var byProcess = windows.FirstOrDefault(w => w.ProcessName.Contains(expectedProcess, StringComparison.OrdinalIgnoreCase));
+            var byProcess = windows.FirstOrDefault(w => existing
+                ? IsExactProcess(w.ProcessName, path, expectedProcess)
+                : w.ProcessName.Contains(expectedProcess, StringComparison.OrdinalIgnoreCase));
 
             if (byProcess is not null)
                 return ToLaunchResult(byProcess);
@@ -362,7 +365,9 @@ public sealed class WindowEnumerator
             var app = IsSettingsPath(path) ? "SystemSettings" : "Calc";
             // A frame that has just opened may not hold its app's window yet.
             var frameHost = windows.FirstOrDefault(w => IsFrameHost(w) &&
-                (hostedProcess(w) is { } hosted ? hosted.Contains(app, StringComparison.OrdinalIgnoreCase) : !existing));
+                (hostedProcess(w) is { } hosted
+                    ? existing ? IsExactProcess(hosted, path, app) : hosted.Contains(app, StringComparison.OrdinalIgnoreCase)
+                    : !existing));
 
             if (frameHost is not null)
                 return ToLaunchResult(frameHost);
@@ -378,6 +383,20 @@ public sealed class WindowEnumerator
         }
 
         return null;
+    }
+
+    /// <summary>Whether <paramref name="processName"/> is the app that was launched, for a window that was already open.</summary>
+    private static bool IsExactProcess(string processName, string? path, string expected)
+    {
+        // A shell: path or an AUMID names a package, and the launcher's name is the shell's: neither identifies the process.
+        if (string.IsNullOrWhiteSpace(path) || (IsShellUri(path) && !IsSettingsPath(path)))
+            return false;
+
+        // calc.exe only starts the Calculator app and exits.
+        if (expected.Equals("calc", StringComparison.OrdinalIgnoreCase))
+            expected = "CalculatorApp";
+
+        return processName.Equals(expected, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool PreferProcessDiscovery(string? path)
