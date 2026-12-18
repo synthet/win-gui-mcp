@@ -55,3 +55,18 @@ Schema: [tools.md#screenshot](../../tools.md#screenshot).
 **Verification:** `(manual)` closed window screenshot.
 
 **Out of scope:** Secure desktop capture.
+
+---
+
+### TR-P2-TOOL-Screenshot-004 - outputPath
+
+**Priority:** Should (Phase 2)  
+**Depends on:** TR-P1-TOOL-Screenshot-001  
+**Spec refs:** [tools.md#screenshot](../../tools.md#screenshot), [security.md#data-handling](../../security.md#data-handling)
+
+**Requirement:** With `outputPath`, the tool SHALL write the PNG inside the capture root and return `path`, `bytes` and `sha256` with the other metadata and no image block ([ADR-0002](../../adr/0002-operator-gaps.md), `wgui-7zzf7`).
+
+**Acceptance criteria:**
+- [ ] A path outside the capture root, or one that is not `.png`, fails with `InvalidArgument` before capturing, and nothing is written.
+
+**Verification:** `ScreenshotOutputPathTests`.

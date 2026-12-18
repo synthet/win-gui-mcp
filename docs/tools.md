@@ -558,7 +558,7 @@ Captures a window or full screen.
     "regionY": { "type": "integer" },
     "regionWidth": { "type": "integer" },
     "regionHeight": { "type": "integer" },
-    "outputPath": { "type": "string", "description": "ADR-0002: write a PNG under the capture root instead of returning the image block" },
+    "outputPath": { "type": "string", "description": "Write a PNG under the capture root instead of returning the image block" },
     "scale": {
       "type": "number",
       "default": 1.0,
@@ -602,7 +602,7 @@ The MCP result has two content blocks: an `image` block with the PNG, then a tex
 
 **`frameHash`** *(ADR-0002; not yet implemented — `wgui-4mx5e`)*: 256-bit dHash of the returned image (17×16 grayscale), 64 hex chars. Two frames whose Hamming distance is ≤ 3 count as unchanged (`region-stable`, `scroll.changed`).
 
-**`outputPath`** *(ADR-0002; not yet implemented — `wgui-7zzf7`)*: writes the PNG instead of returning the `image` block. The path must end in `.png`; relative paths resolve under the capture root (`WINGUI_CAPTURE_ROOT`, default `%LOCALAPPDATA%\WinGuiMcp\captures`); after full-path normalization the file must lie inside that root, else `InvalidArgument` and nothing is written. An existing file is overwritten. The result has no `image` block and adds `path`, `bytes` and `sha256`; other fields are unchanged. Scenario steps apply the same `.png` rule; relative paths go in the run folder and must stay inside it after normalization (no `..` escape), and an absolute path must lie inside the capture root ([scenarios.md](scenarios.md)).
+**`outputPath`** *(ADR-0002)*: writes the PNG instead of returning the `image` block. The path must end in `.png`; relative paths resolve under the capture root (`WINGUI_CAPTURE_ROOT`, default `%LOCALAPPDATA%\WinGuiMcp\captures`); after full-path normalization the file must lie inside that root, else `InvalidArgument` and nothing is written. An existing file is overwritten. The result has no `image` block and adds `path`, `bytes` and `sha256`; other fields are unchanged. Scenario steps apply the same `.png` rule; relative paths go in the run folder and must stay inside it after normalization (no `..` escape), and an absolute path must lie inside the capture root ([scenarios.md](scenarios.md)).
 
 **Execution:** Windows.Graphics.Capture (WGC) per-window, then `PrintWindow(PW_RENDERFULLCONTENT)`, then a crop of the desktop at the window rect when both come back blank. Phase 2: DXGI for full-screen games.
 
