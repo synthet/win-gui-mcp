@@ -12,7 +12,8 @@ using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
 
-// wgui-11fl1: an incomplete or unreadable region must fail. Dropping it captures more than the caller asked for.
+// wgui-11fl1, wgui-hapkw: an incomplete or unreadable region, or an unreadable handle, must fail. Dropping it captures
+// more than the caller asked for.
 public sealed class ScreenshotRegionTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "wgui-11fl1-" + Guid.NewGuid().ToString("N"));
@@ -126,5 +127,70 @@ public sealed class ScreenshotRegionTests : IDisposable
         var result = await new Phase1Tools(Service()).ExecuteTool("screenshot", Args(region, toFile: false), dryRun: true);
         Assert.False(result.IsError);
         Assert.True((await Step(Args(region, toFile: true), dryRun: true)).Ok);
+    }
+
+    public static TheoryData<string, string, bool, bool> BadHandles()
+    {
+        var data = new TheoryData<string, string, bool, bool>();
+        foreach (var name in new[] { "handle", "hwnd", "windowHandle" })
+        foreach (var value in new[] { "\"123\"", "\"\"", "\"0x1A\"", "true", "{}", "[1]" })
+        foreach (var toFile in new[] { false, true })
+        foreach (var dryRun in new[] { false, true })
+            data.Add(name, value, toFile, dryRun);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(BadHandles))]
+    public async Task Execute_tool_refuses_an_unreadable_handle(string name, string value, bool toFile, bool dryRun)
+    {
+        var result = await new Phase1Tools(Service()).ExecuteTool("screenshot", HandleArgs(name, value, toFile), dryRun);
+        Assert.True(result.IsError);
+        Assert.Equal(ErrorCodes.InvalidArgument, Assert.IsType<JsonElement>(result.StructuredContent).GetProperty("code").GetString());
+        Assert.Empty(result.Content.OfType<ImageContentBlock>());
+        Assert.Empty(Files());
+    }
+
+    [Theory]
+    [MemberData(nameof(BadHandles))]
+    public async Task A_scenario_step_refuses_an_unreadable_handle(string name, string value, bool toFile, bool dryRun)
+    {
+        var result = await Step(HandleArgs(name, value, toFile), dryRun);
+        Assert.False(result.Ok);
+        Assert.Equal(ErrorCodes.InvalidArgument, result.ErrorCode);
+        Assert.Empty(Files());
+    }
+
+    /// <summary>No window has handle 1, so WindowGone proves that the handle was used and not dropped.</summary>
+    [Theory]
+    [InlineData("handle", "int")]
+    [InlineData("handle", "long")]
+    [InlineData("handle", "double")]
+    [InlineData("handle", "decimal")]
+    [InlineData("hwnd", "int")]
+    [InlineData("windowHandle", "int")]
+    [InlineData("window_handle", "int")]
+    public async Task A_numeric_handle_is_used_under_every_name(string name, string type)
+    {
+        JsonNode value = type switch
+        {
+            "int" => JsonValue.Create(1), "long" => JsonValue.Create(1L), "double" => JsonValue.Create(1.0), _ => JsonValue.Create(1m)
+        };
+        foreach (var toFile in new[] { false, true })
+        {
+            var args = Args("{}", toFile);
+            args[name] = value.DeepClone();
+            Assert.Equal(ErrorCodes.WindowGone, (await Step((JsonObject)args.DeepClone(), dryRun: false)).ErrorCode);
+            var result = await new Phase1Tools(Service()).ExecuteTool("screenshot", args);
+            Assert.Equal(ErrorCodes.WindowGone, Assert.IsType<JsonElement>(result.StructuredContent).GetProperty("code").GetString());
+            Assert.Empty(Files());
+        }
+    }
+
+    private static JsonObject HandleArgs(string name, string value, bool toFile)
+    {
+        var args = Args("{}", toFile);
+        args[name] = JsonNode.Parse(value);
+        return args;
     }
 }

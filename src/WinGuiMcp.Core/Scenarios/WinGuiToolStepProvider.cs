@@ -114,9 +114,9 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
 
     private JsonNode CaptureToFile(StepInvocation step, string outputPath)
     {
-        var a = step.Args;
+        var a = ToolCatalogRegistry.ResolveToolAndArguments(step.Name, step.Args).NormalizedArguments; // hwnd and the like mean handle
         var path = CapturePaths.ResolveScenarioOutput(outputPath, step.RunDir, CaptureRoot);
-        nint? handle = ScenarioExpression.TryNum(a["handle"], out var h) ? (nint)(long)h : null;
+        nint? handle = ToolCatalogRegistry.ReadScreenshotHandle(a);
         var region = ToolCatalogRegistry.ReadRegion(a);
         var scale = ScenarioExpression.TryNum(a["scale"], out var s) ? s : 1.0;
         if (step.DryRun)

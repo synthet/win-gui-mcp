@@ -488,7 +488,11 @@ public static class ToolCatalogRegistry
 
         ValidateRequiredArguments(descriptor, normArgs);
         if (descriptor.Name == "screenshot")
-            ReadRegion(normArgs); // a dry run must refuse what the real call refuses
+        {
+            // A dry run must refuse what the real call refuses.
+            ReadScreenshotHandle(normArgs);
+            ReadRegion(normArgs);
+        }
 
         if (dryRun)
         {
@@ -561,12 +565,22 @@ public static class ToolCatalogRegistry
 
     private static object Screenshot(ToolService tools, JsonObject args)
     {
-        var handle = GetInt(args, "handle");
+        var handle = ReadScreenshotHandle(args);
         var region = ReadRegion(args);
         var scale = GetDouble(args, "scale") ?? 1.0;
         return GetString(args, "outputPath") is { } outputPath
             ? tools.ScreenshotToFile(handle, region, scale, outputPath)
             : tools.Screenshot(handle, region, scale);
+    }
+
+    /// <summary>The window to capture, or null for the full screen. An unreadable handle must fail: ignoring it would capture the full screen.</summary>
+    internal static int? ReadScreenshotHandle(JsonObject args)
+    {
+        if (args["handle"] is not { } node)
+            return null;
+        return ScenarioExpression.TryNum(node, out var value)
+            ? (int)value
+            : throw new ToolException(ErrorCodes.InvalidArgument, "handle must be an integer HWND.");
     }
 
     /// <summary>
