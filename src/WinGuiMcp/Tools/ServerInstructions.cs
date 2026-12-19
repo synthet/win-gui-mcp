@@ -1,3 +1,5 @@
+using WinGuiMcp.Platform;
+
 namespace WinGuiMcp.Tools;
 
 /// <summary>
@@ -6,6 +8,14 @@ namespace WinGuiMcp.Tools;
 /// </summary>
 internal static class ServerInstructions
 {
+    /// <summary>Added when the server protects no window, so the agent knows that nothing stops input to its own terminal.</summary>
+    public const string NothingProtected =
+        "Always pass `handle` or `ref` to keyboard tools, check a point with `inspect_at` before clicking it, never act on your own terminal or IDE, and tell the user about this warning.";
+
+    /// <param name="warning"><see cref="ProtectedWindows.StartupWarning"/>: clients never see the server's stderr.</param>
+    public static string For(string? warning, bool protectsNothing) =>
+        warning is null ? Text : $"{Text}\n\nWarning: {warning}{(protectsNothing ? " " + NothingProtected : "")}";
+
     public const string Text = """
         WinGuiMcp drives Windows desktop apps through UI Automation. Work from refs, not pixels, when the app exposes them. If a tool named here is not in your tool list, call it through `execute_tool`.
 

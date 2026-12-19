@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 using WinGuiMcp;
+using WinGuiMcp.Platform;
 using WinGuiMcp.Scenarios;
 using WinGuiMcp.Tools;
 
@@ -32,6 +33,9 @@ builder.Services.AddSingleton<Phase1Tools>();
 builder.Services.AddSingleton<ScenarioTools>();
 builder.Services.AddSingleton<CompactDiscoveryTools>();
 
+builder.Services.AddOptions<McpServerOptions>()
+    .Configure<ProtectedWindows>((options, protectedWindows) => options.ServerInstructions = ServerInstructions.For(protectedWindows.StartupWarning, protectedWindows.ProtectsNothing));
+
 var mcpBuilder = builder.Services
     .AddMcpServer(options =>
     {
@@ -40,7 +44,6 @@ var mcpBuilder = builder.Services
             Name = "win-gui-mcp",
             Version = "0.1.0"
         };
-        options.ServerInstructions = ServerInstructions.Text;
     })
     .WithStdioServerTransport();
 

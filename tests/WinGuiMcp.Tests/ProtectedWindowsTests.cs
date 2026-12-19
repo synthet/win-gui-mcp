@@ -64,6 +64,51 @@ public class ProtectedWindowsTests
         Assert.False(pw.IsProtected(0x20));
     }
 
+    // wgui-hvud3: the server reports at startup that it found no host window.
+
+    [Fact]
+    public void MatchEntries_CountsOnlyEntriesWithAnOpenWindow()
+    {
+        var (matched, unmatched) = ProtectedWindows.MatchEntries([0x10, 999999998], ["code", "mispelled"], h => h == 0x10,
+            new HashSet<string> { "code", "notepad" });
+        Assert.Equal(["16", "code"], matched);
+        Assert.Equal(["999999998", "mispelled"], unmatched);
+    }
+
+    [Fact]
+    public void DescribeGap_IsSilentOnlyWhenAHostWindowWasFound()
+    {
+        Assert.Null(ProtectedWindows.DescribeGap(hostFound: true, [], ["mispelled"]));
+
+        var nothing = ProtectedWindows.DescribeGap(false, [], [])!;
+        Assert.Contains("found no window of the terminal or IDE", nothing);
+        Assert.Contains("no window is protected", nothing);
+        Assert.Contains(ProtectedWindows.EnvironmentVariable, nothing);
+
+        var stale = ProtectedWindows.DescribeGap(false, [], ["999999998", "mispelled"])!;
+        Assert.Contains("no window is protected", stale);
+        Assert.Contains("999999998, mispelled", stale);
+
+        var other = ProtectedWindows.DescribeGap(false, ["code"], ["999999998"])!;
+        Assert.Contains("found no window of the terminal or IDE", other);
+        Assert.Contains("(code)", other);
+        Assert.Contains("999999998", other);
+        Assert.DoesNotContain("no window is protected", other);
+    }
+
+    [Theory]
+    [InlineData("999999998")]
+    [InlineData("no-such-app-hvud3")]
+    public void Detect_DoesNotCountAnEntryThatMatchesNoWindow(string configured)
+    {
+        // Whether the test run has a host window depends on who started it.
+        var p = ProtectedWindows.Detect(configured);
+        Assert.Equal(p.StartupWarning is not null, p.ProtectsNothing);
+        if (p.StartupWarning is { } warning)
+            Assert.Contains(configured, warning);
+        Assert.Equal(ProtectedWindows.Detect(null).ProtectsNothing, p.ProtectsNothing);
+    }
+
     [Fact]
     public void Check_RefusesAProtectedTargetUnlessAllowSelf()
     {
