@@ -7,7 +7,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Clicks an element by ref or physical point.",
+      "description": "Clicks an element by ref or physical point. With x, y and handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.",
       "parameters": [
         {
           "name": "ref",
@@ -50,6 +50,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "handle",
+          "type": "Int32?",
+          "optional": true,
+          "default": null
         }
       ]
     },
@@ -129,7 +135,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Drags from a source element or screen coordinates to a target element or screen coordinates.",
+      "description": "Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.",
       "parameters": [
         {
           "name": "sourceRef",
@@ -184,6 +190,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "handle",
+          "type": "Int32?",
+          "optional": true,
+          "default": null
         }
       ]
     },
@@ -571,7 +583,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Scrolls an element via ScrollPattern or mouse wheel at the target coordinates.",
+      "description": "Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.",
       "parameters": [
         {
           "name": "ref",
@@ -614,6 +626,12 @@
           "type": "Boolean",
           "optional": true,
           "default": "False"
+        },
+        {
+          "name": "handle",
+          "type": "Int32?",
+          "optional": true,
+          "default": null
         }
       ]
     },
@@ -1165,7 +1183,7 @@
       "name": "click",
       "plugin": "action",
       "readOnly": false,
-      "description": "Clicks an element by ref (InvokePattern/Point) or physical screen coordinates.",
+      "description": "Clicks an element by ref (InvokePattern/Point) or physical screen coordinates. With x, y and handle, that window is focused and verified first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1189,6 +1207,9 @@
           },
           "allowSelf": {
             "type": "boolean"
+          },
+          "handle": {
+            "type": "integer"
           }
         }
       }
@@ -1257,7 +1278,7 @@
       "name": "drag",
       "plugin": "action",
       "readOnly": false,
-      "description": "Drags from a source element or screen coordinates to a target element or screen coordinates.",
+      "description": "Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1287,6 +1308,9 @@
           },
           "allowSelf": {
             "type": "boolean"
+          },
+          "handle": {
+            "type": "integer"
           }
         }
       }
@@ -1588,7 +1612,7 @@
       "name": "scroll",
       "plugin": "action",
       "readOnly": false,
-      "description": "Scrolls an element via ScrollPattern or mouse wheel at the target coordinates.",
+      "description": "Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1612,6 +1636,9 @@
           },
           "allowSelf": {
             "type": "boolean"
+          },
+          "handle": {
+            "type": "integer"
           }
         }
       }
