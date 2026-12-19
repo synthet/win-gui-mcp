@@ -474,7 +474,8 @@ public static class ToolCatalogRegistry
         string tool,
         JsonObject? arguments = null,
         bool dryRun = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool scenarioStep = false)
     {
         if (string.IsNullOrWhiteSpace(tool))
             throw new ToolException(ErrorCodes.InvalidArgument, "Argument 'tool' is required.");
@@ -488,7 +489,7 @@ public static class ToolCatalogRegistry
 
         ValidateRequiredArguments(descriptor, normArgs);
         if (descriptor.Name == "screenshot")
-            ReadRegion(normArgs); // a dry run must refuse what the real call refuses
+            ValidateScreenshot(normArgs, scenarioDryRun: scenarioStep && dryRun); // a dry run must refuse what the real call refuses
 
         if (dryRun)
         {
@@ -561,7 +562,7 @@ public static class ToolCatalogRegistry
 
     private static object Screenshot(ToolService tools, JsonObject args)
     {
-        var handle = GetInt(args, "handle");
+        var handle = ReadScreenshotHandle(args);
         var region = ReadRegion(args);
         var scale = GetDouble(args, "scale") ?? 1.0;
         return GetString(args, "outputPath") is { } outputPath
@@ -570,12 +571,42 @@ public static class ToolCatalogRegistry
     }
 
     /// <summary>
+    /// Fails on an unreadable handle or a bad region. In a scenario dry run, values that only the real run knows count as
+    /// numbers, so a scenario that saves a handle still passes.
+    /// </summary>
+    internal static void ValidateScreenshot(JsonObject args, bool scenarioDryRun)
+    {
+        if (scenarioDryRun)
+        {
+            args = (JsonObject)args.DeepClone();
+            foreach (var key in RegionKeys.Append("handle"))
+                if (args.ContainsKey(key) && ScenarioEngine.IsUnknownInDryRun(args[key]))
+                    args[key] = 0;
+        }
+
+        ReadScreenshotHandle(args);
+        ReadRegion(args);
+    }
+
+    private static readonly string[] RegionKeys = ["regionX", "regionY", "regionWidth", "regionHeight"];
+
+    /// <summary>The window to capture, or null for the full screen. An unreadable handle must fail: ignoring it would capture the full screen.</summary>
+    internal static int? ReadScreenshotHandle(JsonObject args)
+    {
+        if (args["handle"] is not { } node)
+            return null;
+        return ScenarioExpression.TryNum(node, out var value)
+            ? (int)value
+            : throw new ToolException(ErrorCodes.InvalidArgument, "handle must be an integer HWND.");
+    }
+
+    /// <summary>
     /// The crop from regionX, regionY, regionWidth and regionHeight, or null when all four are absent. An incomplete or
     /// unreadable region must fail: ignoring it would capture more than the caller asked for.
     /// </summary>
     internal static CaptureRegion? ReadRegion(JsonObject args)
     {
-        string[] keys = ["regionX", "regionY", "regionWidth", "regionHeight"];
+        var keys = RegionKeys;
         if (keys.All(k => args[k] is null))
             return null;
 

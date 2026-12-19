@@ -69,7 +69,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
             if (ToolCatalogRegistry.ResolveToolAndArguments(step.Name, null).ResolvedTool == "screenshot" && step.Args["outputPath"]?.ToString() is { } outputPath)
                 return StepResult.Success(await _tools.Dispatcher.InvokeAsync(() => CaptureToFile(step, outputPath), ct).ConfigureAwait(false));
 
-            var result = await ToolCatalogRegistry.ExecuteToolAsync(_tools, step.Name, step.Args, step.DryRun, ct).ConfigureAwait(false);
+            var result = await ToolCatalogRegistry.ExecuteToolAsync(_tools, step.Name, step.Args, step.DryRun, ct, scenarioStep: true).ConfigureAwait(false);
             return StepResult.Success(JsonNode.Parse(ToolResponse.Serialize(result)));
         }
         catch (ToolException ex)
@@ -114,13 +114,17 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
 
     private JsonNode CaptureToFile(StepInvocation step, string outputPath)
     {
-        var a = step.Args;
+        var a = ToolCatalogRegistry.ResolveToolAndArguments(step.Name, step.Args).NormalizedArguments; // hwnd and the like mean handle
         var path = CapturePaths.ResolveScenarioOutput(outputPath, step.RunDir, CaptureRoot);
-        nint? handle = ScenarioExpression.TryNum(a["handle"], out var h) ? (nint)(long)h : null;
+        if (step.DryRun)
+        {
+            ToolCatalogRegistry.ValidateScreenshot(a, scenarioDryRun: true);
+            return new JsonObject { ["ok"] = true, ["dryRun"] = true, ["path"] = path };
+        }
+
+        nint? handle = ToolCatalogRegistry.ReadScreenshotHandle(a);
         var region = ToolCatalogRegistry.ReadRegion(a);
         var scale = ScenarioExpression.TryNum(a["scale"], out var s) ? s : 1.0;
-        if (step.DryRun)
-            return new JsonObject { ["ok"] = true, ["dryRun"] = true, ["path"] = path };
         var r = _capture.CaptureToFile(handle, region, scale, path);
         return new JsonObject { ["ok"] = true, ["path"] = r.Path, ["width"] = r.Width, ["height"] = r.Height, ["sha256"] = r.Sha256 };
     }
