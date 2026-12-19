@@ -53,6 +53,36 @@ public sealed class ToolService
         return hwnd != 0 ? hwnd : NativeMethods.GetForegroundWindow();
     }
 
+    /// <summary>A pointer action's optional <c>handle</c> must be a live, allowed window, also when a ref is given.</summary>
+    private void CheckPointerHandle(int? handle, bool allowSelf, string tool)
+    {
+        if (handle is null)
+            return;
+        _windowEnumerator.ValidateHandle(handle.Value);
+        GuardTarget(handle.Value, allowSelf, tool);
+    }
+
+    internal static void EnsureRefInWindow(string refValue, nint refWindow, int? handle)
+    {
+        if (handle is not null && refWindow != handle.Value)
+            throw new ToolException(ErrorCodes.InvalidArgument, $"ref {refValue} belongs to window {refWindow}, not to handle {handle}. Pass one of them.");
+    }
+
+    /// <summary>
+    /// Sends pointer input at screen coordinates. With <paramref name="handle"/> it focuses that window first and sends
+    /// only if the window still holds the foreground afterwards, else <c>FocusFailed</c>. <paramref name="guardPoints"/>
+    /// runs after the focus change, because focusing can bring another window under the points.
+    /// </summary>
+    internal static void SendToFocusedWindow(nint? handle, Action<nint> focus, Func<nint> foreground, System.Action guardPoints, System.Action send)
+    {
+        if (handle is not null)
+            focus(handle.Value);
+        guardPoints();
+        if (handle is not null)
+            WindowEnumerator.VerifyForeground(handle.Value, switched: false, foreground, Thread.Sleep);
+        send();
+    }
+
     public object ListWindows(string? filter, bool includeMinimized)
     {
         _session.EnsureNotExpired();
@@ -237,9 +267,10 @@ public sealed class ToolService
         return GetPropertiesEnvelope.From(node);
     }
 
-    public object Click(string? refValue, int? pointX, int? pointY, string button, int clickCount, bool includeSnapshot, bool allowSelf = false)
+    public object Click(string? refValue, int? pointX, int? pointY, string button, int clickCount, bool includeSnapshot, bool allowSelf = false, int? handle = null)
     {
         _session.EnsureNotExpired();
+        CheckPointerHandle(handle, allowSelf, "click");
         ActionResult result;
 
         if (!string.IsNullOrEmpty(refValue))
@@ -247,13 +278,15 @@ public sealed class ToolService
             var (windowIndex, _) = RefFormat.Parse(refValue);
             var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
             var entry = _session.RefTable.Resolve(refValue, snapshotId);
+            EnsureRefInWindow(refValue, entry.Hwnd, handle);
             GuardTarget(entry.Hwnd, allowSelf, "click");
             result = _patternExecutor.Click(entry, button, clickCount);
         }
         else if (pointX.HasValue && pointY.HasValue)
         {
-            GuardTarget(WindowAt(pointX.Value, pointY.Value), allowSelf, "click");
-            _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
+            SendToFocusedWindow(handle, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
+                () => GuardTarget(WindowAt(pointX.Value, pointY.Value), allowSelf, "click"),
+                () => _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount));
             result = new ActionResult { Method = "SendInput" };
         }
         else
@@ -274,9 +307,11 @@ public sealed class ToolService
         int? endY,
         string button,
         bool includeSnapshot,
-        bool allowSelf = false)
+        bool allowSelf = false,
+        int? handle = null)
     {
         _session.EnsureNotExpired();
+        CheckPointerHandle(handle, allowSelf, "drag");
         RefEntry? sourceEntry = null;
         RefEntry? targetEntry = null;
 
@@ -284,24 +319,32 @@ public sealed class ToolService
         {
             var (wIdx, _) = RefFormat.Parse(sourceRef);
             sourceEntry = _session.RefTable.Resolve(sourceRef, _session.GetCurrentSnapshotId(wIdx));
+            EnsureRefInWindow(sourceRef, sourceEntry.Hwnd, handle);
         }
 
         if (!string.IsNullOrEmpty(targetRef))
         {
             var (wIdx, _) = RefFormat.Parse(targetRef);
             targetEntry = _session.RefTable.Resolve(targetRef, _session.GetCurrentSnapshotId(wIdx));
+            EnsureRefInWindow(targetRef, targetEntry.Hwnd, handle);
         }
 
-        if (sourceEntry is not null)
-            GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
-        else if (startX.HasValue && startY.HasValue)
-            GuardTarget(WindowAt(startX.Value, startY.Value), allowSelf, "drag");
-        if (targetEntry is not null)
-            GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
-        else if (endX.HasValue && endY.HasValue)
-            GuardTarget(WindowAt(endX.Value, endY.Value), allowSelf, "drag");
-
-        var result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
+        var complete = (sourceEntry is not null || (startX.HasValue && startY.HasValue)) &&
+                       (targetEntry is not null || (endX.HasValue && endY.HasValue));
+        ActionResult result = null!;
+        SendToFocusedWindow(complete ? handle : null, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
+            () =>
+            {
+                if (sourceEntry is not null)
+                    GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
+                else if (startX.HasValue && startY.HasValue)
+                    GuardTarget(WindowAt(startX.Value, startY.Value), allowSelf, "drag");
+                if (targetEntry is not null)
+                    GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
+                else if (endX.HasValue && endY.HasValue)
+                    GuardTarget(WindowAt(endX.Value, endY.Value), allowSelf, "drag");
+            },
+            () => result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, sourceRef ?? targetRef, includeSnapshot);
     }
@@ -313,23 +356,31 @@ public sealed class ToolService
         string direction,
         int amount,
         bool includeSnapshot,
-        bool allowSelf = false)
+        bool allowSelf = false,
+        int? handle = null)
     {
         _session.EnsureNotExpired();
+        CheckPointerHandle(handle, allowSelf, "scroll");
         RefEntry? entry = null;
 
         if (!string.IsNullOrEmpty(refValue))
         {
             var (wIdx, _) = RefFormat.Parse(refValue);
             entry = _session.RefTable.Resolve(refValue, _session.GetCurrentSnapshotId(wIdx));
+            EnsureRefInWindow(refValue, entry.Hwnd, handle);
         }
 
-        if (entry is not null)
-            GuardTarget(entry.Hwnd, allowSelf, "scroll");
-        else if (pointX.HasValue && pointY.HasValue)
-            GuardTarget(WindowAt(pointX.Value, pointY.Value), allowSelf, "scroll");
-
-        var result = _patternExecutor.Scroll(entry, pointX, pointY, direction, amount);
+        var byPoint = entry is null && pointX.HasValue && pointY.HasValue;
+        ActionResult result = null!;
+        SendToFocusedWindow(byPoint ? handle : null, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
+            () =>
+            {
+                if (entry is not null)
+                    GuardTarget(entry.Hwnd, allowSelf, "scroll");
+                else if (byPoint)
+                    GuardTarget(WindowAt(pointX!.Value, pointY!.Value), allowSelf, "scroll");
+            },
+            () => result = _patternExecutor.Scroll(entry, pointX, pointY, direction, amount));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
@@ -348,8 +399,8 @@ public sealed class ToolService
             entry = _session.RefTable.Resolve(refValue, snapshotId);
         }
 
-        if (entry is not null && handle is not null && entry.Hwnd != handle.Value)
-            throw new ToolException(ErrorCodes.InvalidArgument, $"ref {refValue} belongs to window {entry.Hwnd}, not to handle {handle}. Pass one of them.");
+        if (entry is not null)
+            EnsureRefInWindow(entry.Ref, entry.Hwnd, handle);
 
         // Without a ref or handle the text goes to the foreground window, so that is the target.
         var window = entry?.Hwnd ?? handle ?? NativeMethods.GetForegroundWindow();

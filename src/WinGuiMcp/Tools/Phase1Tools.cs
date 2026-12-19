@@ -90,7 +90,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.GetProperties(@ref));
 
     [McpServerTool(Name = "click", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Clicks an element by ref or physical point.")]
+    [Description("Clicks an element by ref or physical point. With x, y and handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.")]
     public Task<CallToolResult> Click(
         string? @ref = null,
         int? x = null,
@@ -98,11 +98,12 @@ public sealed class Phase1Tools
         string button = "left",
         int clickCount = 1,
         bool includeSnapshot = false,
-        bool allowSelf = false) =>
-        Execute(() => _tools.Click(@ref, x, y, button, clickCount, includeSnapshot, allowSelf));
+        bool allowSelf = false,
+        int? handle = null) =>
+        Execute(() => _tools.Click(@ref, x, y, button, clickCount, includeSnapshot, allowSelf, handle));
 
     [McpServerTool(Name = "drag", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Drags from a source element or screen coordinates to a target element or screen coordinates.")]
+    [Description("Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.")]
     public Task<CallToolResult> Drag(
         string? sourceRef = null,
         int? startX = null,
@@ -112,11 +113,12 @@ public sealed class Phase1Tools
         int? endY = null,
         string button = "left",
         bool includeSnapshot = false,
-        bool allowSelf = false) =>
-        Execute(() => _tools.Drag(sourceRef, startX, startY, targetRef, endX, endY, button, includeSnapshot, allowSelf));
+        bool allowSelf = false,
+        int? handle = null) =>
+        Execute(() => _tools.Drag(sourceRef, startX, startY, targetRef, endX, endY, button, includeSnapshot, allowSelf, handle));
 
     [McpServerTool(Name = "scroll", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Scrolls an element via ScrollPattern or mouse wheel at the target coordinates.")]
+    [Description("Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.")]
     public Task<CallToolResult> Scroll(
         string? @ref = null,
         int? x = null,
@@ -124,8 +126,9 @@ public sealed class Phase1Tools
         string direction = "down",
         int amount = 3,
         bool includeSnapshot = false,
-        bool allowSelf = false) =>
-        Execute(() => _tools.Scroll(@ref, x, y, direction, amount, includeSnapshot, allowSelf));
+        bool allowSelf = false,
+        int? handle = null) =>
+        Execute(() => _tools.Scroll(@ref, x, y, direction, amount, includeSnapshot, allowSelf, handle));
 
     [McpServerTool(Name = "type_text", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Types text into a ref, or into the window given by handle (focused and verified first). Without ref or handle, keys go to the foreground window. Falls back to keyboard input if ValuePattern is unavailable or read-only; keyboard results name the receiving window in target.")]

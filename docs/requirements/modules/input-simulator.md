@@ -70,6 +70,7 @@
 
 **Acceptance criteria:**
 - [ ] Point clicks work in physical pixels.
+- [ ] With `handle`, point `click`, `scroll` and `drag` send nothing unless that window holds the foreground (`FocusFailed`, ADR-0002).
 - [ ] Gate docs forbid point-only flows.
 
 **Verification:** `(manual)` Debug click at known coordinate.
