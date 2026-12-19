@@ -47,18 +47,21 @@ public class ServerInstructionsTests
         }
     }
 
-    /// <summary>wgui-hvud3: without a protected window the agent is told, because it never sees the server's stderr.</summary>
+    /// <summary>wgui-hvud3: the agent gets the startup warning, because it never sees the server's stderr.</summary>
     [Fact]
-    public void TheAgentIsWarnedOnlyWhenNothingIsProtected()
+    public void TheStartupWarningIsPassedOn()
     {
-        Assert.Equal(ServerInstructions.Text + "\n\n" + ServerInstructions.NothingProtected, ServerInstructions.For(ProtectedWindows.None));
-        Assert.Equal(ServerInstructions.Text, ServerInstructions.For(new ProtectedWindows(new Dictionary<nint, string>(), ["code"], h => h, _ => "")));
+        Assert.Equal(ServerInstructions.Text, ServerInstructions.For(null, protectsNothing: false));
+        Assert.Equal(ServerInstructions.Text + "\n\nWarning: some gap.", ServerInstructions.For("some gap.", protectsNothing: false));
+        Assert.Equal(ServerInstructions.Text + "\n\nWarning: some gap. " + ServerInstructions.NothingProtected,
+            ServerInstructions.For("some gap.", protectsNothing: true));
     }
 
-    /// <summary>With nothing configured the result depends on who started the tests; instructions and stderr must agree.</summary>
+    /// <summary>Whether a host window exists depends on who started the tests; instructions and stderr must agree.</summary>
     [Theory]
-    [InlineData("some-app")]
     [InlineData(null)]
+    [InlineData("999999998")]
+    [InlineData("no-such-app-hvud3")]
     public async Task InitializeResult_CarriesTheInstructions(string? configured)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
@@ -85,10 +88,10 @@ public class ServerInstructionsTests
             using var doc = JsonDocument.Parse(line!);
             var sent = doc.RootElement.GetProperty("result").GetProperty("instructions").GetString();
             server.Kill();
-            var warned = (await stderr.WaitAsync(timeout.Token)).Contains(ProtectedWindows.NothingProtectedWarning);
-            if (configured is not null)
-                Assert.False(warned);
-            var expected = warned ? ServerInstructions.For(ProtectedWindows.None) : ServerInstructions.Text;
+            var warning = ProtectedWindows.DescribeGap(hostFound: false, [], configured is null ? [] : [configured]);
+            var warned = (await stderr.WaitAsync(timeout.Token)).Contains("warning: The server found no window");
+            Assert.Equal(ProtectedWindows.Detect(null).ProtectsNothing, warned);
+            var expected = warned ? ServerInstructions.For(warning, protectsNothing: true) : ServerInstructions.Text;
             Assert.Equal(expected.ReplaceLineEndings("\n"), sent!.ReplaceLineEndings("\n"));
         }
         finally

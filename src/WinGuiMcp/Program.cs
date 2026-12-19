@@ -34,7 +34,7 @@ builder.Services.AddSingleton<ScenarioTools>();
 builder.Services.AddSingleton<CompactDiscoveryTools>();
 
 builder.Services.AddOptions<McpServerOptions>()
-    .Configure<ProtectedWindows>((options, protectedWindows) => options.ServerInstructions = ServerInstructions.For(protectedWindows));
+    .Configure<ProtectedWindows>((options, protectedWindows) => options.ServerInstructions = ServerInstructions.For(protectedWindows.StartupWarning, protectedWindows.ProtectsNothing));
 
 var mcpBuilder = builder.Services
     .AddMcpServer(options =>

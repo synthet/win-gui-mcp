@@ -19,10 +19,6 @@ public sealed class ProtectedWindows
 
     public sealed record ProcInfo(int ParentPid, string Name, int SessionId, DateTime StartTimeUtc);
 
-    /// <summary>Written to stderr at startup when <see cref="ProtectsNothing"/>.</summary>
-    public const string NothingProtectedWarning =
-        $"warning: found no window of the terminal or IDE that runs this server, so input to it is not refused. Set {EnvironmentVariable} to that app's process name and restart the server.";
-
     private readonly IReadOnlyDictionary<nint, string> _windows;
     private readonly HashSet<string> _processNames;
     private readonly Func<nint, nint> _root;
@@ -60,11 +56,30 @@ public sealed class ProtectedWindows
             }, IntPtr.Zero);
         }
 
+        var hostFound = windows.Count > 0;
         var (handles, names) = ParseConfigured(configured);
+        var (matched, unmatched) = MatchEntries(handles, names, NativeMethods.IsWindow, names.Count > 0 ? OpenProcessNames() : new HashSet<string>());
         foreach (var handle in handles)
             windows.TryAdd(handle, ReasonConfigured);
 
-        return new ProtectedWindows(windows, names, Root, ProcessNameOf);
+        return new ProtectedWindows(windows, names, Root, ProcessNameOf)
+        {
+            StartupWarning = DescribeGap(hostFound, matched, unmatched),
+            ProtectsNothing = !hostFound && matched.Count == 0
+        };
+    }
+
+    /// <summary>Process names that own a visible top-level window now.</summary>
+    private static HashSet<string> OpenProcessNames()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        NativeMethods.EnumWindows((hWnd, _) =>
+        {
+            if (NativeMethods.IsWindowVisible(hWnd))
+                names.Add(ProcessNameOf(hWnd));
+            return true;
+        }, IntPtr.Zero);
+        return names;
     }
 
     /// <summary>
@@ -125,10 +140,33 @@ public sealed class ProtectedWindows
     }
 
     /// <summary>
-    /// No host window was found at startup and none is configured. That happens when the terminal's window belongs to a
+    /// What to report at startup when no host window was found; null when one was. The terminal's window can belong to a
     /// process that is not an ancestor of the server, such as the client of a terminal multiplexer (wgui-hvud3).
     /// </summary>
-    public bool ProtectsNothing => _windows.Count == 0 && _processNames.Count == 0;
+    public string? StartupWarning { get; private init; }
+
+    /// <summary>At startup there was no host window, and no open window matched a configured entry.</summary>
+    public bool ProtectsNothing { get; private init; }
+
+    /// <summary>Sorts the configured entries by whether a window that is open now matches them.</summary>
+    internal static (IReadOnlyList<string> Matched, IReadOnlyList<string> Unmatched) MatchEntries(
+        IReadOnlyList<nint> handles, IReadOnlyList<string> names, Func<nint, bool> windowExists, IReadOnlySet<string> openProcesses)
+    {
+        var entries = handles.Select(h => (Text: ((long)h).ToString(), Open: windowExists(h)))
+            .Concat(names.Select(n => (Text: n, Open: openProcesses.Contains(n)))).ToList();
+        return (entries.Where(e => e.Open).Select(e => e.Text).ToList(), entries.Where(e => !e.Open).Select(e => e.Text).ToList());
+    }
+
+    internal static string? DescribeGap(bool hostFound, IReadOnlyList<string> matched, IReadOnlyList<string> unmatched)
+    {
+        if (hostFound)
+            return null;
+
+        var missing = unmatched.Count == 0 ? "" : $" No open window matches these {EnvironmentVariable} entries: {string.Join(", ", unmatched)}.";
+        return matched.Count > 0
+            ? $"The server found no window of the terminal or IDE that runs it. It protects only the windows that match {EnvironmentVariable} ({string.Join(", ", matched)}); check that they include that terminal or IDE.{missing}"
+            : $"The server found no window of the terminal or IDE that runs it, and no window is protected, so input to that terminal or IDE is not refused.{missing} To protect it, set the environment variable {EnvironmentVariable} to its process name and restart the server.";
+    }
 
     public bool IsProtected(nint hwnd) => Find(hwnd) is not null;
 
