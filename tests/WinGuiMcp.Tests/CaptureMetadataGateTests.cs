@@ -1,10 +1,17 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using FlaUI.UIA3;
 using Xunit.Abstractions;
+using ModelContextProtocol.Protocol;
+using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
+using WinGuiMcp.Perception;
+using WinGuiMcp.Platform;
+using WinGuiMcp.Session;
+using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
 
@@ -202,6 +209,57 @@ public class CaptureMetadataGateTests(ITestOutputHelper output)
         {
             PostThreadMessageW(_threadId, WmQuit, 0, 0);
             _thread.Join(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    /// <summary>wgui-7zzf7 with a window handle: the file holds the image a call without outputPath returns.</summary>
+    [Fact]
+    public async Task Screenshot_OutputPathSavesTheWindowImage()
+    {
+        var previous = SetThreadDpiAwarenessContext(PerMonitorV2);
+        var root = Path.Combine(Path.GetTempPath(), "wgui-7zzf7-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var window = new MarkerWindow();
+            var handle = (int)window.Handle;
+            Thread.Sleep(300);   // let the window paint
+
+            var windows = new WindowEnumerator();
+            var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
+                new PatternExecutor(new InputSimulator(), windows), new InputSimulator(), new WindowCapture()) { CaptureRoot = root };
+            var result = await new Phase1Tools(service).Screenshot(handle, outputPath: "window.png");
+            var json = Assert.IsType<JsonElement>(result.StructuredContent);
+            Assert.False(result.IsError, json.GetRawText());
+            output.WriteLine(json.GetRawText());
+            Assert.Empty(result.Content.OfType<ImageContentBlock>());
+
+            var path = Path.Combine(root, "window.png");
+            var bytes = File.ReadAllBytes(path);
+            Assert.Equal(path, json.GetProperty("path").GetString());
+            Assert.Equal(bytes.Length, json.GetProperty("bytes").GetInt64());
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), json.GetProperty("sha256").GetString());
+
+            var rect = json.GetProperty("windowRect");
+            Assert.Equal((120, 120, 909, 609),
+                (rect.GetProperty("x").GetInt32(), rect.GetProperty("y").GetInt32(), rect.GetProperty("width").GetInt32(), rect.GetProperty("height").GetInt32()));
+
+            var shot = service.Screenshot(handle, null, 1.0);
+            Assert.Equal(shot.CaptureMethod, json.GetProperty("captureMethod").GetString());
+            using var saved = new Bitmap(path);
+            using var returned = new Bitmap(new MemoryStream(Convert.FromBase64String(shot.ImageBase64)));
+            Assert.Equal(returned.Size, saved.Size);
+            for (var y = 0; y < saved.Height; y += 7)
+            for (var x = 0; x < saved.Width; x += 7)
+                Assert.Equal(returned.GetPixel(x, y), saved.GetPixel(x, y));
+            // The dark element (a system color, not pure black) on the light window: the window itself was captured.
+            Assert.InRange(saved.GetPixel(869, 569).G, 0, 127);
+            Assert.InRange(saved.GetPixel(400, 300).G, 200, 255);
+        }
+        finally
+        {
+            SetThreadDpiAwarenessContext(previous);
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
         }
     }
 
