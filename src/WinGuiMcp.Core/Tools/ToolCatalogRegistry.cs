@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
+using WinGuiMcp.Scenarios;
 
 namespace WinGuiMcp.Tools;
 
@@ -486,6 +487,8 @@ public static class ToolCatalogRegistry
             ?? throw new ToolException(ErrorCodes.InvalidArgument, $"Unknown tool or alias '{tool}'.");
 
         ValidateRequiredArguments(descriptor, normArgs);
+        if (descriptor.Name == "screenshot")
+            ReadRegion(normArgs); // a dry run must refuse what the real call refuses
 
         if (dryRun)
         {
@@ -559,13 +562,34 @@ public static class ToolCatalogRegistry
     private static object Screenshot(ToolService tools, JsonObject args)
     {
         var handle = GetInt(args, "handle");
-        var region = GetInt(args, "regionX") is { } x && GetInt(args, "regionY") is { } y && GetInt(args, "regionWidth") is { } width && GetInt(args, "regionHeight") is { } height
-            ? new CaptureRegion { X = x, Y = y, Width = width, Height = height }
-            : null;
+        var region = ReadRegion(args);
         var scale = GetDouble(args, "scale") ?? 1.0;
         return GetString(args, "outputPath") is { } outputPath
             ? tools.ScreenshotToFile(handle, region, scale, outputPath)
             : tools.Screenshot(handle, region, scale);
+    }
+
+    /// <summary>
+    /// The crop from regionX, regionY, regionWidth and regionHeight, or null when all four are absent. An incomplete or
+    /// unreadable region must fail: ignoring it would capture more than the caller asked for.
+    /// </summary>
+    internal static CaptureRegion? ReadRegion(JsonObject args)
+    {
+        string[] keys = ["regionX", "regionY", "regionWidth", "regionHeight"];
+        if (keys.All(k => args[k] is null))
+            return null;
+
+        var values = new int[keys.Length];
+        for (var i = 0; i < keys.Length; i++)
+        {
+            if (args[keys[i]] is not { } node)
+                throw new ToolException(ErrorCodes.InvalidArgument, $"region requires regionX, regionY, regionWidth and regionHeight; {keys[i]} is missing.");
+            if (!ScenarioExpression.TryNum(node, out var value))
+                throw new ToolException(ErrorCodes.InvalidArgument, $"{keys[i]} must be a number.");
+            values[i] = (int)value;
+        }
+
+        return new CaptureRegion { X = values[0], Y = values[1], Width = values[2], Height = values[3] };
     }
 
     private static void ValidateRequiredArguments(WinGuiToolDescriptor descriptor, JsonObject args)

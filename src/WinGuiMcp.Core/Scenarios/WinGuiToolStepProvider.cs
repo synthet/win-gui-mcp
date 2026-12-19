@@ -117,10 +117,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         var a = step.Args;
         var path = CapturePaths.ResolveScenarioOutput(outputPath, step.RunDir, CaptureRoot);
         nint? handle = ScenarioExpression.TryNum(a["handle"], out var h) ? (nint)(long)h : null;
-        CaptureRegion? region = ScenarioExpression.TryNum(a["regionX"], out var rx) && ScenarioExpression.TryNum(a["regionY"], out var ry) &&
-                                ScenarioExpression.TryNum(a["regionWidth"], out var rw) && ScenarioExpression.TryNum(a["regionHeight"], out var rh)
-            ? new CaptureRegion { X = (int)rx, Y = (int)ry, Width = (int)rw, Height = (int)rh }
-            : null;
+        var region = ToolCatalogRegistry.ReadRegion(a);
         var scale = ScenarioExpression.TryNum(a["scale"], out var s) ? s : 1.0;
         if (step.DryRun)
             return new JsonObject { ["ok"] = true, ["dryRun"] = true, ["path"] = path };
