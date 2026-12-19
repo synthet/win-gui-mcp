@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using WinGuiMcp.Capture;
 
 namespace WinGuiMcp.Perception;
 
@@ -159,4 +160,10 @@ public sealed class WindowInfo
     public required int Pid { get; init; }
     public required bool IsForeground { get; init; }
     public required bool IsMinimized { get; init; }
+    public required ScreenRect Rect { get; init; }
+    /// <summary>Device name of the monitor that holds most of the window, e.g. <c>\\.\DISPLAY1</c>.</summary>
+    public required string Monitor { get; init; }
+    /// <summary>The window's own DPI; 96 for an app that is not DPI aware, whatever the monitor's scaling.</summary>
+    public required int Dpi { get; init; }
+    public required bool IsCloaked { get; init; }
 }

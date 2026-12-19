@@ -115,7 +115,9 @@ Returns top-level visible windows.
 }
 ```
 
-`rect`, `monitor`, `dpi` and `isCloaked`: *(ADR-0002; not yet implemented — `wgui-mquv0`)* `rect` is `GetWindowRect` in physical pixels; `monitor` is the device name of the monitor that holds most of the window (`MonitorFromWindow`); `dpi` is `GetDpiForWindow`; `isCloaked` is `DWMWA_CLOAKED` (for example a window on another virtual desktop).
+`rect`, `monitor`, `dpi` and `isCloaked` *(ADR-0002)*: `rect` is `GetWindowRect` in physical pixels; `monitor` is the device name of the monitor that holds most of the window (`MonitorFromWindow`); `dpi` is `GetDpiForWindow`; `isCloaked` is `DWMWA_CLOAKED` (for example a window on another virtual desktop).
+
+A minimized window's `rect` is Windows' off-screen parking position, not the place it restores to; `monitor` still names the monitor it restores to. `dpi` is the window's own value: an app that is not DPI aware reports 96 whatever its monitor's scaling. A window destroyed during the call is left out.
 
 **Execution:** `EnumWindows` + UIA root validation; filter in-process.
 
