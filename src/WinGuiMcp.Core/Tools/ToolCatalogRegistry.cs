@@ -474,7 +474,8 @@ public static class ToolCatalogRegistry
         string tool,
         JsonObject? arguments = null,
         bool dryRun = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool scenarioStep = false)
     {
         if (string.IsNullOrWhiteSpace(tool))
             throw new ToolException(ErrorCodes.InvalidArgument, "Argument 'tool' is required.");
@@ -488,11 +489,7 @@ public static class ToolCatalogRegistry
 
         ValidateRequiredArguments(descriptor, normArgs);
         if (descriptor.Name == "screenshot")
-        {
-            // A dry run must refuse what the real call refuses.
-            ReadScreenshotHandle(normArgs);
-            ReadRegion(normArgs);
-        }
+            ValidateScreenshot(normArgs, scenarioDryRun: scenarioStep && dryRun); // a dry run must refuse what the real call refuses
 
         if (dryRun)
         {
@@ -573,6 +570,26 @@ public static class ToolCatalogRegistry
             : tools.Screenshot(handle, region, scale);
     }
 
+    /// <summary>
+    /// Fails on an unreadable handle or a bad region. In a scenario dry run, values that only the real run knows count as
+    /// numbers, so a scenario that saves a handle still passes.
+    /// </summary>
+    internal static void ValidateScreenshot(JsonObject args, bool scenarioDryRun)
+    {
+        if (scenarioDryRun)
+        {
+            args = (JsonObject)args.DeepClone();
+            foreach (var key in RegionKeys.Append("handle"))
+                if (args.ContainsKey(key) && ScenarioEngine.IsUnknownInDryRun(args[key]))
+                    args[key] = 0;
+        }
+
+        ReadScreenshotHandle(args);
+        ReadRegion(args);
+    }
+
+    private static readonly string[] RegionKeys = ["regionX", "regionY", "regionWidth", "regionHeight"];
+
     /// <summary>The window to capture, or null for the full screen. An unreadable handle must fail: ignoring it would capture the full screen.</summary>
     internal static int? ReadScreenshotHandle(JsonObject args)
     {
@@ -589,7 +606,7 @@ public static class ToolCatalogRegistry
     /// </summary>
     internal static CaptureRegion? ReadRegion(JsonObject args)
     {
-        string[] keys = ["regionX", "regionY", "regionWidth", "regionHeight"];
+        var keys = RegionKeys;
         if (keys.All(k => args[k] is null))
             return null;
 

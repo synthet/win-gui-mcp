@@ -78,6 +78,16 @@ public sealed record RunOutcome(
 
 public sealed class ScenarioEngine
 {
+    private const string DryRunPrefix = "<dry-run:";
+
+    /// <summary>
+    /// True for a value that a dry run can't know: the placeholder of a saved variable, null from a path into one, or text
+    /// that "+" made from either ("&lt;dry-run:n&gt;10", "null10").
+    /// </summary>
+    internal static bool IsUnknownInDryRun(JsonNode? value) =>
+        value is null || (value is JsonValue v && v.TryGetValue(out string? s) &&
+                          (s.Contains(DryRunPrefix, StringComparison.Ordinal) || s.Contains("null", StringComparison.Ordinal)));
+
     private readonly IReadOnlyList<IScenarioStepProvider> _providers;
     private readonly ScenarioEngineOptions _options;
     private static readonly AsyncLocal<int> Depth = new();
@@ -430,7 +440,7 @@ public sealed class ScenarioEngine
         if (raw["save"] is JsonObject saves)
             foreach (var (name, path) in saves)
                 // In a dry run nothing produced real output, so later steps get a placeholder and are still schema-checked.
-                state.Vars[name] = state.DryRun ? JsonValue.Create($"<dry-run:{name}>") : ScenarioInterpolation.Select(result2.Output, path?.ToString() ?? "$");
+                state.Vars[name] = state.DryRun ? JsonValue.Create(DryRunPrefix + name + ">") : ScenarioInterpolation.Select(result2.Output, path?.ToString() ?? "$");
 
         if (raw["expect"] is { } expect && !state.DryRun)
         {
