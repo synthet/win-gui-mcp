@@ -66,7 +66,11 @@ public sealed class ToolService
                 processName = w.ProcessName,
                 pid = w.Pid,
                 isForeground = w.IsForeground,
-                isMinimized = w.IsMinimized
+                isMinimized = w.IsMinimized,
+                rect = w.Rect,
+                monitor = w.Monitor,
+                dpi = w.Dpi,
+                isCloaked = w.IsCloaked
             });
 
         return new { ok = true, windows };

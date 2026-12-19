@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
 using WinGuiMcp.Perception;
 
@@ -46,6 +47,11 @@ public sealed class WindowEnumerator
             if (!MatchesFilter(filter, title, processName))
                 return true;
 
+            // Both fail only when the window was destroyed during the enumeration.
+            var dpi = (int)NativeMethods.GetDpiForWindow(hWnd);
+            if (dpi == 0 || !NativeMethods.GetWindowRect(hWnd, out var rect))
+                return true;
+
             results.Add(new WindowInfo
             {
                 Handle = (int)hWnd,
@@ -53,7 +59,11 @@ public sealed class WindowEnumerator
                 ProcessName = processName,
                 Pid = (int)pid,
                 IsForeground = hWnd == foreground,
-                IsMinimized = minimized
+                IsMinimized = minimized,
+                Rect = new ScreenRect(rect.Left, rect.Top, rect.Width, rect.Height),
+                Monitor = MonitorDeviceName(hWnd),
+                Dpi = dpi,
+                IsCloaked = IsCloaked(hWnd)
             });
 
             return true;
@@ -306,11 +316,20 @@ public sealed class WindowEnumerator
     internal static WindowTraits DescribeWindow(WindowInfo window)
     {
         nint hwnd = window.Handle;
-        var cloaked = NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out int value, sizeof(int)) == 0 && value != 0;
         var toolWindow = (NativeMethods.GetWindowLongW(hwnd, NativeMethods.GWL_EXSTYLE) & NativeMethods.WS_EX_TOOLWINDOW) != 0;
         // ListWindows shows the process name for an untitled window, so read the real title.
-        return new WindowTraits(WindowArea(hwnd), cloaked, toolWindow, !string.IsNullOrWhiteSpace(GetWindowTitle(hwnd)),
+        return new WindowTraits(WindowArea(hwnd), IsCloaked(hwnd), toolWindow, !string.IsNullOrWhiteSpace(GetWindowTitle(hwnd)),
             IsFrameHost(window) ? HostedProcessName(hwnd, window.Pid) : null);
+    }
+
+    private static bool IsCloaked(nint hwnd) =>
+        NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out int value, sizeof(int)) == 0 && value != 0;
+
+    private static unsafe string MonitorDeviceName(nint hwnd)
+    {
+        var info = new NativeMethods.MONITORINFOEX { cbSize = sizeof(NativeMethods.MONITORINFOEX) };
+        var monitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        return NativeMethods.GetMonitorInfoW(monitor, ref info) ? new string(info.szDevice) : string.Empty;
     }
 
     private static bool IsFrameHost(WindowInfo window) =>

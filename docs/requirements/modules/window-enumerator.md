@@ -12,15 +12,14 @@
 **Depends on:** TR-P1-MOD-DpiManager-001  
 **Spec refs:** [tools.md#list_windows](../../tools.md#list_windows)
 
-**Requirement:** Window enumerator SHALL list top-level visible windows via Win32 `EnumWindows` with UIA root validation, returning handle, title, processName, pid, isForeground, isMinimized.
+**Requirement:** Window enumerator SHALL list top-level visible windows via Win32 `EnumWindows` with UIA root validation, returning handle, title, processName, pid, isForeground, isMinimized, rect, monitor, dpi, isCloaked.
 
 **Acceptance criteria:**
 - [ ] `filter` case-insensitive substring on title or process name.
 - [ ] `includeMinimized: false` excludes minimized by default.
+- [ ] Every window has `rect`, `monitor`, `dpi` and `isCloaked` (ADR-0002).
 
-**Verification:** `(manual)` MCP `list_windows` with filter `calc`.
-
-**Out of scope:** Bbox in list_windows output.
+**Verification:** `(manual)` MCP `list_windows` with filter `calc`; `ListWindowsGeometryTests` for the geometry fields.
 
 ---
 

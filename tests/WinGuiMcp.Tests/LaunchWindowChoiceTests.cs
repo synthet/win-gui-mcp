@@ -8,8 +8,12 @@ namespace WinGuiMcp.Tests;
 // the expected process only after the wait, and never returns a protected window.
 public sealed class LaunchWindowChoiceTests
 {
-    private static WindowInfo W(int handle, string process, string title = "Untitled - Notepad", bool foreground = false, int pid = 100) =>
-        new() { Handle = handle, Title = title, ProcessName = process, Pid = pid, IsForeground = foreground, IsMinimized = false };
+    private static WindowInfo W(int handle, string process, string title = "Untitled - Notepad", bool foreground = false, int pid = 100, bool minimized = false) =>
+        new()
+        {
+            Handle = handle, Title = title, ProcessName = process, Pid = pid, IsForeground = foreground, IsMinimized = minimized,
+            Rect = new(0, 0, 800, 600), Monitor = "DISPLAY1", Dpi = 96, IsCloaked = false
+        };
 
     private static readonly Func<nint, bool> NoneProtected = _ => false;
     private static readonly Func<WindowInfo, WindowEnumerator.WindowTraits> Normal = _ => Traits();
@@ -200,7 +204,7 @@ public sealed class LaunchWindowChoiceTests
     public void Ranking_applies_each_rule_before_the_next()
     {
         var big = 4000L * 2000;
-        var min = new WindowInfo { Handle = 1, Title = "a", ProcessName = "app", Pid = 1, IsForeground = false, IsMinimized = true };
+        var min = W(1, "app", title: "a", pid: 1, minimized: true);
         Assert.Equal(2, Best((W(1, "app", foreground: true), Traits(big, cloaked: true)), (W(2, "app"), Traits(tool: true, title: false))));
         Assert.Equal(2, Best((W(1, "app", foreground: true), Traits(big, tool: true)), (W(2, "app"), Traits(title: false))));
         Assert.Equal(2, Best((W(1, "app", foreground: true), Traits(big, title: false)), (W(2, "app"), Traits())));
