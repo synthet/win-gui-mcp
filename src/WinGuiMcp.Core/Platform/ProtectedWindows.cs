@@ -19,6 +19,10 @@ public sealed class ProtectedWindows
 
     public sealed record ProcInfo(int ParentPid, string Name, int SessionId, DateTime StartTimeUtc);
 
+    /// <summary>Written to stderr at startup when <see cref="ProtectsNothing"/>.</summary>
+    public const string NothingProtectedWarning =
+        $"warning: found no window of the terminal or IDE that runs this server, so input to it is not refused. Set {EnvironmentVariable} to that app's process name and restart the server.";
+
     private readonly IReadOnlyDictionary<nint, string> _windows;
     private readonly HashSet<string> _processNames;
     private readonly Func<nint, nint> _root;
@@ -119,6 +123,12 @@ public sealed class ProtectedWindows
             return (root, ReasonConfigured);
         return null;
     }
+
+    /// <summary>
+    /// No host window was found at startup and none is configured. That happens when the terminal's window belongs to a
+    /// process that is not an ancestor of the server, such as the client of a terminal multiplexer (wgui-hvud3).
+    /// </summary>
+    public bool ProtectsNothing => _windows.Count == 0 && _processNames.Count == 0;
 
     public bool IsProtected(nint hwnd) => Find(hwnd) is not null;
 

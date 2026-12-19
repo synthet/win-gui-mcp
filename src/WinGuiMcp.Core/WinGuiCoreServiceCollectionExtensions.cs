@@ -36,7 +36,10 @@ public static partial class WinGuiCoreServiceCollectionExtensions
 
         services.AddSingleton(options);
         // ADR-0002 M6: the protected set is recorded now, when the host is built, not on first use.
-        services.AddSingleton(ProtectedWindows.Detect(Environment.GetEnvironmentVariable(ProtectedWindows.EnvironmentVariable)));
+        var protectedWindows = ProtectedWindows.Detect(Environment.GetEnvironmentVariable(ProtectedWindows.EnvironmentVariable));
+        if (protectedWindows.ProtectsNothing)
+            Console.Error.WriteLine(ProtectedWindows.NothingProtectedWarning);
+        services.AddSingleton(protectedWindows);
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<UiaDispatcher>();
         services.AddSingleton<DpiManager>();

@@ -65,6 +65,16 @@ public class ProtectedWindowsTests
     }
 
     [Fact]
+    public void ProtectsNothing_OnlyWithoutHostWindowsAndConfiguredEntries()
+    {
+        static ProtectedWindows With(Dictionary<nint, string> windows, params string[] names) => new(windows, names, h => h, _ => "");
+        Assert.True(With([]).ProtectsNothing);
+        Assert.False(With(new() { [0x10] = ProtectedWindows.ReasonHostWindow }).ProtectsNothing);
+        Assert.False(With(new() { [0x10] = ProtectedWindows.ReasonConfigured }).ProtectsNothing);
+        Assert.False(With([], "code").ProtectsNothing);
+    }
+
+    [Fact]
     public void Check_RefusesAProtectedTargetUnlessAllowSelf()
     {
         var pw = new ProtectedWindows(new Dictionary<nint, string> { [0x10] = ProtectedWindows.ReasonHostWindow }, [], root: h => h, processName: _ => "");
