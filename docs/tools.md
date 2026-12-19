@@ -358,7 +358,7 @@ Clicks an element by ref or physical point.
     "ref": { "type": "string" },
     "x": { "type": "integer", "description": "Physical screen x" },
     "y": { "type": "integer", "description": "Physical screen y" },
-    "handle": { "type": "integer", "description": "ADR-0002: window to focus and verify before an x,y click" },
+    "handle": { "type": "integer", "description": "Window to focus and verify before an x,y click" },
     "allowSelf": { "type": "boolean", "default": false },
     "button": {
       "type": "string",
@@ -395,7 +395,9 @@ Clicks an element by ref or physical point.
 4. CV-sourced (Phase 3): always SendInput at bbox center.
 5. Optional post-action delta + `_warning` if state unchanged.
 
-**Point path:** SendInput only (escape hatch for debugging). With `handle` *(ADR-0002; not yet implemented — `wgui-xs15j`)*: focus that window and verify it holds the foreground (as `hotkey`), else fail with `FocusFailed` and send nothing. `handle` with `ref` must name the ref's window, else `InvalidArgument`.
+**Point path:** SendInput only (escape hatch for debugging). With `handle` *(ADR-0002)*: focus that window and verify it holds the foreground (as `hotkey`), else fail with `FocusFailed` and send nothing. The foreground is checked again right before the input. `handle` with `ref` must name the ref's window, else `InvalidArgument`. `0` is `InvalidArgument` and a stale handle is `WindowGone`.
+
+`handle` verifies which window is in front, not what lies under the point: a point outside that window, or under an always-on-top window, still reaches whatever is there. Both the `handle` window and the window under the point are checked for protection.
 
 Never use deprecated `mouse_event`.
 
@@ -724,13 +726,13 @@ Input: `{ x, y }`. Uses `AutomationElement.FromPoint` for interactive element de
 
 ### `scroll` (Implemented)
 
-Input: `{ ref?, x?, y?, direction: "up"|"down"|"left"|"right", amount: number, includeSnapshot? }`. Uses `ScrollPattern` or mouse wheel SendInput.
+Input: `{ ref?, x?, y?, direction: "up"|"down"|"left"|"right", amount: number, includeSnapshot?, handle? }`. Uses `ScrollPattern` or mouse wheel SendInput.
 
-ADR-0002 additions: `handle` on the `x,y` form, as for `click` *(ADR-0002; not yet implemented — `wgui-xs15j`)*. Units *(ADR-0002; not yet implemented — `wgui-xm3lj`)*: on the `ScrollPattern` path one unit of `amount` is one `SmallIncrement` / `SmallDecrement` step; on the wheel path it is one notch, sent as a separate 120-unit wheel input. The result adds `changed`: whether the target window's `frameHash` differs before and after (`null` when it could not be captured).
+ADR-0002 additions: `handle` on the `x,y` form, as for [`click`](#click). Units *(ADR-0002; not yet implemented — `wgui-xm3lj`)*: on the `ScrollPattern` path one unit of `amount` is one `SmallIncrement` / `SmallDecrement` step; on the wheel path it is one notch, sent as a separate 120-unit wheel input. The result adds `changed`: whether the target window's `frameHash` differs before and after (`null` when it could not be captured).
 
 ### `drag` (Implemented)
 
-Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, includeSnapshot? }`. SendInput drag sequence. ADR-0002: `handle` on the coordinate form, as for `click` *(ADR-0002; not yet implemented — `wgui-xs15j`)*.
+Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, includeSnapshot?, handle? }`. SendInput drag sequence. `handle` *(ADR-0002)* works as for [`click`](#click): the window is focused and verified before the button goes down, and any `sourceRef` or `targetRef` must belong to it.
 
 ### `close_window` (Implemented)
 
