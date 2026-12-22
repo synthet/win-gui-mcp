@@ -106,9 +106,15 @@ public sealed class UiaSnapshotBuilder : IDisposable
             {
                 root = Automation.FromHandle(handle);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                throw new ToolException(ErrorCodes.WindowGone, $"Could not attach to window: {ex.Message}");
+                if (!NativeMethods.IsWindow(handle))
+                    throw new ToolException(ErrorCodes.WindowGone, "Window handle is no longer valid.");
+                if (ex is TimeoutException)
+                    throw new ToolException(ErrorCodes.Timeout,
+                        "The window is open, but its application did not answer UI Automation. It may be busy, hung or crashed: check relatedWindows for a dialog or an error report.",
+                        RelatedWindows.Explain(handle));
+                throw new ToolException(ErrorCodes.WindowGone, $"Could not attach to window: {ex.Message}", RelatedWindows.Explain(handle));
             }
 
             if (scope == "focused-control")

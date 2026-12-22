@@ -17,6 +17,8 @@ public sealed class UiaRecoveryTests : IDisposable
     private readonly ManualResetEventSlim _release = new();
     private readonly SnapshotSession _session = new(new SystemClock());
 
+    public UiaRecoveryTests() => UiaWarmUp.Once();
+
     public void Dispose() => _release.Set();
 
     private (ToolService Service, Phase1Tools Tools) Create(UiaDispatcher dispatcher)

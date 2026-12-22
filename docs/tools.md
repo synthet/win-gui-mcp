@@ -829,4 +829,6 @@ A running timeout reports `Timeout` with `outcomeUnknown: true`. The server cann
 - **The timed-out call** is never repeated by the server, and scenarios do not repeat it either (`retry`, `wait_until`). It may still have acted, so inspect the application before sending it again. If the blocked call returns later, the server stops it before its next action. A native action that had already begun cannot be taken back, and a mouse click or drag whose button is already down is completed.
 - **Calls that were queued behind it** fail with `Timeout` and `outcomeUnknown: false`; they were not started.
 - **Refs taken before the timeout** are stale for every window (`ElementNotFound`, `stale: true`). Take a new snapshot.
-- **At most 3 workers may be stuck at once.** At that limit calls fail with `Timeout`, `workerUnavailable: true` and `outcomeUnknown: false` until a stuck call returns. Close or end the application that does not respond, or restart the server.
+- **At most 3 workers may be stuck at once.** At that limit calls fail with `Timeout`, `workerUnavailable: true` and `outcomeUnknown: false` until a stuck call returns. `details.stuckWindows` names the windows the stuck calls were for. Close or end the application that does not respond, or restart the server.
+
+A window that is open but does not answer is reported as `Timeout`, never as `WindowGone`. The error's `relatedWindows` lists the application's other windows and the windows covering the target, such as a dialog or a crash reporter ([errors.md](errors.md)).

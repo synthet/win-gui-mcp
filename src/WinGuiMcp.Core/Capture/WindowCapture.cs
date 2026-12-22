@@ -161,7 +161,7 @@ public sealed class WindowCapture
         return new CaptureSource(CaptureFullDesktop(), MethodDesktop, 0, 0, null, false);
     }
 
-    private static NativeMethods.RECT? ExtendedFrameBounds(nint hwnd)
+    internal static NativeMethods.RECT? ExtendedFrameBounds(nint hwnd)
     {
         var hr = NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS, out NativeMethods.RECT rect,
             System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.RECT>());

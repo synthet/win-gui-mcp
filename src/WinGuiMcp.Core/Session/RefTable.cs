@@ -88,6 +88,7 @@ public sealed class RefTable
                 });
         }
 
+        UiaCall.SetTarget(entry.Hwnd);
         return entry;
     }
 

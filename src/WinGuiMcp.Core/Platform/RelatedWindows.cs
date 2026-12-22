@@ -7,6 +7,12 @@ namespace WinGuiMcp.Platform;
 public sealed record RelatedWindow(int Handle, string Title, string ClassName,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? Owner, ScreenRect Rect);
 
+/// <param name="SameApp">Another window of the target's application.</param>
+/// <param name="CoversTarget">Above the target in Z-order, and their rectangles overlap.</param>
+public sealed record NearbyWindow(int Handle, string Title, string ProcessName, string ClassName, bool SameApp, bool CoversTarget);
+
+public sealed record StuckWindow(int Handle, string Title, string ProcessName);
+
 /// <summary>
 /// Finds windows that may explain why a window does not respond as expected. Reads window state from the OS only, so it
 /// also answers for an application that hangs.
@@ -42,6 +48,71 @@ public static class RelatedWindows
             return true;
         }, IntPtr.Zero);
         return results;
+    }
+
+    /// <summary>
+    /// The other visible windows of the target's application and the windows of any application that cover the target,
+    /// topmost first.
+    /// </summary>
+    public static IReadOnlyList<NearbyWindow> Around(nint handle)
+    {
+        var root = NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT);
+        if (root == 0)
+            root = handle;
+        var app = AppProcess(root);
+        var hasRect = NativeMethods.GetWindowRect(root, out var target);
+        target = WindowCapture.ExtendedFrameBounds(root) ?? target;
+        var results = new List<NearbyWindow>();
+        var above = true; // the enumeration runs from the top down
+
+        NativeMethods.EnumWindows((hwnd, _) =>
+        {
+            if (hwnd == root)
+            {
+                above = false;
+                return true;
+            }
+            if (!IsOnScreen(hwnd, out var rect))
+                return true;
+            var sameApp = app is not null && AppProcess(hwnd) == app;
+            var covers = above && hasRect && WindowCapture.Overlaps(target, [WindowCapture.ExtendedFrameBounds(hwnd) ?? rect]);
+            if (!sameApp && !covers)
+                return true;
+            var className = WindowEnumerator.GetWindowClassName(hwnd);
+            if (ShellClasses.Contains(className))
+                return true;
+
+            NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+            results.Add(new NearbyWindow((int)hwnd, WindowEnumerator.GetWindowTitle(hwnd), WindowEnumerator.GetProcessName((int)pid),
+                className, sameApp, covers));
+            return true;
+        }, IntPtr.Zero);
+        return results;
+    }
+
+    /// <summary>
+    /// Adds <c>relatedWindows</c> to an error's details when its target window is known. Never throws: it also runs on a
+    /// timer thread, and the error itself matters more than its details.
+    /// </summary>
+    internal static Dictionary<string, object?> Explain(nint target, Dictionary<string, object?>? details = null)
+    {
+        details ??= [];
+        try
+        {
+            if (target != 0)
+                details["relatedWindows"] = Around(target);
+        }
+        catch (Exception)
+        {
+            // The error is reported without the list.
+        }
+        return details;
+    }
+
+    internal static StuckWindow DescribeStuck(nint window)
+    {
+        NativeMethods.GetWindowThreadProcessId(window, out var pid);
+        return new StuckWindow((int)window, WindowEnumerator.GetWindowTitle(window), WindowEnumerator.GetProcessName((int)pid));
     }
 
     private static bool IsOnScreen(nint hwnd, out NativeMethods.RECT rect)

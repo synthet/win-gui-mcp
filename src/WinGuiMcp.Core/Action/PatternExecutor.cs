@@ -93,8 +93,36 @@ public sealed class PatternExecutor
         element.Focus();
     }
 
+    /// <summary>
+    /// Focuses, then writes. False when either fails and another way may be tried; <paramref name="refused"/> is set when
+    /// the application refused the write itself. A UIA timeout is not caught: the write may have happened.
+    /// </summary>
+    internal static bool TryWrite(System.Action focus, System.Action write, out InvalidOperationException? refused)
+    {
+        refused = null;
+        try
+        {
+            focus();
+            try
+            {
+                write();
+            }
+            catch (InvalidOperationException ex)
+            {
+                refused = ex;
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is not TimeoutException)
+        {
+            return false;
+        }
+    }
+
     public ActionResult SetValue(RefEntry entry, string value)
     {
+        InvalidOperationException? refused = null;
         if (entry.Element.Patterns.Value.IsSupported)
         {
             var valPattern = entry.Element.Patterns.Value.Pattern;
@@ -102,17 +130,8 @@ public sealed class PatternExecutor
             try { isReadOnly = valPattern.IsReadOnly.Value; } catch { }
             if (!isReadOnly)
             {
-                try
-                {
-                    Focus(entry.Element);
-                    UiaCall.ThrowIfAbandoned();
-                    valPattern.SetValue(value);
+                if (TryWrite(() => Focus(entry.Element), () => { UiaCall.ThrowIfAbandoned(); valPattern.SetValue(value); }, out refused))
                     return new ActionResult { Method = "ValuePattern" };
-                }
-                catch
-                {
-                    // Fall through if ValuePattern.SetValue fails.
-                }
             }
         }
 
@@ -128,6 +147,8 @@ public sealed class PatternExecutor
             throw new ToolException(ErrorCodes.InvalidArgument, $"Value '{value}' cannot be parsed as a number for RangeValuePattern.");
         }
 
+        if (refused is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refused);
         throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support writable ValuePattern or RangeValuePattern.");
     }
 
@@ -207,9 +228,10 @@ public sealed class PatternExecutor
                         valPattern.SetValue(composed);
                         return new ActionResult { Method = "ValuePattern", Submitted = submit ? TrySubmit(entry) : null };
                     }
-                    catch when (normMethod == "auto")
+                    catch (Exception ex) when (normMethod == "auto" && ex is not TimeoutException)
                     {
-                        // Fall through to keyboard input when ValuePattern fails in auto mode.
+                        // Fall through to keyboard input when ValuePattern fails in auto mode. After a UIA timeout the
+                        // value may be set already, so nothing is typed.
                     }
                 }
                 else if (normMethod == "pattern")
@@ -347,7 +369,7 @@ public sealed class PatternExecutor
                 }
                 return new ActionResult { Method = "ScrollPattern" };
             }
-            catch
+            catch (Exception ex) when (ex is not TimeoutException) // after a UIA timeout it may have scrolled already
             {
                 // Fall back to mouse wheel simulation.
             }

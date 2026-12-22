@@ -17,8 +17,8 @@ public sealed class UiaDispatcher : IDisposable
     private readonly object _sync = new();
     private readonly TimeSpan _timeout;
     private readonly int _maxStuckWorkers;
+    private readonly List<Worker> _stuckWorkers = [];
     private Worker? _worker; // null at the limit
-    private int _stuckWorkers;
     private bool _disposed;
 
     /// <summary>
@@ -45,16 +45,18 @@ public sealed class UiaDispatcher : IDisposable
         var gate = new object();
         var call = new UiaCall();
         var started = false;
-        Worker worker;
+        Worker? worker;
+        nint[] stuckTargets = [];
         lock (_sync)
         {
             if (_disposed) return Task.FromException<T>(new ObjectDisposedException(nameof(UiaDispatcher)));
-            if (_worker is null) return Task.FromException<T>(LimitReached());
             worker = _worker;
-            if (!worker.TryAdd(new WorkItem(Run, FailNotStarted)))
+            if (worker is null)
+                stuckTargets = _stuckWorkers.Select(w => w.StuckTarget).ToArray();
+            else if (!worker.TryAdd(new WorkItem(Run, FailNotStarted)))
                 return Task.FromException<T>(new ToolException(ErrorCodes.Timeout, "UIA queue is full; no action was started."));
         }
-        return ObserveAsync();
+        return worker is null ? Task.FromException<T>(LimitReached(stuckTargets)) : ObserveAsync(worker);
 
         void Run()
         {
@@ -70,14 +72,23 @@ public sealed class UiaDispatcher : IDisposable
                 lock (gate) { if (!call.IsAbandoned) completion.TrySetResult(result); }
             }
             catch (OperationCanceledException) { lock (gate) { if (!call.IsAbandoned) completion.TrySetCanceled(cancellationToken); } }
-            catch (Exception error) { lock (gate) { if (!call.IsAbandoned) completion.TrySetException(error); } }
+            catch (Exception error)
+            {
+                // UI Automation has limits of its own; some are shorter than this dispatcher's.
+                if (error is TimeoutException)
+                    error = TimedOut($"UI Automation gave up waiting for the application ({error.Message}); the outcome is unknown and the call was not repeated. Inspect the application state before repeating it.");
+                lock (gate) { if (!call.IsAbandoned) completion.TrySetException(error); }
+            }
         }
+
+        ToolException TimedOut(string message) =>
+            new(ErrorCodes.Timeout, message, RelatedWindows.Explain(call.Target, new Dictionary<string, object?> { ["outcomeUnknown"] = true }));
 
         void FailNotStarted() => completion.TrySetException(new ToolException(ErrorCodes.Timeout,
             "Not started: an earlier UIA call timed out. Inspect the application state, then send this call again if it is still wanted.",
             new Dictionary<string, object?> { ["outcomeUnknown"] = false }));
 
-        async Task<T> ObserveAsync()
+        async Task<T> ObserveAsync(Worker worker)
         {
             using var registration = cancellationToken.Register(() =>
             {
@@ -97,14 +108,14 @@ public sealed class UiaDispatcher : IDisposable
                             return;
                         }
                         // Both at once: a call that returns right now must not let its worker take another one.
+                        worker.StuckTarget = call.Target;
                         worker.IsAbandoned = true;
                         call.Abandon(); // from here on Run leaves the completion to this timer
                     }
                     Replace(worker);
                 }
-                completion.TrySetException(new ToolException(ErrorCodes.Timeout,
-                    "UIA provider timed out; the native outcome is unknown and the call was not repeated. Inspect the application state before repeating it. Earlier refs are stale: take a new snapshot.",
-                    new Dictionary<string, object?> { ["outcomeUnknown"] = true }));
+                completion.TrySetException(TimedOut(
+                    "UIA provider timed out; the native outcome is unknown and the call was not repeated. Inspect the application state before repeating it. Earlier refs are stale: take a new snapshot."));
             }, null, _timeout, Timeout.InfiniteTimeSpan);
             return await completion.Task.ConfigureAwait(false);
         }
@@ -116,7 +127,7 @@ public sealed class UiaDispatcher : IDisposable
     /// </summary>
     private void Replace(Worker worker)
     {
-        _stuckWorkers++;
+        _stuckWorkers.Add(worker);
         foreach (var item in worker.CloseAndDrain()) item.FailNotStarted();
         _worker = null;
         // Handlers run under the lock, before the new worker starts, so none of its calls can see a ref from before the timeout.
@@ -127,7 +138,7 @@ public sealed class UiaDispatcher : IDisposable
     /// <summary>Call with <see cref="_sync"/> held.</summary>
     private void StartWorkerIfAllowed()
     {
-        if (!_disposed && _worker is null && _stuckWorkers < _maxStuckWorkers)
+        if (!_disposed && _worker is null && _stuckWorkers.Count < _maxStuckWorkers)
             _worker = new Worker(this);
     }
 
@@ -136,14 +147,19 @@ public sealed class UiaDispatcher : IDisposable
         lock (_sync)
         {
             if (!worker.IsAbandoned) return;
-            _stuckWorkers--;
+            _stuckWorkers.Remove(worker);
             StartWorkerIfAllowed();
         }
     }
 
-    private ToolException LimitReached() => new(ErrorCodes.Timeout,
-        $"Not started: {_stuckWorkers} UIA calls are still stuck, which is the limit. Close or end the application that does not respond, or restart the server.",
-        new Dictionary<string, object?> { ["workerUnavailable"] = true, ["outcomeUnknown"] = false });
+    private static ToolException LimitReached(nint[] targets) => new(ErrorCodes.Timeout,
+        $"Not started: {targets.Length} UIA calls are still stuck, which is the limit. Close or end the application that does not respond, or restart the server.",
+        new Dictionary<string, object?>
+        {
+            ["workerUnavailable"] = true,
+            ["outcomeUnknown"] = false,
+            ["stuckWindows"] = targets.Where(t => t != 0).Distinct().Select(RelatedWindows.DescribeStuck).ToArray()
+        });
 
     public void Dispose()
     {
@@ -167,6 +183,9 @@ public sealed class UiaDispatcher : IDisposable
 
         /// <summary>Written under the dispatcher's lock and the lock of the call that timed out.</summary>
         public volatile bool IsAbandoned;
+
+        /// <summary>The window of the call this worker is stuck in; 0 when not known. Guarded by the dispatcher's lock.</summary>
+        public nint StuckTarget;
 
         public Worker(UiaDispatcher owner)
         {
