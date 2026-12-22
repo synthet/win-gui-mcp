@@ -333,7 +333,7 @@ public sealed class WindowEnumerator
             IsFrameHost(window) ? HostedProcessName(hwnd, window.Pid) : null);
     }
 
-    private static bool IsCloaked(nint hwnd) =>
+    internal static bool IsCloaked(nint hwnd) =>
         NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out int value, sizeof(int)) == 0 && value != 0;
 
     private static unsafe string MonitorDeviceName(nint hwnd)
@@ -507,6 +507,13 @@ public sealed class WindowEnumerator
             return true;
 
         return path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string GetWindowClassName(nint handle)
+    {
+        Span<char> name = stackalloc char[256];
+        var length = NativeMethods.GetClassNameW(handle, name, name.Length);
+        return length > 0 ? new string(name[..length]) : string.Empty;
     }
 
     public static string GetWindowTitle(nint handle)

@@ -34,6 +34,9 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial int GetWindowTextW(IntPtr hWnd, Span<char> lpString, int nMaxCount);
 
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int GetClassNameW(IntPtr hWnd, Span<char> lpClassName, int nMaxCount);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetForegroundWindow(IntPtr hWnd);
@@ -198,6 +201,7 @@ internal static partial class NativeMethods
     public static partial uint GetDpiForWindow(IntPtr hwnd);
 
     public const uint GW_HWNDPREV = 3;
+    public const uint GW_OWNER = 4;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
     public const int GWL_EXSTYLE = -20;

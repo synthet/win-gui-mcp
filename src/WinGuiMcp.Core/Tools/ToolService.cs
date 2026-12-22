@@ -212,28 +212,18 @@ public sealed class ToolService
         var isMainEnabled = NativeMethods.IsWindowEnabled(hwnd);
         var popup = NativeMethods.GetLastActivePopup(hwnd);
         var hasPopup = popup != 0 && popup != hwnd && NativeMethods.IsWindow(popup) && NativeMethods.IsWindowVisible(popup);
-
-        if (hasPopup)
-        {
-            return new
-            {
-                ok = true,
-                handle,
-                isMainWindowEnabled = isMainEnabled,
-                hasModal = true,
-                modalHandle = (int)popup,
-                modalTitle = WindowEnumerator.GetWindowTitle(popup)
-            };
-        }
+        // A dialog without an owner is neither the active popup nor a reason to disable the main window.
+        var candidates = RelatedWindows.OfSameApp(hwnd);
 
         return new
         {
             ok = true,
             handle,
             isMainWindowEnabled = isMainEnabled,
-            hasModal = !isMainEnabled,
-            modalHandle = (int?)null,
-            modalTitle = (string?)null
+            hasModal = hasPopup || !isMainEnabled || candidates.Count > 0,
+            modalHandle = hasPopup ? (int?)popup : null,
+            modalTitle = hasPopup ? WindowEnumerator.GetWindowTitle(popup) : null,
+            candidates
         };
     }
 

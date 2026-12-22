@@ -28,7 +28,7 @@ internal static class ServerInstructions
 
         Windows:
         - `launch_app` returns `isNew`: false means the window already existed and may hold someone's work.
-        - Use `get_active_modal` for dialogs. Context menus may be missing from `list_windows`.
+        - Use `get_active_modal` for dialogs. It also lists the app's other visible windows. Context menus may be missing from `list_windows`.
 
         Refs come from the latest snapshot of a window. Take a new `snapshot` after the window moves, resizes, navigates or opens a dialog.
 

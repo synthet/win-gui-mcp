@@ -744,7 +744,17 @@ Input: `{ handle, state: "minimize"|"maximize"|"restore"|"normal", x?, y?, width
 
 ### `get_active_modal` (Implemented)
 
-Input: `{ handle }`. Checks whether a window is disabled by or owns an active modal dialog popup (`GetLastActivePopup` + `IsWindowEnabled`).
+Input: `{ handle }`. Checks whether a dialog may be in the way of a window. Pass the application's main window.
+
+Output: `{ ok, handle, isMainWindowEnabled, hasModal, modalHandle?, modalTitle?, candidates }`.
+
+- `candidates` lists the application's other top-level windows as `[{ handle, title, className, owner, rect }]`. `owner` is the owner window's handle or `null`, `title` may be empty, and `rect` is in physical screen pixels. Windows that are hidden, minimized, cloaked or zero-size are left out.
+- `hasModal` is `true` when there is any candidate, when the window owns an active popup (`GetLastActivePopup`), or when the window is disabled (`IsWindowEnabled`).
+- `modalHandle` and `modalTitle` name the active popup the window owns. They are missing for a dialog without an owner: look at `candidates`.
+
+`hasModal: true` does not prove that a dialog blocks the window. An application with two normal windows, a floating palette or a splash screen also has a candidate. Check `className` (`#32770` is a standard dialog), `title` and `rect` before acting.
+
+"The same application" means the same process, with two exceptions: the desktop and the taskbar are not candidates of an Explorer window, and Store apps, whose frames all belong to one host process, are compared by the app inside the frame. A dialog that another process shows (an error reporter, for example) is not a candidate.
 
 ### `press_key` (Implemented)
 

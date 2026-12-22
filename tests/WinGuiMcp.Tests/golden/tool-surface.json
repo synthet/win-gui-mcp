@@ -322,7 +322,7 @@
       "destructive": false,
       "openWorld": false,
       "structured": true,
-      "description": "Checks whether a window is disabled by or owns an active modal dialog popup.",
+      "description": "Checks whether a dialog may be in the way of a window: its active popup, a disabled window, or any other visible window of the same app (candidates).",
       "parameters": [
         {
           "name": "handle",
@@ -1413,7 +1413,7 @@
       "name": "get_active_modal",
       "plugin": "window",
       "readOnly": true,
-      "description": "Checks whether a window is disabled by or owns an active modal dialog popup.",
+      "description": "Checks whether a dialog may be in the way of a window: its active popup, a disabled window, or any other visible window of the same app (candidates).",
       "inputSchema": {
         "type": "object",
         "required": [
