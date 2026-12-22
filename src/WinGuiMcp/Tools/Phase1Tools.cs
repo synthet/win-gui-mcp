@@ -53,7 +53,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.SetWindowState(handle, state, x, y, width, height, allowSelf));
 
     [McpServerTool(Name = "get_active_modal", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Checks whether a window is disabled by or owns an active modal dialog popup.")]
+    [Description("Checks whether a dialog may be in the way of a window: its active popup, a disabled window, or any other visible window of the same app (candidates).")]
     public Task<CallToolResult> GetActiveModal(int handle) =>
         ExecuteOsOnly(() => _tools.GetActiveModal(handle));
 

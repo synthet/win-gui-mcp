@@ -33,16 +33,11 @@ public static partial class WindowOwnership
         }
         catch (ArgumentException) { }
         catch (InvalidOperationException) { }
-        Span<char> buf = stackalloc char[256];
-        var len = GetClassNameW(hwnd, buf, buf.Length);
-        return new WindowOwner((int)hwnd, (int)pid, name, len > 0 ? new string(buf[..len]) : "", WindowEnumerator.GetWindowTitle(hwnd));
+        return new WindowOwner((int)hwnd, (int)pid, name, WindowEnumerator.GetWindowClassName(hwnd), WindowEnumerator.GetWindowTitle(hwnd));
     }
 
     [LibraryImport("user32.dll")]
     private static partial nint GetAncestor(nint hwnd, uint flags);
-
-    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int GetClassNameW(nint hwnd, Span<char> name, int max);
 }
 
 /// <summary>
