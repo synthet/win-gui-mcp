@@ -190,6 +190,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
 
             foreach (var child in rawChildren)
             {
+                // Outside the try, which would swallow it and go on with the next child of a slow application.
+                UiaCall.ThrowIfAbandoned();
                 try
                 {
                     if (!includeOffscreen && TryGetIsOffscreen(child))
@@ -225,6 +227,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
             states.Add("truncated");
         }
 
+        UiaCall.ThrowIfAbandoned();
         var node = CreateNode(refValue, element, value, patterns, states, children, includeEnabledWhenFalse: !TryGetIsEnabled(element));
 
         session.RefTable.Add(new RefEntry
@@ -388,6 +391,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
 
     private bool ShouldIncludeNode(AutomationElement element, string detail, bool includeOffscreen)
     {
+        UiaCall.ThrowIfAbandoned();
         try
         {
             if (!includeOffscreen && TryGetIsOffscreen(element))

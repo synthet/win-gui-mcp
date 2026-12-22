@@ -124,6 +124,42 @@ public class UiaDispatcherTests
         }
     }
 
+    [Fact]
+    public async Task ACallThatReturnsRightAtItsTimeout_NeverLosesAWorker()
+    {
+        // With one stuck worker allowed, a worker that is counted twice or runs beside its replacement leaves none for good.
+        using var dispatcher = new UiaDispatcher(TimeSpan.FromMilliseconds(5), maxStuckWorkers: 1);
+        for (var i = 0; i < 150; i++)
+        {
+            await WaitUntilItAnswers(dispatcher);
+            // Each call returns at the very moment it is marked as timed out.
+            var calls = Enumerable.Range(0, 3).Select(_ => dispatcher.InvokeAsync(() =>
+            {
+                while (true)
+                {
+                    try { UiaCall.ThrowIfAbandoned(); }
+                    catch (OperationCanceledException) { return 1; }
+                }
+            })).ToArray();
+            foreach (var call in calls)
+            {
+                try { await call; }
+                catch (ToolException) { }
+            }
+        }
+        await WaitUntilItAnswers(dispatcher);
+    }
+
+    private static async Task WaitUntilItAnswers(UiaDispatcher dispatcher)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (true)
+        {
+            try { Assert.Equal(2, await dispatcher.InvokeAsync(() => 2)); return; }
+            catch (ToolException) when (DateTime.UtcNow < deadline) { await Task.Delay(1); }
+        }
+    }
+
     private static async Task<ToolException> TimeOut(UiaDispatcher dispatcher, System.Action block)
     {
         var error = await Assert.ThrowsAsync<ToolException>(() => dispatcher.InvokeAsync(() => { block(); return 1; }));

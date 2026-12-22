@@ -145,6 +145,36 @@ public sealed class UiaRecoveryTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ACallThatReturnsAfterItsTimeout_CanNoLongerSetAValue()
+    {
+        using var edit = new HiddenWindow(pumpsMessages: true, className: "EDIT");
+        using var warmUp = new UiaDispatcher();
+        var (service, _) = Create(warmUp);
+        var executor = new PatternExecutor(new InputSimulator(), new WindowEnumerator());
+        var entry = await warmUp.InvokeAsync(() =>
+        {
+            var refValue = service.Snapshot((int)edit.Handle, "window", "control", includeOffscreen: true).Tree.Ref;
+            return _session.RefTable.Resolve(refValue, null);
+        });
+
+        // Without a timeout the same call does change the text.
+        await warmUp.InvokeAsync(() => executor.TypeText(entry, "before", clearFirst: false, submit: false, method: "pattern"));
+        Assert.Equal("before", WindowEnumerator.GetWindowTitle(edit.Handle));
+
+        using var dispatcher = new UiaDispatcher(TimeSpan.FromMilliseconds(500));
+        using var finished = new ManualResetEventSlim();
+        await Assert.ThrowsAsync<ToolException>(() => dispatcher.InvokeAsync(() =>
+        {
+            _release.Wait();
+            try { return executor.TypeText(entry, "late", clearFirst: false, submit: false, method: "pattern"); }
+            finally { finished.Set(); }
+        }));
+        _release.Set();
+        Assert.True(finished.Wait(TimeSpan.FromSeconds(10)));
+        Assert.Equal("before", WindowEnumerator.GetWindowTitle(edit.Handle));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -211,12 +241,12 @@ public sealed class UiaRecoveryTests : IDisposable
 
         public nint Handle { get; private set; }
 
-        public HiddenWindow(bool pumpsMessages = false)
+        public HiddenWindow(bool pumpsMessages = false, string className = "STATIC")
         {
             using var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
             {
-                Handle = CreateWindowExW(0, "STATIC", "WinGuiMcp late call test", 0, 0, 0, 10, 10, 0, 0, 0, 0);
+                Handle = CreateWindowExW(0, className, "WinGuiMcp late call test", 0, 0, 0, 10, 10, 0, 0, 0, 0);
                 _threadId = GetCurrentThreadId();
                 ready.Set();
                 if (pumpsMessages)

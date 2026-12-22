@@ -825,6 +825,7 @@ public sealed class ToolService
 
     private static bool SafeProbe(Func<bool> probe)
     {
+        UiaCall.ThrowIfAbandoned();
         try
         {
             return probe();

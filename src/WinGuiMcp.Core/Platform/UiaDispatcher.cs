@@ -85,18 +85,23 @@ public sealed class UiaDispatcher : IDisposable
             });
             using var timer = new Timer(_ =>
             {
-                lock (gate)
+                lock (_sync) // always before gate
                 {
-                    if (completion.Task.IsCompleted) return;
-                    if (!started)
+                    lock (gate)
                     {
-                        completion.TrySetException(new ToolException(ErrorCodes.Timeout, "UIA action timed out in the queue; it was not started.",
-                            new Dictionary<string, object?> { ["outcomeUnknown"] = false }));
-                        return;
+                        if (completion.Task.IsCompleted) return;
+                        if (!started)
+                        {
+                            completion.TrySetException(new ToolException(ErrorCodes.Timeout, "UIA action timed out in the queue; it was not started.",
+                                new Dictionary<string, object?> { ["outcomeUnknown"] = false }));
+                            return;
+                        }
+                        // Both at once: a call that returns right now must not let its worker take another one.
+                        worker.IsAbandoned = true;
+                        call.Abandon(); // from here on Run leaves the completion to this timer
                     }
-                    call.Abandon(); // from here on Run leaves the completion to this timer
+                    Replace(worker);
                 }
-                Abandon(worker);
                 completion.TrySetException(new ToolException(ErrorCodes.Timeout,
                     "UIA provider timed out; the native outcome is unknown and the call was not repeated. Inspect the application state before repeating it. Earlier refs are stale: take a new snapshot.",
                     new Dictionary<string, object?> { ["outcomeUnknown"] = true }));
@@ -105,19 +110,18 @@ public sealed class UiaDispatcher : IDisposable
         }
     }
 
-    /// <summary>Leaves a stuck worker behind. Its queued calls fail unstarted: they were sent before the timeout was known.</summary>
-    private void Abandon(Worker worker)
+    /// <summary>
+    /// Leaves an abandoned worker behind; call with <see cref="_sync"/> held. Its queued calls fail unstarted: they were
+    /// sent before the timeout was known.
+    /// </summary>
+    private void Replace(Worker worker)
     {
-        lock (_sync)
-        {
-            worker.IsAbandoned = true;
-            _stuckWorkers++;
-            foreach (var item in worker.CloseAndDrain()) item.FailNotStarted();
-            _worker = null;
-            // Handlers run under the lock, before the new worker starts, so none of its calls can see a ref from before the timeout.
-            WorkerAbandoned?.Invoke();
-            StartWorkerIfAllowed();
-        }
+        _stuckWorkers++;
+        foreach (var item in worker.CloseAndDrain()) item.FailNotStarted();
+        _worker = null;
+        // Handlers run under the lock, before the new worker starts, so none of its calls can see a ref from before the timeout.
+        WorkerAbandoned?.Invoke();
+        StartWorkerIfAllowed();
     }
 
     /// <summary>Call with <see cref="_sync"/> held.</summary>
@@ -161,7 +165,7 @@ public sealed class UiaDispatcher : IDisposable
         private readonly BlockingCollection<WorkItem> _queue = new(256);
         private readonly Thread _thread;
 
-        /// <summary>Written under the dispatcher's lock.</summary>
+        /// <summary>Written under the dispatcher's lock and the lock of the call that timed out.</summary>
         public volatile bool IsAbandoned;
 
         public Worker(UiaDispatcher owner)
