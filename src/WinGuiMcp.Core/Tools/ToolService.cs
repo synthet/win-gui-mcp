@@ -869,17 +869,19 @@ public sealed class ToolService
         if (!includeSnapshot || string.IsNullOrEmpty(refValue))
             return response;
 
-        var (windowIndex, _) = RefFormat.Parse(refValue);
-        var handle = (int)_session.GetHandle(windowIndex);
         try
         {
+            var (windowIndex, _) = RefFormat.Parse(refValue);
+            var handle = (int)_session.GetHandle(windowIndex);
             response["snapshotDelta"] = Snapshot(handle, "window", "control", includeOffscreen: false);
         }
-        catch (ToolException ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Without this the error would look like one from before the action, and a retry would act twice.
-            throw new ToolException(ex.Error.Code, $"The action was carried out, but the snapshot after it failed: {ex.Error.Message}",
-                new Dictionary<string, object?>(ex.Error.Details ?? []) { ["outcomeUnknown"] = true });
+            var error = (ex as ToolException)?.Error
+                ?? ToolError.Create(ex is TimeoutException ? ErrorCodes.Timeout : ErrorCodes.InternalError, ex.Message);
+            throw new ToolException(error.Code, $"The action was carried out, but the snapshot after it failed: {error.Message}",
+                new Dictionary<string, object?>(error.Details ?? []) { ["outcomeUnknown"] = true });
         }
         return response;
     }

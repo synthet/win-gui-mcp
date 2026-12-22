@@ -136,6 +136,7 @@ public sealed class HungAppTests
     [InlineData("expand", "expand")]
     [InlineData("expand", "click")]
     [InlineData("state", "click")]
+    [InlineData("value", "type")]
     public async Task ACallTheApplicationRefuses_IsInvalidState(string refuses, string action)
     {
         using var window = PumpedWindow.WithProvider(new Provider(refuses));
@@ -145,13 +146,52 @@ public sealed class HungAppTests
         var error = await Assert.ThrowsAsync<ToolException>(() => dispatcher.InvokeAsync(() =>
         {
             var refValue = service.Snapshot((int)window.Handle, "window", "control", includeOffscreen: true).Tree.Ref;
-            return action == "click"
-                ? service.Click(refValue, null, null, "left", 1, includeSnapshot: false)
-                : service.Expand(refValue, includeSnapshot: false);
+            return action switch
+            {
+                "click" => service.Click(refValue, null, null, "left", 1, includeSnapshot: false),
+                "expand" => service.Expand(refValue, includeSnapshot: false),
+                _ => service.TypeText("new", refValue, clearFirst: false, submit: false, includeSnapshot: false, method: "pattern")
+            };
         }));
 
         Assert.True(error.Error.Code == "InvalidState", ToolResponse.Serialize(error.Error));
         Assert.Equal(JsonValueKind.Array, Details(error).GetProperty("relatedWindows").ValueKind);
+    }
+
+    [Fact]
+    public async Task TypingThatTimesOutInUia_IsNotTriedAgainWithTheKeyboard()
+    {
+        var provider = new Provider("value-timeout");
+        using var window = PumpedWindow.WithProvider(provider);
+        using var dispatcher = new UiaDispatcher();
+        var service = Create(dispatcher);
+
+        var error = await Assert.ThrowsAsync<ToolException>(() => dispatcher.InvokeAsync(() =>
+        {
+            var refValue = service.Snapshot((int)window.Handle, "window", "control", includeOffscreen: true).Tree.Ref;
+            return service.TypeText("new", refValue, clearFirst: false, submit: false, includeSnapshot: false, method: "auto");
+        }));
+
+        Assert.NotEqual(window.Handle, GetForegroundWindow());
+        Assert.Equal(1, provider.Writes);
+        Assert.Equal(ErrorCodes.Timeout, error.Error.Code);
+        Assert.True(Details(error).GetProperty("outcomeUnknown").GetBoolean());
+    }
+
+    [Fact]
+    public void SetValue_KeepsARefusalAndDoesNotGoOnAfterATimeout()
+    {
+        Assert.True(PatternExecutor.TryWrite(() => { }, () => { }, out var refused));
+        Assert.Null(refused);
+
+        Assert.False(PatternExecutor.TryWrite(() => { }, () => throw new InvalidOperationException(), out refused));
+        Assert.NotNull(refused);
+
+        // A window that cannot take the focus says nothing about the value.
+        Assert.False(PatternExecutor.TryWrite(() => throw new InvalidOperationException(), () => { }, out refused));
+        Assert.Null(refused);
+
+        Assert.Throws<TimeoutException>(() => PatternExecutor.TryWrite(() => { }, () => throw new TimeoutException(), out _));
     }
 
     [Fact]
@@ -229,9 +269,9 @@ public sealed class HungAppTests
     }
 
     /// <summary>An element that supports one pattern and refuses the call named by <paramref name="refuses"/>.</summary>
-    private sealed class Provider(string refuses, System.Action? onInvoke = null) : IRawElementProviderSimple, IInvokeProvider, IExpandCollapseProvider
+    private sealed class Provider(string refuses, System.Action? onInvoke = null) : IRawElementProviderSimple, IInvokeProvider, IExpandCollapseProvider, IValueProvider
     {
-        private const int InvokePattern = 10000, ExpandCollapsePattern = 10005, IsOffscreenProperty = 30022;
+        private const int InvokePattern = 10000, ValuePattern = 10002, ExpandCollapsePattern = 10005, IsOffscreenProperty = 30022, IsKeyboardFocusableProperty = 30009;
 
         public nint Window;
 
@@ -241,10 +281,12 @@ public sealed class HungAppTests
         {
             InvokePattern when refuses is "invoke" or "nothing" => this,
             ExpandCollapsePattern when refuses is "expand" or "state" => this,
+            ValuePattern when refuses is "value" or "value-timeout" => this,
             _ => null
         };
 
-        public object? GetPropertyValue(int property) => property == IsOffscreenProperty ? false : null;
+        // Not focusable, so no test can move the keyboard focus or type, not even when the code under test is wrong.
+        public object? GetPropertyValue(int property) => property is IsOffscreenProperty or IsKeyboardFocusableProperty ? false : null;
 
         public IRawElementProviderSimple HostRawElementProvider
         {
@@ -264,6 +306,18 @@ public sealed class HungAppTests
         public void Expand() => throw new InvalidOperationException();
 
         public void Collapse() => throw new InvalidOperationException();
+
+        public int Writes;
+
+        public void SetValue(string value)
+        {
+            Interlocked.Increment(ref Writes);
+            throw refuses == "value" ? new InvalidOperationException() : new TimeoutException();
+        }
+
+        public string Value => "old";
+
+        public int IsReadOnly => 0;
 
         public int ExpandCollapseState => refuses == "state" ? throw new InvalidOperationException() : 0; // collapsed
     }
@@ -291,6 +345,14 @@ public sealed class HungAppTests
         int ExpandCollapseState { get; }
     }
 
+    [ComVisible(true), Guid("c7935180-6fb3-4201-b174-7df73adbf64a"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IValueProvider
+    {
+        void SetValue([MarshalAs(UnmanagedType.LPWStr)] string value);
+        string Value { [return: MarshalAs(UnmanagedType.BStr)] get; }
+        int IsReadOnly { get; }
+    }
+
     private delegate nint WindowProc(nint hwnd, uint message, nint wParam, nint lParam);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -311,6 +373,9 @@ public sealed class HungAppTests
 
     [DllImport("user32.dll")]
     private static extern bool IsWindow(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern nint SetWindowLongPtrW(nint hwnd, int index, nint value);

@@ -102,6 +102,7 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 | `find_element` | `ElementNotFound`, `Ambiguous`, `Timeout` |
 | `get_properties` | `ElementNotFound` |
 | `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `InvalidState`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument` |
+| `expand`, `collapse`, `toggle`, `select` | `ElementNotFound`, `PatternNotSupported`, `InvalidState`, `Timeout`, `TargetNotAllowed` |
 | `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; with `handle` also `WindowGone` |
 | `hotkey`, `press_key` | `InvalidArgument`, `WindowGone`, `FocusFailed` (`details.sentCount` once sending has started), `UIPIBlocked`, `TargetNotAllowed` |
 | `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked` |
