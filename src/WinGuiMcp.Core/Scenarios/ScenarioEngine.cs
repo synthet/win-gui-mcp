@@ -26,6 +26,9 @@ public sealed record StepResult(bool Ok, JsonNode? Output, string? ErrorCode = n
 {
     public static StepResult Success(JsonNode? output) => new(true, output);
     public static StepResult Failure(string code, string message, JsonNode? output = null, bool guard = false) => new(false, output, code, message, guard);
+
+    /// <summary>The step may have acted although it failed (a UIA timeout), so it must not be repeated.</summary>
+    public bool OutcomeUnknown => !Ok && Output is JsonObject details && details["outcomeUnknown"] is JsonValue v && v.TryGetValue<bool>(out var unknown) && unknown;
 }
 
 public sealed class ScenarioEngineOptions
@@ -72,7 +75,11 @@ public sealed record RunOutcome(
     string? ErrorCode,
     string? ErrorMessage,
     int? FailedStep,
-    JsonObject Vars);
+    JsonObject Vars)
+{
+    /// <summary>The failed step may have acted, so nothing may repeat it (<see cref="StepResult.OutcomeUnknown"/>).</summary>
+    public bool OutcomeUnknown { get; init; }
+}
 
 // ---------------------------------------------------------------------- engine
 
@@ -277,7 +284,8 @@ public sealed class ScenarioEngine
                     }
                     var capture = failure.Status == ScenarioStatus.Failed ? CaptureOnError(doc, runDir, i) : null;
                     if (capture is not null) entry["errorCapture"] = capture;
-                    return Finish(doc, state, receipt, failure.Status, i, failure.Code, Redact(failure.Message, secrets), i + 1, secrets);
+                    return Finish(doc, state, receipt, failure.Status, i, failure.Code, Redact(failure.Message, secrets), i + 1, secrets)
+                        with { OutcomeUnknown = failure.OutcomeUnknown };
                 }
                 entry["status"] ??= "ok";
             }
@@ -295,7 +303,7 @@ public sealed class ScenarioEngine
         return Finish(doc, state, receipt, ScenarioStatus.Passed, doc.Steps.Count, null, null, null, secrets);
     }
 
-    private sealed record StepFailure(string Status, string Code, string Message);
+    private sealed record StepFailure(string Status, string Code, string Message, bool OutcomeUnknown = false);
 
     private async Task<StepFailure?> RunStepAsync(ScenarioDocument doc, string action, JsonNode? rawArgs, JsonObject raw, RunState state,
         JsonObject scope, string runDir, JsonObject entry, string[] secrets, CancellationToken ct)
@@ -348,7 +356,7 @@ public sealed class ScenarioEngine
                     attempts++;
                     var innerEntry = new JsonObject();
                     var fail = await RunStepAsync(doc, inner.First().Key, inner.First().Value, raw, state, Scope(state), runDir, innerEntry, secrets, ct).ConfigureAwait(false);
-                    if (fail is not null && fail.Status != ScenarioStatus.Failed)
+                    if (fail is not null && (fail.Status != ScenarioStatus.Failed || fail.OutcomeUnknown))
                         return fail;
                     if (state.DryRun || (fail is null && ScenarioExpression.IsTruthy(ScenarioExpression.Evaluate(until, Scope(state)))))
                     {
@@ -383,7 +391,7 @@ public sealed class ScenarioEngine
                     foreach (var (name, path) in save)
                         state.Vars[name] = ScenarioInterpolation.Select(childState.Vars, path?.ToString() ?? "$");
                 return result.Status == ScenarioStatus.Passed ? null
-                    : new StepFailure(result.Status, result.ErrorCode ?? ScenarioErrorCodes.StepFailed, $"called scenario '{child.Name}': {result.ErrorMessage}");
+                    : new StepFailure(result.Status, result.ErrorCode ?? ScenarioErrorCodes.StepFailed, $"called scenario '{child.Name}': {result.ErrorMessage}", result.OutcomeUnknown);
             }
         }
 
@@ -417,7 +425,7 @@ public sealed class ScenarioEngine
             {
                 Depth.Value--;
             }
-            if (result2.Ok || result2.GuardViolation || attempt >= attemptsAllowed)
+            if (result2.Ok || result2.GuardViolation || result2.OutcomeUnknown || attempt >= attemptsAllowed)
                 break;
             var delay = backoff is JsonArray ba ? Num(ba[Math.Min(attempt - 1, ba.Count - 1)], 500) : Num(backoff, 500);
             await Task.Delay(TimeSpan.FromMilliseconds(delay), ct).ConfigureAwait(false);
@@ -434,7 +442,8 @@ public sealed class ScenarioEngine
             entry["error"] = Redact($"{result2.ErrorCode}: {result2.ErrorMessage}", secrets);
             return new StepFailure(result2.GuardViolation ? ScenarioStatus.Blocked : ScenarioStatus.Failed,
                 result2.ErrorCode ?? ScenarioErrorCodes.StepFailed,
-                result2.ErrorMessage?.StartsWith(action + ":", StringComparison.Ordinal) == true ? result2.ErrorMessage : $"{action}: {result2.ErrorMessage}");
+                result2.ErrorMessage?.StartsWith(action + ":", StringComparison.Ordinal) == true ? result2.ErrorMessage : $"{action}: {result2.ErrorMessage}",
+                result2.OutcomeUnknown);
         }
 
         if (raw["save"] is JsonObject saves)

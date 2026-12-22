@@ -39,7 +39,7 @@ Successful calls may include warnings (not failures):
 | `VisibilityMismatch` | recoverable | Target exists but offscreen, hidden, or zero-size bbox | Enable `includeOffscreen`, scroll into view, or pick visible sibling |
 | `UIPIBlocked` | hard | Target process higher integrity than server | Relaunch server elevated; see [security.md](security.md) |
 | `SecureDesktop` | hard | UAC / Winlogon / locked desktop | User must dismiss dialog or unlock session |
-| `Timeout` | recoverable | `wait_for` exceeded | Increase timeout, re-snapshot, or change condition |
+| `Timeout` | recoverable | `wait_for` exceeded, or a UIA provider did not answer within 15 s ([tools.md](tools.md#uia-execution-boundary)) | `wait_for`: increase timeout, re-snapshot, or change condition. With `outcomeUnknown: true` the call may have acted: inspect the application, take a new snapshot, and only then decide whether to send it again. With `workerUnavailable: true` close the application that does not respond, or restart the server |
 | `WindowGone` | recoverable | HWND invalid or window closed | `list_windows` and re-attach |
 | `FocusFailed` | recoverable | Could not foreground target window, or the `type_text` ref did not take keyboard focus (nothing was typed) | Call `focus_window`; check if minimized; for `type_text`, pick a focusable ref or use `method: "pattern"` |
 | `InvalidArgument` | client | Malformed params or unknown enum | Fix request schema |
@@ -72,6 +72,8 @@ Errors may include machine-readable context for agents and trajectory logs:
 | `backend` | `"uia"`, `"msaa"`, `"cv"`, `"sendinput"` — last resolution path attempted |
 | `candidates` | Short list of `{ ref, name, role }` on `Ambiguous` |
 | `traceId` | Links to observability log entry |
+| `outcomeUnknown` | `Timeout` of a UIA call: `true` when it was running and may have acted, `false` when it was never started |
+| `workerUnavailable` | `Timeout`: `true` when too many UIA calls are stuck, so no call is started until one returns or the server restarts |
 | `foregroundHwnd`, `foregroundTitle` | Errors from direct tool calls that go through `Phase1Tools.Execute` (not `wait_for` or `execute_tool`): the window holding the foreground when the error was returned. Catalog and scenario paths omit them ([ADR-0001](adr/0001-core-library-and-scenarios.md)) |
 | `protectedHandle`, `reason` | `TargetNotAllowed` for a protected window (ADR-0002): the handle, and `"host-window"` or `"configured"` |
 

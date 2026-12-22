@@ -812,4 +812,11 @@ Re-snapshot after navigation or when receiving `ElementNotFound` with `stale: tr
 
 ## UIA execution boundary
 
-MCP tool calls serialize desktop operations on one dedicated background MTA worker. UIA automation is initialized lazily on first use. OS-only file waits use asynchronous polling; UI waits release the worker between polls. Each queued/provider operation has a 15-second deadline. A queued timeout or cancellation prevents that operation from starting. Cancellation does not revoke an already running native call. A running timeout reports `Timeout` with `outcomeUnknown: true` and quarantines the worker: inspect application state and restart the server before retrying. The server does not claim to terminate a blocked COM provider.
+MCP tool calls serialize desktop operations on one dedicated background MTA worker. UIA automation is initialized lazily on first use. OS-only file waits use asynchronous polling; UI waits release the worker between polls. `list_windows` and `get_active_modal` read window state from the OS only: they skip the worker, so they answer while it is stuck, and they are not ordered against calls sent in parallel. Each queued/provider operation has a 15-second deadline. A queued timeout or cancellation prevents that operation from starting. Cancellation does not revoke an already running native call.
+
+A running timeout reports `Timeout` with `outcomeUnknown: true`. The server cannot terminate a blocked COM provider, so it leaves that worker behind and starts a new one:
+
+- **The timed-out call** is never repeated by the server, and scenarios do not repeat it either (`retry`, `wait_until`). It may still have acted, so inspect the application before sending it again. If the blocked call returns later, the server stops it before its next action. A native action that had already begun cannot be taken back, and a mouse click or drag whose button is already down is completed.
+- **Calls that were queued behind it** fail with `Timeout` and `outcomeUnknown: false`; they were not started.
+- **Refs taken before the timeout** are stale for every window (`ElementNotFound`, `stale: true`). Take a new snapshot.
+- **At most 3 workers may be stuck at once.** At that limit calls fail with `Timeout`, `workerUnavailable: true` and `outcomeUnknown: false` until a stuck call returns. Close or end the application that does not respond, or restart the server.

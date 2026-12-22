@@ -84,6 +84,7 @@ public sealed class WindowEnumerator
     {
         ValidateHandle(handle);
         InputBoundary.ThrowIfBlocked(handle);
+        UiaCall.ThrowIfAbandoned();
 
         if (NativeMethods.IsIconic(handle))
             NativeMethods.ShowWindow(handle, NativeMethods.SW_RESTORE);
@@ -99,20 +100,28 @@ public sealed class WindowEnumerator
         _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
         _ = NativeMethods.AttachThreadInput(targetThread, foregroundThread, true);
 
+        // Each of these calls can block on an application that hangs.
+        bool Switch()
+        {
+            UiaCall.ThrowIfAbandoned();
+            return NativeMethods.SetForegroundWindow(handle);
+        }
+
         try
         {
+            UiaCall.ThrowIfAbandoned();
             NativeMethods.ShowWindow(handle, NativeMethods.SW_SHOW);
             NativeMethods.BringWindowToTop(handle);
 
             // Windows may refuse the switch until this process has sent input (the foreground lock). Alt comes last:
             // an Alt tap can move the focus to the app's menu bar, and the next keys would then pick menu items.
-            if (!NativeMethods.SetForegroundWindow(handle))
+            if (!Switch())
             {
                 SendUnlockTap(withAlt: false);
-                if (!NativeMethods.SetForegroundWindow(handle))
+                if (!Switch())
                 {
                     SendUnlockTap(withAlt: true);
-                    NativeMethods.SetForegroundWindow(handle);
+                    Switch();
                 }
             }
         }
@@ -170,6 +179,7 @@ public sealed class WindowEnumerator
 
         Process? process = null;
         var shellUriLaunch = IsShellUri(path);
+        UiaCall.ThrowIfAbandoned();
         try
         {
             if (!string.IsNullOrWhiteSpace(path))
@@ -212,6 +222,7 @@ public sealed class WindowEnumerator
         var deadline = DateTime.UtcNow.AddMilliseconds(waitForWindowMs);
         while (DateTime.UtcNow < deadline)
         {
+            UiaCall.ThrowIfAbandoned();
             var windows = ListWindows(null, includeMinimized: true);
             var match = ChooseLaunchWindow(windows, before, isProtected, DescribeWindow, allowExisting: false, path, appUserModelId, processId, processNameHint);
             if (match is not null)
@@ -524,6 +535,7 @@ public sealed class WindowEnumerator
     /// <summary>Taps an unassigned key, alone or inside an Alt tap, so Windows lets this process switch windows.</summary>
     private static void SendUnlockTap(bool withAlt)
     {
+        UiaCall.ThrowIfAbandoned();
         InputBoundary.ThrowIfInteractiveDesktop();
 
         NativeMethods.INPUT[] tap = [Key(NativeMethods.VK_UNASSIGNED, 0), Key(NativeMethods.VK_UNASSIGNED, NativeMethods.KEYEVENTF_KEYUP)];

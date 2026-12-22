@@ -1,34 +1,61 @@
 using System.Text.RegularExpressions;
 using WinGuiMcp.Common;
 using WinGuiMcp.Perception;
+using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Session;
 
+/// <summary>Thread-safe; a call that was reported as timed out can no longer change it.</summary>
 public sealed class RefTable
 {
+    private readonly object _gate = new();
     private readonly Dictionary<string, RefEntry> _entries = new(StringComparer.Ordinal);
     private readonly List<RefEntry> _orderedEntries = [];
+    private int _invalidatedThrough;
 
     public void ClearForWindow(int windowIndex)
     {
-        var prefix = $"w{windowIndex}e";
-        var toRemove = _entries.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList();
-        foreach (var key in toRemove)
-            _entries.Remove(key);
+        lock (_gate)
+        {
+            UiaCall.ThrowIfAbandoned();
+            var prefix = $"w{windowIndex}e";
+            var toRemove = _entries.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+            foreach (var key in toRemove)
+                _entries.Remove(key);
 
-        _orderedEntries.RemoveAll(e => e.Ref.StartsWith(prefix, StringComparison.Ordinal));
+            _orderedEntries.RemoveAll(e => e.Ref.StartsWith(prefix, StringComparison.Ordinal));
+        }
     }
 
     public void Clear()
     {
-        _entries.Clear();
-        _orderedEntries.Clear();
+        lock (_gate)
+        {
+            UiaCall.ThrowIfAbandoned();
+            _entries.Clear();
+            _orderedEntries.Clear();
+        }
+    }
+
+    /// <summary>Drops every ref and reports those up to <paramref name="lastElementIndex"/> as stale from now on.</summary>
+    public void Invalidate(int lastElementIndex)
+    {
+        lock (_gate)
+        {
+            _entries.Clear();
+            _orderedEntries.Clear();
+            _invalidatedThrough = lastElementIndex;
+        }
     }
 
     public void Add(RefEntry entry)
     {
-        _entries[entry.Ref] = entry;
-        _orderedEntries.Add(entry);
+        lock (_gate)
+        {
+            UiaCall.ThrowIfAbandoned();
+            _entries[entry.Ref] = entry;
+            _orderedEntries.Add(entry);
+        }
     }
 
     public RefEntry Resolve(string refValue, Guid? currentSnapshotId)
@@ -36,8 +63,17 @@ public sealed class RefTable
         if (!RefFormat.IsValid(refValue))
             throw new ToolException(ErrorCodes.InvalidArgument, $"Invalid ref format: {refValue}");
 
-        if (!_entries.TryGetValue(refValue, out var entry))
-            throw new ToolException(ErrorCodes.ElementNotFound, $"Ref {refValue} not found.", new Dictionary<string, object?> { ["ref"] = refValue });
+        RefEntry? entry;
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(refValue, out entry))
+            {
+                throw RefFormat.Parse(refValue).ElementIndex <= _invalidatedThrough
+                    ? new ToolException(ErrorCodes.ElementNotFound, $"Ref {refValue} is stale: it was taken before a UIA timeout. Take a new snapshot.",
+                        new Dictionary<string, object?> { ["ref"] = refValue, ["stale"] = true })
+                    : new ToolException(ErrorCodes.ElementNotFound, $"Ref {refValue} not found.", new Dictionary<string, object?> { ["ref"] = refValue });
+            }
+        }
 
         if (currentSnapshotId.HasValue && entry.SnapshotId != currentSnapshotId.Value)
         {
@@ -69,7 +105,10 @@ public sealed class RefTable
         string match,
         int nth)
     {
-        var all = _orderedEntries
+        // Match outside the lock: a slow regex must not hold up the recovery from a timeout.
+        RefEntry[] entries;
+        lock (_gate) entries = [.. _orderedEntries];
+        var all = entries
             .Where(e => e.SnapshotId == snapshotId && RefFormat.Parse(e.Ref).WindowIndex == windowIndex)
             .Where(e => Matches(e.Node, by, value, match))
             .ToList();

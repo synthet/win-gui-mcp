@@ -1,6 +1,8 @@
+using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Exceptions;
+using FlaUI.Core.Patterns.Infrastructure;
 using Microsoft.Extensions.Logging;
 using WinGuiMcp.Common;
 using WinGuiMcp.Platform;
@@ -43,29 +45,26 @@ public sealed class PatternExecutor
         {
             if (entry.Element.Patterns.Invoke.IsSupported)
             {
-                entry.Element.Patterns.Invoke.Pattern.Invoke();
+                Act(entry.Element.Patterns.Invoke, p => p.Invoke());
                 return new ActionResult { Method = "InvokePattern" };
             }
 
             if (entry.Element.Patterns.Toggle.IsSupported)
             {
-                entry.Element.Patterns.Toggle.Pattern.Toggle();
+                Act(entry.Element.Patterns.Toggle, p => p.Toggle());
                 return new ActionResult { Method = "TogglePattern" };
             }
 
             if (entry.Element.Patterns.SelectionItem.IsSupported)
             {
-                entry.Element.Patterns.SelectionItem.Pattern.Select();
+                Act(entry.Element.Patterns.SelectionItem, p => p.Select());
                 return new ActionResult { Method = "SelectionItemPattern" };
             }
 
             if (entry.Element.Patterns.ExpandCollapse.IsSupported)
             {
-                var ec = entry.Element.Patterns.ExpandCollapse.Pattern;
-                if (ec.ExpandCollapseState.Value == ExpandCollapseState.Collapsed)
-                    ec.Expand();
-                else
-                    ec.Collapse();
+                var collapsed = entry.Element.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value == ExpandCollapseState.Collapsed;
+                Act(entry.Element.Patterns.ExpandCollapse, p => { if (collapsed) p.Expand(); else p.Collapse(); });
                 return new ActionResult { Method = "ExpandCollapsePattern" };
             }
         }
@@ -75,6 +74,23 @@ public sealed class PatternExecutor
         var (x, y) = entry.Bbox.Center;
         _inputSimulator.ClickAt(x, y, button, clickCount);
         return new ActionResult { Method = "SendInput" };
+    }
+
+    /// <summary>
+    /// Gets the pattern, then acts on it. Reading an element can block until the call is reported as timed out, so this
+    /// checks between the two that the call may still act.
+    /// </summary>
+    private static void Act<T>(IAutomationPattern<T> pattern, Action<T> act) where T : IPattern
+    {
+        var native = pattern.Pattern;
+        UiaCall.ThrowIfAbandoned();
+        act(native);
+    }
+
+    private static void Focus(AutomationElement element)
+    {
+        UiaCall.ThrowIfAbandoned();
+        element.Focus();
     }
 
     public ActionResult SetValue(RefEntry entry, string value)
@@ -88,7 +104,8 @@ public sealed class PatternExecutor
             {
                 try
                 {
-                    entry.Element.Focus();
+                    Focus(entry.Element);
+                    UiaCall.ThrowIfAbandoned();
                     valPattern.SetValue(value);
                     return new ActionResult { Method = "ValuePattern" };
                 }
@@ -104,8 +121,8 @@ public sealed class PatternExecutor
             if (double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out var num) ||
                 double.TryParse(value, out num))
             {
-                entry.Element.Focus();
-                entry.Element.Patterns.RangeValue.Pattern.SetValue(num);
+                Focus(entry.Element);
+                Act(entry.Element.Patterns.RangeValue, p => p.SetValue(num));
                 return new ActionResult { Method = "RangeValuePattern" };
             }
             throw new ToolException(ErrorCodes.InvalidArgument, $"Value '{value}' cannot be parsed as a number for RangeValuePattern.");
@@ -118,7 +135,7 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.Toggle.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support TogglePattern.");
-        entry.Element.Patterns.Toggle.Pattern.Toggle();
+        Act(entry.Element.Patterns.Toggle, p => p.Toggle());
         return new ActionResult { Method = "TogglePattern" };
     }
 
@@ -126,7 +143,7 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.SelectionItem.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support SelectionItemPattern.");
-        entry.Element.Patterns.SelectionItem.Pattern.Select();
+        Act(entry.Element.Patterns.SelectionItem, p => p.Select());
         return new ActionResult { Method = "SelectionItemPattern" };
     }
 
@@ -134,7 +151,7 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.ExpandCollapse.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support ExpandCollapsePattern.");
-        entry.Element.Patterns.ExpandCollapse.Pattern.Expand();
+        Act(entry.Element.Patterns.ExpandCollapse, p => p.Expand());
         return new ActionResult { Method = "ExpandCollapsePattern" };
     }
 
@@ -142,7 +159,7 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.ExpandCollapse.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support ExpandCollapsePattern.");
-        entry.Element.Patterns.ExpandCollapse.Pattern.Collapse();
+        Act(entry.Element.Patterns.ExpandCollapse, p => p.Collapse());
         return new ActionResult { Method = "ExpandCollapsePattern" };
     }
 
@@ -184,8 +201,10 @@ public sealed class PatternExecutor
                 {
                     try
                     {
-                        try { entry.Element.Focus(); } catch { }
-                        valPattern.SetValue(ComposeValue(valPattern.Value.Value, text, clearFirst, append));
+                        try { Focus(entry.Element); } catch { }
+                        var composed = ComposeValue(valPattern.Value.Value, text, clearFirst, append);
+                        UiaCall.ThrowIfAbandoned();
+                        valPattern.SetValue(composed);
                         return new ActionResult { Method = "ValuePattern", Submitted = submit ? TrySubmit(entry) : null };
                     }
                     catch when (normMethod == "auto")
@@ -211,7 +230,7 @@ public sealed class PatternExecutor
                 throw NotFocused(entry, "is not keyboard-focusable");
             _windowEnumerator.FocusWindow(entry.Hwnd);
 
-            try { entry.Element.Focus(); } catch { }
+            try { Focus(entry.Element); } catch { }
             var focused = IsFocusWithin(entry.Element);
 
             // Some controls take focus only when clicked; click once, then check again.
@@ -322,7 +341,10 @@ public sealed class PatternExecutor
                     _ => ScrollAmount.NoAmount
                 };
                 for (var i = 0; i < Math.Max(1, amount); i++)
+                {
+                    UiaCall.ThrowIfAbandoned();
                     scrollPattern.Scroll(hAmount, vAmount);
+                }
                 return new ActionResult { Method = "ScrollPattern" };
             }
             catch

@@ -529,6 +529,10 @@ public static class ToolCatalogRegistry
                 : DescribeTool(GetString(normArgs, "tool")!);
         }
 
+        // These two read window state from the OS only, so a stuck UIA worker must not hold them up.
+        if (descriptor.Name is "list_windows" or "get_active_modal")
+            return await Task.Run(() => DispatchSync(tools, descriptor.Name, normArgs));
+
         return await tools.Dispatcher.InvokeAsync(() => DispatchSync(tools, descriptor.Name, normArgs));
     }
 

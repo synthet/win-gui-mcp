@@ -17,10 +17,11 @@ internal sealed class FakeProvider : IScenarioStepProvider
         "write" => new StepDescriptor("write", "sets the value", ReadOnly: false),
         "flaky" => new StepDescriptor("flaky", "fails a few times", ReadOnly: true),
         "echo" => new StepDescriptor("echo", "returns its args", ReadOnly: true),
+        "stuck" => new StepDescriptor("stuck", "times out with an unknown outcome", ReadOnly: true),
         _ => null
     };
 
-    public IEnumerable<StepDescriptor> List() => new[] { "read", "write", "flaky", "echo" }.Select(n => Describe(n)!);
+    public IEnumerable<StepDescriptor> List() => new[] { "read", "write", "flaky", "echo", "stuck" }.Select(n => Describe(n)!);
 
     public Task<StepResult> ExecuteAsync(StepInvocation step, CancellationToken ct)
     {
@@ -37,6 +38,8 @@ internal sealed class FakeProvider : IScenarioStepProvider
                 return Task.FromResult(FlakyFailures-- > 0
                     ? StepResult.Failure("Timeout", "not yet")
                     : StepResult.Success(new JsonObject { ["ready"] = true }));
+            case "stuck":
+                return Task.FromResult(StepResult.Failure("Timeout", "provider timed out", new JsonObject { ["outcomeUnknown"] = true }));
             default:
                 return Task.FromResult(StepResult.Success(step.Args.DeepClone()));
         }
@@ -255,6 +258,19 @@ public sealed class ScenarioEngineTests : IDisposable
         var doc = Write("retry", "scenario: retry\nsteps:\n  - fake.flaky: {}\n    retry: { attempts: 3, backoffMs: [1, 1] }\n");
         Assert.Equal(ScenarioStatus.Passed, (await Run(doc)).Status);
         Assert.Equal(3, _fake.Calls.Count);
+    }
+
+    [Theory]
+    [InlineData("  - fake.stuck: {}\n    retry: { attempts: 3, backoffMs: [1, 1] }\n")]
+    [InlineData("  - wait_until: { do: { fake.stuck: {} }, until: \"true\", timeoutMs: 300, intervalMs: 1 }\n")]
+    [InlineData("  - wait_until: { do: { call: { scenario: child } }, until: \"true\", timeoutMs: 300, intervalMs: 1 }\n")]
+    public async Task AStepWithAnUnknownOutcomeIsNeverRepeated(string step)
+    {
+        Write("child", "scenario: child\nsteps:\n  - fake.stuck: {}\n");
+        var result = await Run(Write("unknown", "scenario: unknown\nsteps:\n" + step));
+        Assert.Equal(ScenarioStatus.Failed, result.Status);
+        Assert.Equal("Timeout", result.ErrorCode);
+        Assert.Single(_fake.Calls);
     }
 
     [Fact]
