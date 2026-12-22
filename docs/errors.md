@@ -36,11 +36,12 @@ Successful calls may include warnings (not failures):
 | `Ambiguous` | recoverable | Locator matched multiple nodes | Narrow locator (`automationId`, `nth`, parent context) |
 | `PatternNotSupported` | recoverable | Requested action needs a UIA pattern the element lacks | Retry with `click` (SendInput fallback) or pick another element |
 | `ElementNotEnabled` | recoverable | Target exists but `enabled: false` | Wait or find alternate control |
+| `InvalidState` | recoverable | The application refused a UIA call as not valid in its current state, for example while a dialog is open, or while it hangs or has crashed | Look at `details.relatedWindows` for a dialog or an error report, deal with it, take a new snapshot, then try again |
 | `VisibilityMismatch` | recoverable | Target exists but offscreen, hidden, or zero-size bbox | Enable `includeOffscreen`, scroll into view, or pick visible sibling |
 | `UIPIBlocked` | hard | Target process higher integrity than server | Relaunch server elevated; see [security.md](security.md) |
 | `SecureDesktop` | hard | UAC / Winlogon / locked desktop | User must dismiss dialog or unlock session |
-| `Timeout` | recoverable | `wait_for` exceeded, or a UIA provider did not answer within 15 s ([tools.md](tools.md#uia-execution-boundary)) | `wait_for`: increase timeout, re-snapshot, or change condition. With `outcomeUnknown: true` the call may have acted: inspect the application, take a new snapshot, and only then decide whether to send it again. With `workerUnavailable: true` close the application that does not respond, or restart the server |
-| `WindowGone` | recoverable | HWND invalid or window closed | `list_windows` and re-attach |
+| `Timeout` | recoverable | `wait_for` exceeded, or a UIA provider did not answer: within 15 s ([tools.md](tools.md#uia-execution-boundary)), or within UIA's own shorter limit, about 2 s when attaching to a window. The window is still open, but its application may be busy, hung or crashed | Look at `details.relatedWindows` for a dialog or an error report. `wait_for`: increase timeout, re-snapshot, or change condition. With `outcomeUnknown: true` the call may have acted: inspect the application, take a new snapshot, and only then decide whether to send it again. With `workerUnavailable: true` close the application that does not respond, or restart the server |
+| `WindowGone` | recoverable | HWND invalid or window closed, or attaching to it failed for a reason other than a timeout (then with `details.relatedWindows`) | `list_windows` and re-attach |
 | `FocusFailed` | recoverable | Could not foreground target window, or the `type_text` ref did not take keyboard focus (nothing was typed) | Call `focus_window`; check if minimized; for `type_text`, pick a focusable ref or use `method: "pattern"` |
 | `InvalidArgument` | client | Malformed params or unknown enum | Fix request schema |
 | `CVLowConfidence` | recoverable | Phase 3: vision detection below threshold | Retry with `useVision: true` or manual `screenshot` |
@@ -72,8 +73,9 @@ Errors may include machine-readable context for agents and trajectory logs:
 | `backend` | `"uia"`, `"msaa"`, `"cv"`, `"sendinput"` — last resolution path attempted |
 | `candidates` | Short list of `{ ref, name, role }` on `Ambiguous` |
 | `traceId` | Links to observability log entry |
-| `outcomeUnknown` | `Timeout` of a UIA call: `true` when it was running and may have acted, `false` when it was never started |
-| `workerUnavailable` | `Timeout`: `true` when too many UIA calls are stuck, so no call is started until one returns or the server restarts |
+| `outcomeUnknown` | `Timeout` of a UIA call: `true` when it was running and may have acted, `false` when it was never started. Missing when attaching for a snapshot timed out, because that does not act. Any code: `true` when the action was carried out and only the snapshot after it (`includeSnapshot`) failed. Never send a call again without looking when it is `true` |
+| `workerUnavailable` | `Timeout`: `true` when too many UIA calls are stuck, so no call is started until one returns or the server restarts. `stuckWindows` then lists the windows those calls were for: `[{ handle, title, processName }]` |
+| `relatedWindows` | `Timeout`, `InvalidState` and a failed attach, when the target window is known: visible windows that may explain it, topmost first, as `[{ handle, title, processName, className, sameApp, coversTarget }]`. `sameApp` marks other windows of the target's application, `coversTarget` windows of any application that are above the target and overlap it (rectangles only, so a transparent full-screen overlay counts). The desktop and the taskbar are left out. Missing for calls that were never started, for `launch_app` and for `wait_for` conditions without a window |
 | `foregroundHwnd`, `foregroundTitle` | Errors from direct tool calls that go through `Phase1Tools.Execute` (not `wait_for` or `execute_tool`): the window holding the foreground when the error was returned. Catalog and scenario paths omit them ([ADR-0001](adr/0001-core-library-and-scenarios.md)) |
 | `protectedHandle`, `reason` | `TargetNotAllowed` for a protected window (ADR-0002): the handle, and `"host-window"` or `"configured"` |
 
@@ -96,10 +98,10 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 
 | Tool | Common codes |
 |------|----------------|
-| `snapshot` | `WindowGone`, `CaptureFailed`, `UIPIBlocked` |
+| `snapshot` | `WindowGone`, `Timeout`, `CaptureFailed`, `UIPIBlocked` |
 | `find_element` | `ElementNotFound`, `Ambiguous`, `Timeout` |
 | `get_properties` | `ElementNotFound` |
-| `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument` |
+| `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `InvalidState`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument` |
 | `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; with `handle` also `WindowGone` |
 | `hotkey`, `press_key` | `InvalidArgument`, `WindowGone`, `FocusFailed` (`details.sentCount` once sending has started), `UIPIBlocked`, `TargetNotAllowed` |
 | `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked` |

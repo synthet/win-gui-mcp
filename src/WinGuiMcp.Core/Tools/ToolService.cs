@@ -48,8 +48,29 @@ public sealed class ToolService
     }
 
     /// <summary>ADR-0002 M6: refuse a protected target before any focus change, pattern call or input.</summary>
-    private void GuardTarget(nint target, bool allowSelf, string tool) =>
+    private void GuardTarget(nint target, bool allowSelf, string tool)
+    {
+        UiaCall.SetTarget(target);
         _protectedWindows.Check(target, allowSelf, tool);
+    }
+
+    /// <summary>
+    /// Runs an action on an element. A UIA provider that refuses a call as not valid in its current state (seen with an
+    /// application that hung or crashed) surfaces as <see cref="InvalidOperationException"/>.
+    /// </summary>
+    private static T Refusable<T>(nint window, Func<T> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (InvalidOperationException ex) when (ex is not ObjectDisposedException)
+        {
+            throw new ToolException(ErrorCodes.InvalidState,
+                "The application refused the call as not valid in its current state. Check relatedWindows for a dialog or an error report, then take a new snapshot.",
+                RelatedWindows.Explain(window));
+        }
+    }
 
     /// <summary>The window that input at a screen point would reach (the foreground window when none is there).</summary>
     private static nint WindowAt(int x, int y)
@@ -280,7 +301,7 @@ public sealed class ToolService
             var entry = _session.RefTable.Resolve(refValue, snapshotId);
             EnsureRefInWindow(refValue, entry.Hwnd, handle);
             GuardTarget(entry.Hwnd, allowSelf, "click");
-            result = _patternExecutor.Click(entry, button, clickCount);
+            result = Refusable(entry.Hwnd, () => _patternExecutor.Click(entry, button, clickCount));
         }
         else if (pointX.HasValue && pointY.HasValue)
         {
@@ -380,7 +401,7 @@ public sealed class ToolService
                 else if (byPoint)
                     GuardTarget(WindowAt(pointX!.Value, pointY!.Value), allowSelf, "scroll");
             },
-            () => result = _patternExecutor.Scroll(entry, pointX, pointY, direction, amount));
+            () => result = Refusable(entry?.Hwnd ?? 0, () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount)));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
@@ -409,7 +430,7 @@ public sealed class ToolService
             _windowEnumerator.FocusWindow(window);
 
         var target = KeyboardTarget(window);
-        var result = _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, handle);
+        var result = Refusable(window, () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, handle));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot,
             target: result.Method == "SendInput" ? target : null, submitted: result.Submitted);
@@ -422,7 +443,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "set_value");
-        _patternExecutor.SetValue(entry, value);
+        Refusable(entry.Hwnd, () => _patternExecutor.SetValue(entry, value));
         _session.TouchActivity();
         return BuildActionResponse("ValuePattern", refValue, includeSnapshot, includeMethod: false);
     }
@@ -508,6 +529,7 @@ public sealed class ToolService
         if (handle is 0)
             throw new ToolException(ErrorCodes.InvalidArgument, "handle must be a non-zero HWND integer.");
 
+        UiaCall.SetTarget(handle ?? 0);
         var result = _windowCapture.Capture(handle, region, scale);
         return new ScreenshotResponse
         {
@@ -533,6 +555,7 @@ public sealed class ToolService
         _session.TouchActivity();
 
         var path = CapturePaths.ResolveToolOutput(outputPath, CaptureRoot);
+        UiaCall.SetTarget(handle ?? 0);
         var result = _windowCapture.CaptureToFile(handle, region, scale, path);
         return new ScreenshotFileResponse
         {
@@ -557,7 +580,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "toggle");
-        var result = _patternExecutor.Toggle(entry);
+        var result = Refusable(entry.Hwnd, () => _patternExecutor.Toggle(entry));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
@@ -569,7 +592,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "select");
-        var result = _patternExecutor.Select(entry);
+        var result = Refusable(entry.Hwnd, () => _patternExecutor.Select(entry));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
@@ -581,7 +604,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "expand");
-        var result = _patternExecutor.Expand(entry);
+        var result = Refusable(entry.Hwnd, () => _patternExecutor.Expand(entry));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
@@ -593,7 +616,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "collapse");
-        var result = _patternExecutor.Collapse(entry);
+        var result = Refusable(entry.Hwnd, () => _patternExecutor.Collapse(entry));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
@@ -604,7 +627,7 @@ public sealed class ToolService
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
-        var text = _patternExecutor.GetText(entry);
+        var text = Refusable(entry.Hwnd, () => _patternExecutor.GetText(entry));
         _session.TouchActivity();
         return new { ok = true, @ref = refValue, text };
     }
@@ -613,6 +636,7 @@ public sealed class ToolService
     {
         _session.EnsureNotExpired();
         _session.TouchActivity();
+        UiaCall.SetTarget(WindowAt(x, y));
         var element = _snapshotBuilder.Automation.FromPoint(new System.Drawing.Point(x, y));
         if (element is null)
             throw new ToolException(ErrorCodes.ElementNotFound, $"No element found at point ({x}, {y}).");
@@ -686,11 +710,12 @@ public sealed class ToolService
             await Task.Delay(Math.Min(delayMs, remaining), cancellationToken);
             delayMs = Math.Min(delayMs * 2, 500);
         }
-        throw new ToolException(ErrorCodes.Timeout, $"wait_for timed out after {timeoutMs} ms.");
+        throw new ToolException(ErrorCodes.Timeout, $"wait_for timed out after {timeoutMs} ms.", osLevel ? null : RelatedWindows.Explain(handle));
     }
 
     private (string Ref, string Role, string? Name)? EvaluateWaitCondition(int handle, string condition, string? target)
     {
+        UiaCall.SetTarget(handle);
         return condition switch
         {
             "window-active" when NativeMethods.GetForegroundWindow() == (nint)handle => ("active", "Window", "active"),
@@ -846,7 +871,16 @@ public sealed class ToolService
 
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var handle = (int)_session.GetHandle(windowIndex);
-        response["snapshotDelta"] = Snapshot(handle, "window", "control", includeOffscreen: false);
+        try
+        {
+            response["snapshotDelta"] = Snapshot(handle, "window", "control", includeOffscreen: false);
+        }
+        catch (ToolException ex)
+        {
+            // Without this the error would look like one from before the action, and a retry would act twice.
+            throw new ToolException(ex.Error.Code, $"The action was carried out, but the snapshot after it failed: {ex.Error.Message}",
+                new Dictionary<string, object?>(ex.Error.Details ?? []) { ["outcomeUnknown"] = true });
+        }
         return response;
     }
 }

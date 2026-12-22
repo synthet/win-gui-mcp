@@ -14,6 +14,7 @@ public sealed class WindowEnumerator
             throw new ToolException(ErrorCodes.InvalidArgument, "handle must be a non-zero HWND integer.");
         if (!NativeMethods.IsWindow(handle))
             throw new ToolException(ErrorCodes.WindowGone, "Window handle is no longer valid.");
+        UiaCall.SetTarget(handle);
     }
 
     public IReadOnlyList<WindowInfo> ListWindows(string? filter, bool includeMinimized)
@@ -558,7 +559,7 @@ public sealed class WindowEnumerator
         };
     }
 
-    private static string GetProcessName(int pid)
+    internal static string GetProcessName(int pid)
     {
         try
         {
