@@ -39,6 +39,11 @@ public sealed class ToolService
         _inputSimulator = inputSimulator;
         _windowCapture = windowCapture;
         Dispatcher = dispatcher ?? UiaDispatcher.Shared;
+        Dispatcher.WorkerAbandoned += () =>
+        {
+            _session.InvalidateRefs();
+            _snapshotBuilder.ResetAutomation();
+        };
         _protectedWindows = protectedWindows ?? ProtectedWindows.None;
     }
 
@@ -142,12 +147,15 @@ public sealed class ToolService
             var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
             if (root is not null && root.Patterns.Window.IsSupported)
             {
-                root.Patterns.Window.Pattern.Close();
+                var window = root.Patterns.Window.Pattern;
+                UiaCall.ThrowIfAbandoned();
+                window.Close();
                 closedViaPattern = true;
             }
         }
         catch { }
 
+        UiaCall.ThrowIfAbandoned(); // the catch above also swallows this one
         if (!closedViaPattern)
             NativeMethods.PostMessageW((nint)handle, NativeMethods.WM_CLOSE, 0, 0);
 
@@ -171,6 +179,7 @@ public sealed class ToolService
             _ => throw new ToolException(ErrorCodes.InvalidArgument, $"Invalid window state '{state}'. Expected minimize, maximize, restore, or normal.")
         };
 
+        UiaCall.ThrowIfAbandoned();
         NativeMethods.ShowWindow((nint)handle, cmd);
 
         if (x.HasValue || y.HasValue || width.HasValue || height.HasValue)
@@ -185,6 +194,7 @@ public sealed class ToolService
             if (nw <= 0 || nh <= 0)
                 throw new ToolException(ErrorCodes.InvalidArgument, "Window width and height must be positive.");
 
+            UiaCall.ThrowIfAbandoned();
             NativeMethods.MoveWindow((nint)handle, nx, ny, nw, nh, true);
         }
 
@@ -815,6 +825,7 @@ public sealed class ToolService
 
     private static bool SafeProbe(Func<bool> probe)
     {
+        UiaCall.ThrowIfAbandoned();
         try
         {
             return probe();

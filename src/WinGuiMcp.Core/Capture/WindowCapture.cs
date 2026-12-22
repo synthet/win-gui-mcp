@@ -76,6 +76,7 @@ public sealed class WindowCapture
             using var cropped = ApplyRegion(bitmap, region);
             using var scaled = ApplyScale(cropped, scale, out var finalWidth, out var finalHeight);
 
+            UiaCall.ThrowIfAbandoned();
             var full = Path.GetFullPath(outputPath);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             using (var ms = new MemoryStream())

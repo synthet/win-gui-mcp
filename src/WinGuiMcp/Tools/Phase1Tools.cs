@@ -19,7 +19,7 @@ public sealed class Phase1Tools
     [McpServerTool(Name = "list_windows", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Returns top-level visible windows.")]
     public Task<CallToolResult> ListWindows(string? filter = null, bool includeMinimized = false) =>
-        Execute(() => _tools.ListWindows(filter, includeMinimized));
+        ExecuteOsOnly(() => _tools.ListWindows(filter, includeMinimized));
 
     [McpServerTool(Name = "launch_app", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Starts an application by executable path or Application User Model ID.")]
@@ -55,7 +55,7 @@ public sealed class Phase1Tools
     [McpServerTool(Name = "get_active_modal", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Checks whether a window is disabled by or owns an active modal dialog popup.")]
     public Task<CallToolResult> GetActiveModal(int handle) =>
-        Execute(() => _tools.GetActiveModal(handle));
+        ExecuteOsOnly(() => _tools.GetActiveModal(handle));
 
     [McpServerTool(Name = "snapshot", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Returns a pruned UIA accessibility tree with stable refs.")]
@@ -271,11 +271,16 @@ public sealed class Phase1Tools
         CancellationToken cancellationToken = default) =>
         ExecuteAsync(() => ToolCatalogRegistry.ExecuteToolAsync(_tools, tool, arguments, dryRun, cancellationToken));
 
-    private async Task<CallToolResult> Execute(Func<object> action)
+    private Task<CallToolResult> Execute(Func<object> action) => Report(() => _tools.Dispatcher.InvokeAsync(action));
+
+    /// <summary>For tools that read window state from the OS only: a stuck UIA worker does not hold them up.</summary>
+    private static Task<CallToolResult> ExecuteOsOnly(Func<object> action) => Report(() => Task.Run(action));
+
+    private static async Task<CallToolResult> Report(Func<Task<object>> run)
     {
         try
         {
-            var result = await _tools.Dispatcher.InvokeAsync(action);
+            var result = await run();
             return McpResults.Create(result);
         }
         catch (ToolException ex)

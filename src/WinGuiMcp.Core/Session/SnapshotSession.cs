@@ -2,6 +2,10 @@ using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Session;
 
+/// <summary>
+/// Thread-safe: tools that skip the UIA worker touch it while the worker runs, and a call that timed out can return beside
+/// the new worker. Such a call can no longer change anything here (<see cref="UiaCall.ThrowIfAbandoned"/>, checked under the lock).
+/// </summary>
 public sealed class SnapshotSession
 {
     public static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromMinutes(30);
@@ -18,73 +22,123 @@ public sealed class SnapshotSession
     public RefTable RefTable { get; } = new();
     public DateTimeOffset LastActivity { get; private set; }
 
+    private readonly object _gate = new();
     private readonly Dictionary<int, Guid> _snapshotsByWindow = new();
     private readonly Dictionary<int, nint> _windowRegistry = new();
     private readonly Dictionary<nint, int> _handleToIndex = new();
     private int _nextWindowIndex = 1;
     private int _nextElementIndex;
 
-    public string AllocateElementRef(int windowIndex) =>
-        Common.RefFormat.Format(windowIndex, checked(++_nextElementIndex));
+    public string AllocateElementRef(int windowIndex)
+    {
+        lock (_gate)
+        {
+            UiaCall.ThrowIfAbandoned();
+            return Common.RefFormat.Format(windowIndex, checked(++_nextElementIndex));
+        }
+    }
 
-    public void TouchActivity() => LastActivity = _clock.UtcNow;
+    public void TouchActivity()
+    {
+        lock (_gate)
+        {
+            UiaCall.ThrowIfAbandoned();
+            LastActivity = _clock.UtcNow;
+        }
+    }
 
     public void EnsureNotExpired()
     {
-        if (LastActivity != default && _clock.UtcNow - LastActivity > _idleTimeout)
-            Clear();
+        lock (_gate)
+        {
+            if (LastActivity != default && _clock.UtcNow - LastActivity > _idleTimeout)
+                Clear();
+        }
     }
 
     public void Clear()
     {
-        _snapshotsByWindow.Clear();
-        _windowRegistry.Clear();
-        _handleToIndex.Clear();
-        RefTable.Clear();
-        LastActivity = _clock.UtcNow;
+        lock (_gate)
+        {
+            UiaCall.ThrowIfAbandoned();
+            _snapshotsByWindow.Clear();
+            _windowRegistry.Clear();
+            _handleToIndex.Clear();
+            RefTable.Clear();
+            LastActivity = _clock.UtcNow;
+        }
+    }
+
+    /// <summary>After a provider timeout: every ref issued so far is stale. Windows keep their index.</summary>
+    public void InvalidateRefs()
+    {
+        lock (_gate)
+        {
+            _snapshotsByWindow.Clear();
+            RefTable.Invalidate(_nextElementIndex);
+        }
     }
 
     public int RegisterWindow(nint handle)
     {
-        TouchActivity();
-        if (_handleToIndex.TryGetValue(handle, out var existing))
-            return existing;
+        lock (_gate)
+        {
+            TouchActivity();
+            if (_handleToIndex.TryGetValue(handle, out var existing))
+                return existing;
 
-        var index = _nextWindowIndex++;
-        _handleToIndex[handle] = index;
-        _windowRegistry[index] = handle;
-        return index;
+            var index = _nextWindowIndex++;
+            _handleToIndex[handle] = index;
+            _windowRegistry[index] = handle;
+            return index;
+        }
     }
 
     public nint GetHandle(int windowIndex)
     {
-        if (!_windowRegistry.TryGetValue(windowIndex, out var handle))
-            throw new Common.ToolException(Common.ErrorCodes.WindowGone, $"Window index {windowIndex} is not registered.");
-        return handle;
+        lock (_gate)
+        {
+            if (!_windowRegistry.TryGetValue(windowIndex, out var handle))
+                throw new Common.ToolException(Common.ErrorCodes.WindowGone, $"Window index {windowIndex} is not registered.");
+            return handle;
+        }
     }
 
-    public int? TryGetWindowIndex(nint handle) =>
-        _handleToIndex.TryGetValue(handle, out var index) ? index : null;
+    public int? TryGetWindowIndex(nint handle)
+    {
+        lock (_gate)
+            return _handleToIndex.TryGetValue(handle, out var index) ? index : null;
+    }
 
     public Guid SetSnapshotId(int windowIndex, Guid snapshotId)
     {
-        TouchActivity();
-        RefTable.ClearForWindow(windowIndex);
-        _snapshotsByWindow[windowIndex] = snapshotId;
-        return snapshotId;
+        lock (_gate)
+        {
+            TouchActivity();
+            RefTable.ClearForWindow(windowIndex);
+            _snapshotsByWindow[windowIndex] = snapshotId;
+            return snapshotId;
+        }
     }
 
-    public Guid? GetCurrentSnapshotId(int windowIndex) =>
-        _snapshotsByWindow.TryGetValue(windowIndex, out var id) ? id : null;
+    public Guid? GetCurrentSnapshotId(int windowIndex)
+    {
+        lock (_gate)
+            return _snapshotsByWindow.TryGetValue(windowIndex, out var id) ? id : null;
+    }
 
     public void RemoveWindow(nint handle)
     {
-        if (!_handleToIndex.TryGetValue(handle, out var index))
-            return;
+        lock (_gate)
+        {
+            UiaCall.ThrowIfAbandoned();
+            if (!_handleToIndex.TryGetValue(handle, out var index))
+                return;
 
-        RefTable.ClearForWindow(index);
-        _snapshotsByWindow.Remove(index);
-        _windowRegistry.Remove(index);
-        _handleToIndex.Remove(handle);
+            RefTable.ClearForWindow(index);
+            _snapshotsByWindow.Remove(index);
+            _windowRegistry.Remove(index);
+            _handleToIndex.Remove(handle);
+        }
     }
 }

@@ -151,6 +151,7 @@ Each MCP connection maintains one **SnapshotSession**:
 2. **Window closed** — Purge refs; subsequent lookups return `WindowGone`.
 3. **Idle timeout** — Default 30 min; entire session cleared.
 4. **New MCP connection** — Fresh session.
+5. **UIA call timed out while running** — All refs of all windows are stale; window indices stay.
 
 Agents must re-snapshot after UI navigation, dialogs, or `ElementNotFound` with `stale: true`.
 

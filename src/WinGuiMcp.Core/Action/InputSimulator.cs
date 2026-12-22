@@ -24,7 +24,7 @@ public sealed class InputSimulator
         for (var i = 0; i < clickCount; i++)
         {
             SendMouse(down);
-            SendMouse(up);
+            SendMouse(up, finishing: true);
         }
     }
 
@@ -55,16 +55,17 @@ public sealed class InputSimulator
         MoveMouse(startX, startY);
         SendMouse(down);
 
+        // Once the button is down the drag is finished, so a timeout in between cannot leave it pressed.
         const int steps = 10;
         for (var i = 1; i <= steps; i++)
         {
             var curX = startX + (endX - startX) * i / steps;
             var curY = startY + (endY - startY) * i / steps;
-            MoveMouse(curX, curY);
+            MoveMouse(curX, curY, finishing: true);
             Thread.Sleep(10);
         }
 
-        SendMouse(up);
+        SendMouse(up, finishing: true);
     }
 
     public void ScrollWheel(int x, int y, string direction, int clicks = 3)
@@ -188,7 +189,7 @@ public sealed class InputSimulator
 
     public void SelectAll() => SendHotkey("ctrl+a");
 
-    private static void MoveMouse(int x, int y)
+    private static void MoveMouse(int x, int y, bool finishing = false)
     {
         var screenWidth = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN);
         var screenHeight = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN);
@@ -196,10 +197,10 @@ public sealed class InputSimulator
         var absoluteX = (int)((x * 65535.0) / screenWidth);
         var absoluteY = (int)((y * 65535.0) / screenHeight);
 
-        SendMouse(NativeMethods.MOUSEEVENTF_MOVE | NativeMethods.MOUSEEVENTF_ABSOLUTE, absoluteX, absoluteY);
+        SendMouse(NativeMethods.MOUSEEVENTF_MOVE | NativeMethods.MOUSEEVENTF_ABSOLUTE, absoluteX, absoluteY, finishing);
     }
 
-    private static void SendMouse(uint flags, int dx = 0, int dy = 0)
+    private static void SendMouse(uint flags, int dx = 0, int dy = 0, bool finishing = false)
     {
         var input = new NativeMethods.INPUT
         {
@@ -214,7 +215,7 @@ public sealed class InputSimulator
                 }
             }
         };
-        SendInputs([input]);
+        SendInputs([input], finishing);
     }
 
     private static NativeMethods.INPUT KeyEvent(ushort vk, bool keyUp) => new()
@@ -230,8 +231,12 @@ public sealed class InputSimulator
         }
     };
 
-    private static void SendInputs(NativeMethods.INPUT[] inputs)
+    /// <param name="finishing">Completes a mouse gesture that has begun, also when the call was reported as timed out meanwhile.</param>
+    private static void SendInputs(NativeMethods.INPUT[] inputs, bool finishing = false)
     {
+        if (!finishing)
+            UiaCall.ThrowIfAbandoned();
+
         // Re-check the desktop at the injection site. SendInput's return value does not identify UIPI.
         InputBoundary.ThrowIfInteractiveDesktop();
 

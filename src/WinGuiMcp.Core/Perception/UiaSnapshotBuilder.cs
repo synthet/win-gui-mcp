@@ -31,9 +31,24 @@ public sealed class UiaSnapshotBuilder : IDisposable
         ControlType.Document
     ];
 
-    private readonly Lazy<UIA3Automation> _automation = new(() => new UIA3Automation());
+    private volatile Lazy<UIA3Automation> _automation = NewAutomation();
 
-    public UIA3Automation Automation => _automation.Value;
+    private static Lazy<UIA3Automation> NewAutomation() => new(() => new UIA3Automation());
+
+    public UIA3Automation Automation
+    {
+        get
+        {
+            UiaCall.ThrowIfAbandoned();
+            return _automation.Value;
+        }
+    }
+
+    /// <summary>
+    /// After a provider timeout: later calls get their own automation object. The old one is not disposed, because the
+    /// stuck call may still be inside it.
+    /// </summary>
+    public void ResetAutomation() => _automation = NewAutomation();
 
     public CacheRequest CreateCacheRequest()
     {
@@ -175,6 +190,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
 
             foreach (var child in rawChildren)
             {
+                // Outside the try, which would swallow it and go on with the next child of a slow application.
+                UiaCall.ThrowIfAbandoned();
                 try
                 {
                     if (!includeOffscreen && TryGetIsOffscreen(child))
@@ -210,6 +227,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
             states.Add("truncated");
         }
 
+        UiaCall.ThrowIfAbandoned();
         var node = CreateNode(refValue, element, value, patterns, states, children, includeEnabledWhenFalse: !TryGetIsEnabled(element));
 
         session.RefTable.Add(new RefEntry
@@ -373,6 +391,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
 
     private bool ShouldIncludeNode(AutomationElement element, string detail, bool includeOffscreen)
     {
+        UiaCall.ThrowIfAbandoned();
         try
         {
             if (!includeOffscreen && TryGetIsOffscreen(element))
@@ -515,5 +534,9 @@ public sealed class UiaSnapshotBuilder : IDisposable
         }
     }
 
-    public void Dispose() { if (_automation.IsValueCreated) _automation.Value.Dispose(); }
+    public void Dispose()
+    {
+        var automation = _automation;
+        if (automation.IsValueCreated) automation.Value.Dispose();
+    }
 }

@@ -221,6 +221,7 @@ Refs become stale when:
 
 - A new `snapshot` is taken on the same window
 - The target window is closed (`WindowGone`)
+- A UIA call timed out while running: every ref taken before it, for all windows ([tools.md](tools.md#uia-execution-boundary))
 - Session timeout (implementation default: 30 minutes idle; configurable)
 
 Tools that accept `ref` must return `ElementNotFound` with `stale: true` when the ref's `snapshotId` does not match the current snapshot for that ref's window. See [errors.md](errors.md).
