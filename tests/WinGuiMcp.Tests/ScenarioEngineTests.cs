@@ -131,6 +131,11 @@ public sealed class ScenarioEngineTests : IDisposable
     [InlineData("contains itself", "a: &x [*x]\n")]
     [InlineData("contains itself in a mapping", "a: &x {b: *x}\n")]
     [InlineData("has a list as a key", "? [1, 2]\n: 1\n")]
+    [InlineData("has an alias as a key", "a: &x [1]\n? *x\n: 1\n")]
+    [InlineData("has a key twice", "a: 1\n'a': 2\n")]
+    [InlineData("has a key twice, once with a tag", "a: 1\n!!str a: 2\n")]
+    [InlineData("has an unknown alias", "a: *x\n")]
+    [InlineData("has text after its value", "[1]\n]\n")]
     public void Yaml_ThatCannotBecomeJson_IsRefused(string what, string yaml)
     {
         var ex = Assert.Throws<ScenarioException>(() => ScenarioLoader.YamlToJson(yaml, what));
@@ -162,6 +167,38 @@ public sealed class ScenarioEngineTests : IDisposable
     }
 
     [Fact]
+    public void Yaml_AliasAddsItsOwnLevels()
+    {
+        string Nested(int levels) => "a: &x " + new string('[', 40) + new string(']', 40) + "\nb: " + new string('[', levels) + "*x" + new string(']', levels) + "\n";
+        Assert.NotNull(ScenarioLoader.YamlToJson(Nested(23)));
+        Assert.Throws<ScenarioException>(() => ScenarioLoader.YamlToJson(Nested(24)));
+    }
+
+    [Fact]
+    public void Yaml_ReadsAnchorsOnKeysBlockTextCommentsAndTheFirstDocumentOnly()
+    {
+        var node = ScenarioLoader.YamlToJson("# c\n&k name: |\n  one\n  two\nagain: *k\nempty:\nlist:\n- 1\n- - 2\n---\nother: 1\n")!;
+        Assert.Equal("""{"name":"one\ntwo\n","again":"name","empty":null,"list":[1,[2]]}""", node.ToJsonString());
+        Assert.Null(ScenarioLoader.YamlToJson(""));
+        Assert.Null(ScenarioLoader.YamlToJson("# only a comment\n"));
+    }
+
+    [Theory]
+    [InlineData("(", ")", 2_000)]
+    [InlineData("!", "", 200_000)]
+    [InlineData("- ", "", 2_000)]
+    [InlineData("abs(", ")", 2_000)]
+    [InlineData("items[", "]", 2_000)]
+    public void Expression_NestedTooDeep_IsRefused(string open, string close, int depth)
+    {
+        string Nested(int n) => string.Concat(Enumerable.Repeat(open, n)) + "1" + string.Concat(Enumerable.Repeat(close, n));
+        var ex = Assert.Throws<ScenarioException>(() => ScenarioExpression.Evaluate(Nested(depth), []));
+        Assert.Equal(ScenarioErrorCodes.ScenarioInvalid, ex.Code);
+        Assert.Contains("nested deeper", ex.Message);
+        ScenarioExpression.Evaluate(Nested(open == "items[" ? 1 : 60), []);
+    }
+
+    [Fact]
     public void Yaml_SmallFileThatStandsForBillionsOfValues_IsRefused()
     {
         // Ten lists, each with ten uses of the one before.
@@ -169,6 +206,10 @@ public sealed class ScenarioEngineTests : IDisposable
             $"l{i}: &l{i} [{string.Join(", ", Enumerable.Repeat($"*l{i - 1}", 10))}]\n"));
         var ex = Assert.Throws<ScenarioException>(() => ScenarioLoader.YamlToJson(yaml));
         Assert.Equal(ScenarioErrorCodes.ScenarioInvalid, ex.Code);
+
+        // As a key it kept the library busy without end. Here the values before it are few enough.
+        var key = string.Join("\n", yaml.Split('\n').Take(5)) + "\n? *l4\n: 1\n";
+        Assert.Contains("a key must be plain text", Assert.Throws<ScenarioException>(() => ScenarioLoader.YamlToJson(key)).Message);
     }
 
     [Fact]
@@ -199,14 +240,34 @@ public sealed class ScenarioEngineTests : IDisposable
 
     // ------------------------------------------------------------- engine
 
-    [Fact]
-    public async Task Run_ScenarioThatCallsItself_IsStopped()
+    [Theory]
+    [InlineData(1, "")]
+    [InlineData(1, "    continueOnError: true\n")]
+    [InlineData(3, "    continueOnError: true\n")]
+    public async Task Run_ScenarioThatCallsItself_IsStopped(int calls, string modifier)
     {
-        var doc = Write("loop", "scenario: loop\nsteps:\n  - call: { scenario: loop.scenario.yaml }\n");
+        var doc = Write("loop", "scenario: loop\nsteps:\n" +
+            string.Concat(Enumerable.Repeat("  - call: { scenario: loop.scenario.yaml }\n" + modifier, calls)));
         var outcome = await Run(doc);
         Assert.Equal(ScenarioStatus.Invalid, outcome.Status);
         Assert.Equal(ScenarioErrorCodes.ScenarioInvalid, outcome.ErrorCode);
         Assert.Contains("call each other", outcome.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Run_WithTooManyCalls_IsStopped()
+    {
+        // No circle: 3 levels with ten calls each are 1,110 calls.
+        for (var level = 0; level < 3; level++)
+            Write($"l{level}", $"scenario: l{level}\nsteps:\n" + string.Concat(Enumerable.Repeat(
+                $"  - call: {{ scenario: l{level + 1}.scenario.yaml }}\n    continueOnError: true\n", 10)));
+        Write("l3", "scenario: l3\nsteps:\n  - log: hi\n");
+        var options = new ScenarioEngineOptions { RunsDir = Path.Combine(_dir, "runs"), MaxCalls = 100 };
+        options.ScenarioRoots.Add(_dir);
+        var outcome = await new ScenarioEngine([_fake], options).RunAsync(ScenarioLoader.Load(Path.Combine(_dir, "l0.scenario.yaml")),
+            new ScenarioRunOptions { Params = [] }, CancellationToken.None);
+        Assert.Equal(ScenarioStatus.Invalid, outcome.Status);
+        Assert.Contains("more than 100 calls", outcome.ErrorMessage);
     }
 
     [Fact]

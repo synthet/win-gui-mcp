@@ -3,7 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using YamlDotNet.RepresentationModel;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 
 namespace WinGuiMcp.Scenarios;
 
@@ -144,7 +145,7 @@ public static class ScenarioLoader
     {
         try
         {
-            return JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth });
+            return JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth, AllowDuplicateProperties = false });
         }
         catch (JsonException ex)
         {
@@ -154,7 +155,7 @@ public static class ScenarioLoader
 
     // ------------------------------------------------------------------ YAML → JSON
 
-    /// <summary>Levels of lists and mappings in a file. Also stops a YAML value that contains itself.</summary>
+    /// <summary>Levels of lists and mappings in a file, aliases included.</summary>
     internal const int MaxDepth = 64;
 
     /// <summary>Values in a YAML file after its aliases are copied; a small file can stand for billions.</summary>
@@ -162,53 +163,131 @@ public static class ScenarioLoader
 
     public static JsonNode? YamlToJson(string yaml, string? sourceName = null)
     {
-        var stream = new YamlStream();
         try
         {
-            stream.Load(new StringReader(yaml));
+            return new YamlReader(yaml, sourceName ?? "yaml").Read();
         }
-        catch (Exception ex) when (ex is YamlDotNet.Core.YamlException or InvalidOperationException) // the latter: nested too deep
+        catch (YamlException ex)
         {
             throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName ?? "yaml"}: {ex.Message}");
         }
-        var values = 0;
-        return stream.Documents.Count == 0 ? null : YamlNodeToJson(stream.Documents[0].RootNode, sourceName ?? "yaml", 1, ref values);
     }
 
-    private static JsonNode? YamlNodeToJson(YamlNode node, string sourceName, int depth, ref int values)
+    /// <summary>
+    /// Reads the parser's events instead of a YamlStream: that one hashes keys, which never ends for a small file whose
+    /// aliases stand for billions of values. An alias is a copy of a value that is complete, so nothing contains itself.
+    /// </summary>
+    private sealed class YamlReader(string yaml, string sourceName)
     {
-        if (++values > MaxValues)
-            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: more than {MaxValues} values, counting each use of an alias.");
-        if (node is YamlScalarNode scalar)
-            return Scalar(scalar);
-        if (depth > MaxDepth)
-            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: nested deeper than {MaxDepth} levels, or a value contains itself.");
+        private readonly Parser _parser = new(new StringReader(yaml));
+        private readonly Dictionary<AnchorName, Value> _anchors = [];
+        private int _values;
 
-        switch (node)
+        /// <param name="Count">Values in it, itself included.</param>
+        /// <param name="Levels">Levels of lists and mappings in it, itself included.</param>
+        private readonly record struct Value(JsonNode? Node, int Count, int Levels);
+
+        /// <summary>The first document; null when there is none.</summary>
+        public JsonNode? Read()
         {
-            case YamlMappingNode m:
-                var obj = new JsonObject();
-                foreach (var (key, value) in m.Children)
-                {
-                    if (key is not YamlScalarNode name)
-                        throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: line {key.Start.Line}: a key must be plain text, not a list or a mapping.");
-                    obj.Add(name.Value ?? "", YamlNodeToJson(value, sourceName, depth + 1, ref values));
-                }
-                return obj;
-            case YamlSequenceNode s:
-                var array = new JsonArray();
-                foreach (var item in s.Children)
-                    array.Add(YamlNodeToJson(item, sourceName, depth + 1, ref values));
-                return array;
-            default:
-                return null;
+            while (_parser.MoveNext())
+            {
+                if (_parser.Current is not DocumentStart)
+                    continue;
+                _parser.MoveNext();
+                var root = ReadValue(1).Node;
+                _parser.MoveNext(); // the end of the document; the next one reports text that does not belong there
+                _parser.MoveNext();
+                return root;
+            }
+            return null;
         }
+
+        private Value ReadValue(int depth)
+        {
+            var start = _parser.Current!;
+            if (start is AnchorAlias alias)
+            {
+                if (!_anchors.TryGetValue(alias.Value, out var known))
+                    throw Invalid(start, $"alias '*{alias.Value}' is unknown here, or its value contains itself");
+                Add(start, known.Count);
+                CheckDepth(start, depth - 1 + known.Levels);
+                return known with { Node = known.Node?.DeepClone() };
+            }
+
+            var before = _values;
+            Add(start, 1);
+            var anchor = ((NodeEvent)start).Anchor;
+            if (!anchor.IsEmpty)
+                _anchors.Remove(anchor); // until the value is complete
+
+            JsonNode? node;
+            var levels = 0;
+            switch (start)
+            {
+                case SequenceStart:
+                    CheckDepth(start, depth);
+                    var array = new JsonArray();
+                    while (_parser.MoveNext() && _parser.Current is not SequenceEnd)
+                    {
+                        var item = ReadValue(depth + 1);
+                        array.Add(item.Node);
+                        levels = Math.Max(levels, item.Levels);
+                    }
+                    node = array;
+                    levels++;
+                    break;
+                case MappingStart:
+                    CheckDepth(start, depth);
+                    var obj = new JsonObject();
+                    while (_parser.MoveNext() && _parser.Current is not MappingEnd)
+                    {
+                        if (_parser.Current is not Scalar key)
+                            throw Invalid(_parser.Current!, "a key must be plain text, not a list, a mapping or an alias");
+                        if (obj.ContainsKey(key.Value))
+                            throw Invalid(key, $"duplicate key '{key.Value}'");
+                        if (!key.Anchor.IsEmpty)
+                            _anchors[key.Anchor] = new Value(ScalarToJson(key), 1, 0);
+                        _parser.MoveNext();
+                        var value = ReadValue(depth + 1);
+                        obj.Add(key.Value, value.Node);
+                        levels = Math.Max(levels, value.Levels);
+                    }
+                    node = obj;
+                    levels++;
+                    break;
+                default:
+                    node = ScalarToJson((Scalar)start);
+                    break;
+            }
+
+            var result = new Value(node, _values - before, levels);
+            if (!anchor.IsEmpty)
+                _anchors[anchor] = result;
+            return result;
+        }
+
+        private void Add(ParsingEvent at, int count)
+        {
+            _values += count;
+            if (_values > MaxValues)
+                throw Invalid(at, $"more than {MaxValues} values, counting each use of an alias");
+        }
+
+        private void CheckDepth(ParsingEvent at, int depth)
+        {
+            if (depth > MaxDepth)
+                throw Invalid(at, $"nested deeper than {MaxDepth} levels");
+        }
+
+        private ScenarioException Invalid(ParsingEvent at, string what) =>
+            new(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: line {at.Start.Line}: {what}.");
     }
 
-    private static JsonNode? Scalar(YamlScalarNode s)
+    private static JsonNode? ScalarToJson(Scalar s)
     {
-        var text = s.Value ?? "";
-        if (s.Style is not YamlDotNet.Core.ScalarStyle.Plain)
+        var text = s.Value;
+        if (s.Style is not ScalarStyle.Plain)
             return JsonValue.Create(text);
         switch (text)
         {
