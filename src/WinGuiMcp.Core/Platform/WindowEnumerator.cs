@@ -215,8 +215,9 @@ public sealed class WindowEnumerator
             throw new ToolException(ErrorCodes.LaunchFailed, $"Failed to launch application: {ex.Message}");
         }
 
+        // Not a clear failure: a running process may have taken over the launch.
         if (process is null && !shellUriLaunch)
-            throw new ToolException(ErrorCodes.LaunchFailed, "Process.Start returned null.");
+            throw new ToolException(ErrorCodes.LaunchFailed, "Process.Start returned null.").AfterActing();
 
         var processId = process?.Id ?? -1;
         var processNameHint = process is null ? string.Empty : SafeProcessName(process);
@@ -263,7 +264,7 @@ public sealed class WindowEnumerator
         if (existing is not null)
             return existing;
 
-        throw new ToolException(ErrorCodes.Timeout, "Application launched but no new window appeared within waitForWindowMs, and no existing window of the expected process was found.");
+        throw new ToolException(ErrorCodes.Timeout, "Application launched but no new window appeared within waitForWindowMs, and no existing window of the expected process was found.").AfterActing();
     }
 
     /// <summary>Every top-level window, visible or not, so a window shown later is not mistaken for a new one.</summary>

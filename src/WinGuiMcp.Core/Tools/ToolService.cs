@@ -484,11 +484,11 @@ public sealed class ToolService
     /// <summary>
     /// Sends <paramref name="count"/> times, checking the foreground window before each one: it must still be
     /// <paramref name="handle"/> when given, and must pass <paramref name="guard"/>. A failed check sends nothing more
-    /// and reports how many were sent in <c>details.sentCount</c>.
+    /// and reports how many were sent in <c>details.sentCount</c>, with <c>outcomeUnknown</c> when that is not 0.
     /// </summary>
     internal static void SendToVerifiedWindow(int count, nint? handle, Func<nint> foreground, Action<nint> guard, Action<nint> send)
     {
-        for (var sent = 0; sent < count; sent++)
+        InputSimulator.SendEach(count, sent =>
         {
             var window = foreground();
             if (handle is not null && window != handle.Value)
@@ -514,7 +514,7 @@ public sealed class ToolService
             }
 
             send(window);
-        }
+        });
     }
 
     /// <summary>The window that receives keyboard input, read before sending because the keys may close or rename it.</summary>

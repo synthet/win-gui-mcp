@@ -5,6 +5,19 @@ namespace WinGuiMcp.Action;
 
 public sealed class InputSimulator
 {
+    private readonly Func<NativeMethods.INPUT[], uint> _send;
+
+    public InputSimulator() : this(inputs =>
+        NativeMethods.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>()))
+    {
+    }
+
+    /// <summary>For tests: <paramref name="send"/> replaces SendInput and returns the number of events sent.</summary>
+    internal InputSimulator(Func<NativeMethods.INPUT[], uint> send) => _send = send;
+
+    /// <summary>Grows with every input sent, so a caller can tell whether a failed call had already acted.</summary>
+    internal int SentCount { get; private set; }
+
     public void ClickAt(int x, int y, string button, int clickCount)
     {
         var target = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
@@ -108,22 +121,8 @@ public sealed class InputSimulator
     {
         InputBoundary.ThrowIfBlocked(NativeMethods.GetForegroundWindow());
 
-        for (var i = 0; i < text.Length; i++)
+        TypeCharacters(text, window, NativeMethods.GetForegroundWindow, ch =>
         {
-            var foreground = NativeMethods.GetForegroundWindow();
-            if (window is not null && foreground != window.Value)
-            {
-                throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
-                    new Dictionary<string, object?>
-                    {
-                        ["handle"] = (int)window.Value,
-                        ["sentCount"] = i,
-                        ["foregroundHwnd"] = (int)foreground,
-                        ["foregroundTitle"] = foreground == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(foreground)
-                    });
-            }
-
-            var ch = text[i];
             var down = new NativeMethods.INPUT
             {
                 Type = NativeMethods.INPUT_KEYBOARD,
@@ -139,6 +138,41 @@ public sealed class InputSimulator
             var up = down;
             up.U.Keyboard.dwFlags = NativeMethods.KEYEVENTF_UNICODE | NativeMethods.KEYEVENTF_KEYUP;
             SendInputs([down, up]);
+        });
+    }
+
+    internal static void TypeCharacters(string text, nint? window, Func<nint> foreground, Action<char> send) =>
+        SendEach(text.Length, i =>
+        {
+            var current = foreground();
+            if (window is not null && current != window.Value)
+            {
+                throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
+                    new Dictionary<string, object?>
+                    {
+                        ["handle"] = (int)window.Value,
+                        ["sentCount"] = i,
+                        ["foregroundHwnd"] = (int)current,
+                        ["foregroundTitle"] = current == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(current)
+                    });
+            }
+
+            send(text[i]);
+        });
+
+    /// <summary>Runs <paramref name="send"/> for 0 to <paramref name="count"/> - 1. An error after the first one says that input was already sent.</summary>
+    internal static void SendEach(int count, Action<int> send)
+    {
+        for (var sent = 0; sent < count; sent++)
+        {
+            try
+            {
+                send(sent);
+            }
+            catch (ToolException ex) when (sent > 0)
+            {
+                throw ex.AfterActing(sent);
+            }
         }
     }
 
@@ -189,7 +223,7 @@ public sealed class InputSimulator
 
     public void SelectAll() => SendHotkey("ctrl+a");
 
-    private static void MoveMouse(int x, int y, bool finishing = false)
+    private void MoveMouse(int x, int y, bool finishing = false)
     {
         var screenWidth = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN);
         var screenHeight = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN);
@@ -200,7 +234,7 @@ public sealed class InputSimulator
         SendMouse(NativeMethods.MOUSEEVENTF_MOVE | NativeMethods.MOUSEEVENTF_ABSOLUTE, absoluteX, absoluteY, finishing);
     }
 
-    private static void SendMouse(uint flags, int dx = 0, int dy = 0, bool finishing = false)
+    private void SendMouse(uint flags, int dx = 0, int dy = 0, bool finishing = false)
     {
         var input = new NativeMethods.INPUT
         {
@@ -232,7 +266,7 @@ public sealed class InputSimulator
     };
 
     /// <param name="finishing">Completes a mouse gesture that has begun, also when the call was reported as timed out meanwhile.</param>
-    private static void SendInputs(NativeMethods.INPUT[] inputs, bool finishing = false)
+    private void SendInputs(NativeMethods.INPUT[] inputs, bool finishing = false)
     {
         if (!finishing)
             UiaCall.ThrowIfAbandoned();
@@ -240,9 +274,9 @@ public sealed class InputSimulator
         // Re-check the desktop at the injection site. SendInput's return value does not identify UIPI.
         InputBoundary.ThrowIfInteractiveDesktop();
 
-        var sent = NativeMethods.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
-        if (sent == 0)
+        if (_send(inputs) == 0)
             throw new ToolException(ErrorCodes.InternalError, "SendInput failed.");
+        SentCount++;
     }
 
     private static bool TryGetModifier(string part, out ushort vk)
