@@ -33,6 +33,9 @@ public sealed record StepResult(bool Ok, JsonNode? Output, string? ErrorCode = n
 
 public sealed class ScenarioEngineOptions
 {
+    /// <summary>Calls in one run, at all levels together: a few calls per level would otherwise grow without end.</summary>
+    internal int MaxCalls { get; init; } = 10_000;
+
     public string RunsDir { get; set; } = Environment.GetEnvironmentVariable("WINGUI_SCENARIO_RUNS")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinGuiMcp", "runs");
     public List<string> ScenarioRoots { get; } = [];
@@ -98,6 +101,9 @@ public sealed class ScenarioEngine
     private readonly IReadOnlyList<IScenarioStepProvider> _providers;
     private readonly ScenarioEngineOptions _options;
     private static readonly AsyncLocal<int> Depth = new();
+
+    /// <summary>Levels of <c>call:</c>. The receipt nests with them, and JSON allows 64 levels.</summary>
+    internal const int MaxCallDepth = 16;
 
     public ScenarioEngine(IEnumerable<IScenarioStepProvider> providers, ScenarioEngineOptions options)
     {
@@ -277,7 +283,7 @@ public sealed class ScenarioEngine
                 entry["ms"] = sw.ElapsedMilliseconds;
                 if (outcome is { } failure)
                 {
-                    if (step.Raw["continueOnError"]?.GetValue<bool>() == true)
+                    if (step.Raw["continueOnError"]?.GetValue<bool>() == true && !state.Calls.LimitReached)
                     {
                         entry["status"] = "failed (continued)";
                         continue;
@@ -373,6 +379,13 @@ public sealed class ScenarioEngine
             case "call":
             {
                 var o = rawArgs as JsonObject ?? throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, "call needs {scenario, params}");
+                if (state.CallDepth >= MaxCallDepth || ++state.Calls.Count > _options.MaxCalls)
+                {
+                    state.Calls.LimitReached = true;
+                    throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, state.CallDepth >= MaxCallDepth
+                        ? $"more than {MaxCallDepth} nested calls; do scenarios call each other in a circle?"
+                        : $"more than {_options.MaxCalls} calls in one run");
+                }
                 var child = ScenarioLoader.Load(ResolveChild(doc, o["scenario"]?.ToString() ?? ""));
                 var childParams = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
                 if (ScenarioInterpolation.Apply(o["params"], scope) is JsonObject cp)
@@ -381,6 +394,7 @@ public sealed class ScenarioEngine
                 {
                     RunId = state.RunId, ScenarioPath = child.SourcePath, ScenarioSha256 = child.Sha256, DryRun = state.DryRun,
                     AllowWrites = state.AllowWrites, Params = ResolveParams(child, childParams), Vars = [], StepOutputs = [], NextIndex = 0,
+                    CallDepth = state.CallDepth + 1, Calls = state.Calls,
                     SecretNames = child.Params.Values.Where(p => p.Secret).Select(p => p.Name).ToList()
                 };
                 var childReceipt = new JsonArray();
@@ -605,6 +619,20 @@ public sealed class RunState
     public required JsonObject StepOutputs { get; set; }
     public int NextIndex { get; set; }
     public List<string> SecretNames { get; set; } = [];
+
+    /// <summary>0 for the scenario that was started. Not saved: only that one can pause.</summary>
+    public int CallDepth { get; set; }
+
+    /// <summary>Shared by all scenarios of a run, and saved when it pauses.</summary>
+    internal CallCounter Calls { get; init; } = new();
+}
+
+internal sealed class CallCounter
+{
+    public int Count { get; set; }
+
+    /// <summary>Ends the whole run; <c>continueOnError</c> does not apply.</summary>
+    public bool LimitReached { get; set; }
 }
 
 internal static class RunStore
@@ -626,6 +654,7 @@ internal static class RunStore
             ["vars"] = state.Vars.DeepClone(),
             ["stepOutputs"] = state.StepOutputs.DeepClone(),
             ["nextIndex"] = state.NextIndex,
+            ["calls"] = state.Calls.Count,
             ["tokenSha256"] = Hash(secret),
             ["pausedUtc"] = DateTimeOffset.UtcNow.ToString("O")
         };
@@ -663,7 +692,8 @@ internal static class RunStore
             SecretNames = j["secretNames"]!.AsArray().Select(s => s!.ToString()).ToList(),
             Vars = j["vars"]!.AsObject().DeepClone().AsObject(),
             StepOutputs = j["stepOutputs"]!.AsObject().DeepClone().AsObject(),
-            NextIndex = j["nextIndex"]!.GetValue<int>()
+            NextIndex = j["nextIndex"]!.GetValue<int>(),
+            Calls = new CallCounter { Count = j["calls"]?.GetValue<int>() ?? 0 }
         };
         return (runDir, state);
     }

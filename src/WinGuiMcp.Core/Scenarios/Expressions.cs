@@ -47,7 +47,9 @@ public static class ScenarioExpression
 
     private sealed class Parser(string src, JsonObject scope)
     {
+        private const int MaxDepth = 64;
         private int _pos;
+        private int _depth;
 
         public JsonNode? ParseAll()
         {
@@ -121,11 +123,16 @@ public static class ScenarioExpression
             }
         }
 
+        /// <summary>Everything that nests comes through here: signs, parentheses, arguments and indexes.</summary>
         private JsonNode? Unary()
         {
-            if (Eat("!")) return Bool(!IsTruthy(Unary()));
-            if (Eat("-")) return JsonValue.Create(-Num(Unary(), "-"));
-            return Primary();
+            if (++_depth > MaxDepth)
+                throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"An expression is nested deeper than {MaxDepth} levels.");
+            JsonNode? value = Eat("!") ? Bool(!IsTruthy(Unary()))
+                : Eat("-") ? JsonValue.Create(-Num(Unary(), "-"))
+                : Primary();
+            _depth--;
+            return value;
         }
 
         private JsonNode? Primary()

@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
-using YamlDotNet.RepresentationModel;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 
 namespace WinGuiMcp.Scenarios;
 
@@ -62,9 +64,29 @@ public static class ScenarioLoader
             throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"Scenario file not found: {full}");
         var bytes = File.ReadAllBytes(full);
         var text = Encoding.UTF8.GetString(bytes);
-        var node = full.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? JsonNode.Parse(text) : YamlToJson(text, full);
-        return Parse(node as JsonObject ?? throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{full}: top level must be a mapping."),
-            full, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+        var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        return OrInvalid(full, () =>
+        {
+            var node = full.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? ParseJson(text) : YamlToJson(text, full);
+            return Parse(node as JsonObject ?? throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{full}: top level must be a mapping."),
+                full, sha256);
+        });
+    }
+
+    /// <summary>
+    /// Any failure while reading a file's text means that the file is wrong. The parsers throw more than their own
+    /// exception types, and one bad file must not break <c>list_scenarios</c>.
+    /// </summary>
+    private static T OrInvalid<T>(string sourceName, Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex) when (ex is not ScenarioException)
+        {
+            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: {ex.Message}");
+        }
     }
 
     public static ScenarioDocument Parse(JsonObject root, string sourcePath, string sha256)
@@ -139,35 +161,172 @@ public static class ScenarioLoader
     private static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : n?.ToString();
     private static double? Num(JsonNode? n) => ScenarioExpression.TryNum(n, out var d) ? d : null;
 
+    private static JsonNode? ParseJson(string json)
+    {
+        var node = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth, AllowDuplicateProperties = false });
+        DecodeTexts(node);
+        return node;
+    }
+
+    /// <summary>JsonNode decodes a text only when it is used; a broken one must show up now, not in the middle of a run.</summary>
+    private static void DecodeTexts(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                foreach (var (_, value) in o) DecodeTexts(value);
+                break;
+            case JsonArray a:
+                foreach (var item in a) DecodeTexts(item);
+                break;
+            case JsonValue v:
+                v.TryGetValue(out string? _);
+                break;
+        }
+    }
+
     // ------------------------------------------------------------------ YAML → JSON
+
+    /// <summary>Levels of lists and mappings in a file, aliases included.</summary>
+    internal const int MaxDepth = 64;
+
+    /// <summary>Values in a YAML file after its aliases are copied; a small file can stand for billions.</summary>
+    internal const int MaxValues = 100_000;
 
     public static JsonNode? YamlToJson(string yaml, string? sourceName = null)
     {
-        var stream = new YamlStream();
-        try
+        var reader = new YamlReader(yaml, sourceName ?? "yaml");
+        return OrInvalid(sourceName ?? "yaml", () =>
         {
-            stream.Load(new StringReader(yaml));
-        }
-        catch (YamlDotNet.Core.YamlException ex)
-        {
-            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName ?? "yaml"}: {ex.Message}");
-        }
-        return stream.Documents.Count == 0 ? null : YamlNodeToJson(stream.Documents[0].RootNode);
+            try
+            {
+                return reader.Read();
+            }
+            catch (InvalidOperationException ex) // from the parser, for a missing bracket for example; it names no place
+            {
+                throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName ?? "yaml"}: not valid YAML after line {reader.Line}: {ex.Message}");
+            }
+        });
     }
 
-    private static JsonNode? YamlNodeToJson(YamlNode node) => node switch
+    /// <summary>
+    /// Reads the parser's events instead of a YamlStream: that one hashes keys, which never ends for a small file whose
+    /// aliases stand for billions of values. An alias is a copy of a value that is complete, so nothing contains itself.
+    /// </summary>
+    private sealed class YamlReader(string yaml, string sourceName)
     {
-        YamlMappingNode m => new JsonObject(m.Children.Select(kv =>
-            KeyValuePair.Create(((YamlScalarNode)kv.Key).Value ?? "", YamlNodeToJson(kv.Value)))),
-        YamlSequenceNode s => new JsonArray(s.Children.Select(YamlNodeToJson).ToArray()),
-        YamlScalarNode sc => Scalar(sc),
-        _ => null
-    };
+        private readonly Parser _parser = new(new StringReader(yaml));
+        private readonly Dictionary<AnchorName, Value> _anchors = [];
+        private int _values;
 
-    private static JsonNode? Scalar(YamlScalarNode s)
+        /// <param name="Count">Values in it, itself included.</param>
+        /// <param name="Levels">Levels of lists and mappings in it, itself included.</param>
+        private readonly record struct Value(JsonNode? Node, int Count, int Levels);
+
+        /// <summary>Where the last part that could be read ends.</summary>
+        public long Line => _parser.Current?.End.Line ?? 0;
+
+        /// <summary>The first document; null when there is none.</summary>
+        public JsonNode? Read()
+        {
+            while (_parser.MoveNext())
+            {
+                if (_parser.Current is not DocumentStart)
+                    continue;
+                _parser.MoveNext();
+                var root = ReadValue(1).Node;
+                _parser.MoveNext(); // the end of the document; the next one reports text that does not belong there
+                _parser.MoveNext();
+                return root;
+            }
+            return null;
+        }
+
+        private Value ReadValue(int depth)
+        {
+            var start = _parser.Current!;
+            if (start is AnchorAlias alias)
+            {
+                if (!_anchors.TryGetValue(alias.Value, out var known))
+                    throw Invalid(start, $"alias '*{alias.Value}' is unknown here, or its value contains itself");
+                Add(start, known.Count);
+                CheckDepth(start, depth - 1 + known.Levels);
+                return known with { Node = known.Node?.DeepClone() };
+            }
+
+            var before = _values;
+            Add(start, 1);
+            var anchor = ((NodeEvent)start).Anchor;
+            if (!anchor.IsEmpty)
+                _anchors.Remove(anchor); // until the value is complete
+
+            JsonNode? node;
+            var levels = 0;
+            switch (start)
+            {
+                case SequenceStart:
+                    CheckDepth(start, depth);
+                    var array = new JsonArray();
+                    while (_parser.MoveNext() && _parser.Current is not SequenceEnd)
+                    {
+                        var item = ReadValue(depth + 1);
+                        array.Add(item.Node);
+                        levels = Math.Max(levels, item.Levels);
+                    }
+                    node = array;
+                    levels++;
+                    break;
+                case MappingStart:
+                    CheckDepth(start, depth);
+                    var obj = new JsonObject();
+                    while (_parser.MoveNext() && _parser.Current is not MappingEnd)
+                    {
+                        if (_parser.Current is not Scalar key)
+                            throw Invalid(_parser.Current!, "a key must be plain text, not a list, a mapping or an alias");
+                        if (obj.ContainsKey(key.Value))
+                            throw Invalid(key, $"duplicate key '{key.Value}'");
+                        if (!key.Anchor.IsEmpty)
+                            _anchors[key.Anchor] = new Value(ScalarToJson(key), 1, 0);
+                        _parser.MoveNext();
+                        var value = ReadValue(depth + 1);
+                        obj.Add(key.Value, value.Node);
+                        levels = Math.Max(levels, value.Levels);
+                    }
+                    node = obj;
+                    levels++;
+                    break;
+                default:
+                    node = ScalarToJson((Scalar)start);
+                    break;
+            }
+
+            var result = new Value(node, _values - before, levels);
+            if (!anchor.IsEmpty)
+                _anchors[anchor] = result;
+            return result;
+        }
+
+        private void Add(ParsingEvent at, int count)
+        {
+            _values += count;
+            if (_values > MaxValues)
+                throw Invalid(at, $"more than {MaxValues} values, counting each use of an alias");
+        }
+
+        private void CheckDepth(ParsingEvent at, int depth)
+        {
+            if (depth > MaxDepth)
+                throw Invalid(at, $"nested deeper than {MaxDepth} levels");
+        }
+
+        private ScenarioException Invalid(ParsingEvent at, string what) =>
+            new(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: line {at.Start.Line}: {what}.");
+    }
+
+    private static JsonNode? ScalarToJson(Scalar s)
     {
-        var text = s.Value ?? "";
-        if (s.Style is not YamlDotNet.Core.ScalarStyle.Plain)
+        var text = s.Value;
+        if (s.Style is not ScalarStyle.Plain)
             return JsonValue.Create(text);
         switch (text)
         {

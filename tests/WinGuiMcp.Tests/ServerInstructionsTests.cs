@@ -10,6 +10,7 @@ using WinGuiMcp.Tools;
 namespace WinGuiMcp.Tests;
 
 /// <summary>wgui-b0iei: clients get usage guidance at initialize, and it names only things that exist.</summary>
+[Collection("ServerStart")]
 public class ServerInstructionsTests
 {
     /// <summary>Result fields the text mentions; they are not part of the input surface.</summary>
@@ -101,3 +102,10 @@ public class ServerInstructionsTests
         }
     }
 }
+
+/// <summary>
+/// Runs apart from the other tests: a server started here takes any visible window of the test process for its host
+/// window, and tests that run at the same time open some.
+/// </summary>
+[CollectionDefinition("ServerStart", DisableParallelization = true)]
+public sealed class ServerStartCollection;
