@@ -21,6 +21,8 @@ public sealed class ErrorAfterActingTests : IDisposable
 
     private readonly string _dir = Directory.CreateTempSubdirectory("wingui-acted-").FullName;
 
+    public ErrorAfterActingTests() => UiaWarmUp.Once();
+
     public void Dispose() => Directory.Delete(_dir, true);
 
     [Fact]
@@ -78,13 +80,64 @@ public sealed class ErrorAfterActingTests : IDisposable
         AssertActed(ex, 2);
     }
 
+    /// <summary>Runs the real type_text into the foreground window with a send that fails at the given input: Ctrl+A, a, b, Enter.</summary>
     [Theory]
-    [InlineData("abc", true)]
-    [InlineData("", false)]
-    public void Enter_ThatFailsAfterTheText_SaysThatItActed(string text, bool acted)
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    [InlineData(4, true)]
+    public void TypeText_SaysWhetherItActed_WhereverSendingFails(int failsAt, bool acted)
     {
-        var ex = Assert.Throws<ToolException>(() => PatternExecutor.AfterText(text, () => throw new ToolException(ErrorCodes.SecureDesktop, "locked")));
+        var inputs = 0;
+        var executor = new PatternExecutor(new InputSimulator(_ => ++inputs == failsAt ? 0u : 1u), new WindowEnumerator());
+        var ex = Assert.Throws<ToolException>(() => executor.TypeText(null, "ab", clearFirst: true, submit: true));
+        Assert.Equal(failsAt, inputs);
         Assert.Equal(acted, ex.Error.Details?.GetValueOrDefault("outcomeUnknown") is true);
+    }
+
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("pattern")]
+    public async Task TypeText_WhenEnterFailsAfterTheValueWasSet_SaysThatItActed(string method)
+    {
+        using var edit = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, className: "EDIT");
+        var inputs = 0;
+        using var worker = new UiaDispatcher();
+        var service = CreateForElement(_ => { inputs++; return 0; }, hasFocus: true);
+        var target = await worker.InvokeAsync(() => service.Snapshot((int)edit.Handle, "window", "control", includeOffscreen: true).Tree.Ref);
+
+        var before = WindowEnumerator.GetWindowTitle(edit.Handle);
+
+        var ex = await Assert.ThrowsAsync<ToolException>(() => worker.InvokeAsync(() => service.TypeText("new", target, false, submit: true, false, method, append: true)));
+
+        Assert.Equal(before + "new", WindowEnumerator.GetWindowTitle(edit.Handle));
+        Assert.Equal(1, inputs); // Enter only: the text is not typed as well
+        Assert.True(ex.Error.Details!["outcomeUnknown"] is true);
+    }
+
+    [Fact]
+    public async Task TypeText_WhenTheFocusClickDoesNotHelp_SaysThatItActed()
+    {
+        using var edit = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, className: "EDIT");
+        var inputs = 0;
+        using var worker = new UiaDispatcher();
+        var service = CreateForElement(_ => { inputs++; return 1; }, hasFocus: false);
+        var target = await worker.InvokeAsync(() => service.Snapshot((int)edit.Handle, "window", "control", includeOffscreen: true).Tree.Ref);
+
+        var ex = await Assert.ThrowsAsync<ToolException>(() => worker.InvokeAsync(() => service.TypeText("new", target, false, false, false, "keyboard")));
+
+        Assert.Equal(ErrorCodes.FocusFailed, ex.Error.Code);
+        Assert.Equal(3, inputs); // move, button down, button up
+        Assert.True(ex.Error.Details!["outcomeUnknown"] is true);
+    }
+
+    /// <summary>Nothing reaches the desktop: <paramref name="send"/> replaces SendInput, and the window is not brought to the front.</summary>
+    private static ToolService CreateForElement(Func<NativeMethods.INPUT[], uint> send, bool hasFocus)
+    {
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(send);
+        var executor = new PatternExecutor(input, windows) { HasFocus = _ => hasFocus, BringToFront = _ => { } };
+        return new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), executor, input, new WindowCapture());
     }
 
     private static void AssertActed(ToolException ex, int count)

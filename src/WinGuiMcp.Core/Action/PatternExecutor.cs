@@ -16,6 +16,10 @@ public sealed class PatternExecutor
     private readonly WindowEnumerator _windowEnumerator;
     private readonly ILogger<PatternExecutor>? _logger;
 
+    // Replaced by tests, which must not take the foreground.
+    internal Func<AutomationElement, bool> HasFocus { get; init; } = IsFocusWithin;
+    internal Action<nint> BringToFront { get; init; }
+
     public PatternExecutor(
         InputSimulator inputSimulator,
         WindowEnumerator windowEnumerator,
@@ -24,6 +28,7 @@ public sealed class PatternExecutor
         _inputSimulator = inputSimulator;
         _windowEnumerator = windowEnumerator;
         _logger = logger;
+        BringToFront = hwnd => _windowEnumerator.FocusWindow(hwnd);
     }
 
     public ActionResult Click(RefEntry entry, string button, int clickCount)
@@ -206,6 +211,21 @@ public sealed class PatternExecutor
     /// </summary>
     public ActionResult TypeText(RefEntry? entry, string text, bool clearFirst, bool submit, string method = "auto", bool append = false, nint? window = null)
     {
+        var sentBefore = _inputSimulator.SentCount;
+        var written = false;
+        try
+        {
+            return TypeText(entry, text, clearFirst, submit, method, append, window, ref written);
+        }
+        catch (ToolException ex) when (written || _inputSimulator.SentCount != sentBefore)
+        {
+            throw ex.AfterActing();
+        }
+    }
+
+    /// <param name="written">Set once the ValuePattern has written the value.</param>
+    private ActionResult TypeText(RefEntry? entry, string text, bool clearFirst, bool submit, string method, bool append, nint? window, ref bool written)
+    {
         var normMethod = (method ?? "auto").ToLowerInvariant();
         if (normMethod is not ("auto" or "pattern" or "keyboard"))
             throw new ToolException(ErrorCodes.InvalidArgument, $"Invalid method '{method}'. Expected auto, pattern, or keyboard.");
@@ -226,13 +246,17 @@ public sealed class PatternExecutor
                         var composed = ComposeValue(valPattern.Value.Value, text, clearFirst, append);
                         UiaCall.ThrowIfAbandoned();
                         valPattern.SetValue(composed);
-                        return new ActionResult { Method = "ValuePattern", Submitted = submit ? AfterText(text, () => TrySubmit(entry)) : null };
+                        written = true;
                     }
                     catch (Exception ex) when (normMethod == "auto" && ex is not TimeoutException)
                     {
                         // Fall through to keyboard input when ValuePattern fails in auto mode. After a UIA timeout the
                         // value may be set already, so nothing is typed.
                     }
+
+                    // Outside the try: when Enter fails, the value is there already and must not be typed as well.
+                    if (written)
+                        return new ActionResult { Method = "ValuePattern", Submitted = submit ? TrySubmit(entry) : null };
                 }
                 else if (normMethod == "pattern")
                 {
@@ -250,10 +274,10 @@ public sealed class PatternExecutor
             // Refuse before FocusWindow: bringing the window forward can send an Alt tap to the current foreground app.
             if (IsKeyboardFocusable(entry.Element) == false)
                 throw NotFocused(entry, "is not keyboard-focusable");
-            _windowEnumerator.FocusWindow(entry.Hwnd);
+            BringToFront(entry.Hwnd);
 
             try { Focus(entry.Element); } catch { }
-            var focused = IsFocusWithin(entry.Element);
+            var focused = HasFocus(entry.Element);
 
             // Some controls take focus only when clicked; click once, then check again.
             if (!focused && entry.Bbox.Width > 0 && entry.Bbox.Height > 0)
@@ -262,7 +286,7 @@ public sealed class PatternExecutor
                 var (cx, cy) = entry.Bbox.Center;
                 _inputSimulator.ClickAt(cx, cy, "left", 1);
                 Thread.Sleep(50);
-                focused = IsFocusWithin(entry.Element);
+                focused = HasFocus(entry.Element);
             }
 
             if (!focused)
@@ -271,7 +295,7 @@ public sealed class PatternExecutor
             if (clearFirst)
                 _inputSimulator.SelectAll();
             _inputSimulator.TypeUnicode(text);
-            return new ActionResult { Method = "SendInput", Submitted = submit ? AfterText(text, () => TrySubmit(entry)) : null };
+            return new ActionResult { Method = "SendInput", Submitted = submit ? TrySubmit(entry) : null };
         }
 
         // No ref: input goes to the foreground window. The caller guards it, and focuses it when it named a window.
@@ -281,7 +305,7 @@ public sealed class PatternExecutor
         _inputSimulator.TypeUnicode(text, window);
         var submitted = submit && (window is null || NativeMethods.GetForegroundWindow() == window.Value);
         if (submitted)
-            AfterText(text, () => { _inputSimulator.SendEnter(); return true; });
+            _inputSimulator.SendEnter();
 
         return new ActionResult { Method = "SendInput", Submitted = submit ? submitted : null };
     }
@@ -290,22 +314,9 @@ public sealed class PatternExecutor
     internal static string ComposeValue(string? current, string text, bool clearFirst, bool append) =>
         append && !clearFirst ? (current ?? string.Empty) + text : text;
 
-    /// <summary>Sends Enter after the text. When that fails, the text is there already, so the call must not be repeated.</summary>
-    internal static bool AfterText(string text, Func<bool> sendEnter)
-    {
-        try
-        {
-            return sendEnter();
-        }
-        catch (ToolException ex) when (text.Length > 0)
-        {
-            throw ex.AfterActing();
-        }
-    }
-
     private bool TrySubmit(RefEntry entry)
     {
-        if (!IsFocusWithin(entry.Element))
+        if (!HasFocus(entry.Element))
             return false;
         _inputSimulator.SendEnter();
         return true;

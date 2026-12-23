@@ -235,7 +235,7 @@ public sealed class UiaRecoveryTests : IDisposable
     /// A window lives only as long as its thread, and a test changes threads at each await, so it gets its own. Unless it
     /// pumps messages, UIA calls to it block like calls to a hung application.
     /// </summary>
-    private sealed class HiddenWindow : IDisposable
+    internal sealed class HiddenWindow : IDisposable
     {
         private readonly ManualResetEventSlim _close = new();
         private readonly Thread _thread;

@@ -5,6 +5,19 @@ namespace WinGuiMcp.Action;
 
 public sealed class InputSimulator
 {
+    private readonly Func<NativeMethods.INPUT[], uint> _send;
+
+    public InputSimulator() : this(inputs =>
+        NativeMethods.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>()))
+    {
+    }
+
+    /// <summary>For tests: <paramref name="send"/> replaces SendInput and returns the number of events sent.</summary>
+    internal InputSimulator(Func<NativeMethods.INPUT[], uint> send) => _send = send;
+
+    /// <summary>Grows with every input sent, so a caller can tell whether a failed call had already acted.</summary>
+    internal int SentCount { get; private set; }
+
     public void ClickAt(int x, int y, string button, int clickCount)
     {
         var target = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
@@ -210,7 +223,7 @@ public sealed class InputSimulator
 
     public void SelectAll() => SendHotkey("ctrl+a");
 
-    private static void MoveMouse(int x, int y, bool finishing = false)
+    private void MoveMouse(int x, int y, bool finishing = false)
     {
         var screenWidth = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN);
         var screenHeight = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN);
@@ -221,7 +234,7 @@ public sealed class InputSimulator
         SendMouse(NativeMethods.MOUSEEVENTF_MOVE | NativeMethods.MOUSEEVENTF_ABSOLUTE, absoluteX, absoluteY, finishing);
     }
 
-    private static void SendMouse(uint flags, int dx = 0, int dy = 0, bool finishing = false)
+    private void SendMouse(uint flags, int dx = 0, int dy = 0, bool finishing = false)
     {
         var input = new NativeMethods.INPUT
         {
@@ -253,7 +266,7 @@ public sealed class InputSimulator
     };
 
     /// <param name="finishing">Completes a mouse gesture that has begun, also when the call was reported as timed out meanwhile.</param>
-    private static void SendInputs(NativeMethods.INPUT[] inputs, bool finishing = false)
+    private void SendInputs(NativeMethods.INPUT[] inputs, bool finishing = false)
     {
         if (!finishing)
             UiaCall.ThrowIfAbandoned();
@@ -261,9 +274,9 @@ public sealed class InputSimulator
         // Re-check the desktop at the injection site. SendInput's return value does not identify UIPI.
         InputBoundary.ThrowIfInteractiveDesktop();
 
-        var sent = NativeMethods.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
-        if (sent == 0)
+        if (_send(inputs) == 0)
             throw new ToolException(ErrorCodes.InternalError, "SendInput failed.");
+        SentCount++;
     }
 
     private static bool TryGetModifier(string part, out ushort vk)
