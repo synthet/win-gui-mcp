@@ -226,7 +226,7 @@ public sealed class PatternExecutor
                         var composed = ComposeValue(valPattern.Value.Value, text, clearFirst, append);
                         UiaCall.ThrowIfAbandoned();
                         valPattern.SetValue(composed);
-                        return new ActionResult { Method = "ValuePattern", Submitted = submit ? TrySubmit(entry) : null };
+                        return new ActionResult { Method = "ValuePattern", Submitted = submit ? AfterText(text, () => TrySubmit(entry)) : null };
                     }
                     catch (Exception ex) when (normMethod == "auto" && ex is not TimeoutException)
                     {
@@ -271,7 +271,7 @@ public sealed class PatternExecutor
             if (clearFirst)
                 _inputSimulator.SelectAll();
             _inputSimulator.TypeUnicode(text);
-            return new ActionResult { Method = "SendInput", Submitted = submit ? TrySubmit(entry) : null };
+            return new ActionResult { Method = "SendInput", Submitted = submit ? AfterText(text, () => TrySubmit(entry)) : null };
         }
 
         // No ref: input goes to the foreground window. The caller guards it, and focuses it when it named a window.
@@ -281,7 +281,7 @@ public sealed class PatternExecutor
         _inputSimulator.TypeUnicode(text, window);
         var submitted = submit && (window is null || NativeMethods.GetForegroundWindow() == window.Value);
         if (submitted)
-            _inputSimulator.SendEnter();
+            AfterText(text, () => { _inputSimulator.SendEnter(); return true; });
 
         return new ActionResult { Method = "SendInput", Submitted = submit ? submitted : null };
     }
@@ -289,6 +289,19 @@ public sealed class PatternExecutor
     /// <summary>ValuePattern value for type_text: replace, unless <paramref name="append"/> (and not <paramref name="clearFirst"/>).</summary>
     internal static string ComposeValue(string? current, string text, bool clearFirst, bool append) =>
         append && !clearFirst ? (current ?? string.Empty) + text : text;
+
+    /// <summary>Sends Enter after the text. When that fails, the text is there already, so the call must not be repeated.</summary>
+    internal static bool AfterText(string text, Func<bool> sendEnter)
+    {
+        try
+        {
+            return sendEnter();
+        }
+        catch (ToolException ex) when (text.Length > 0)
+        {
+            throw ex.AfterActing();
+        }
+    }
 
     private bool TrySubmit(RefEntry entry)
     {

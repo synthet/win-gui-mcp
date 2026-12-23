@@ -108,22 +108,8 @@ public sealed class InputSimulator
     {
         InputBoundary.ThrowIfBlocked(NativeMethods.GetForegroundWindow());
 
-        for (var i = 0; i < text.Length; i++)
+        TypeCharacters(text, window, NativeMethods.GetForegroundWindow, ch =>
         {
-            var foreground = NativeMethods.GetForegroundWindow();
-            if (window is not null && foreground != window.Value)
-            {
-                throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
-                    new Dictionary<string, object?>
-                    {
-                        ["handle"] = (int)window.Value,
-                        ["sentCount"] = i,
-                        ["foregroundHwnd"] = (int)foreground,
-                        ["foregroundTitle"] = foreground == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(foreground)
-                    });
-            }
-
-            var ch = text[i];
             var down = new NativeMethods.INPUT
             {
                 Type = NativeMethods.INPUT_KEYBOARD,
@@ -139,6 +125,41 @@ public sealed class InputSimulator
             var up = down;
             up.U.Keyboard.dwFlags = NativeMethods.KEYEVENTF_UNICODE | NativeMethods.KEYEVENTF_KEYUP;
             SendInputs([down, up]);
+        });
+    }
+
+    internal static void TypeCharacters(string text, nint? window, Func<nint> foreground, Action<char> send) =>
+        SendEach(text.Length, i =>
+        {
+            var current = foreground();
+            if (window is not null && current != window.Value)
+            {
+                throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
+                    new Dictionary<string, object?>
+                    {
+                        ["handle"] = (int)window.Value,
+                        ["sentCount"] = i,
+                        ["foregroundHwnd"] = (int)current,
+                        ["foregroundTitle"] = current == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(current)
+                    });
+            }
+
+            send(text[i]);
+        });
+
+    /// <summary>Runs <paramref name="send"/> for 0 to <paramref name="count"/> - 1. An error after the first one says that input was already sent.</summary>
+    internal static void SendEach(int count, Action<int> send)
+    {
+        for (var sent = 0; sent < count; sent++)
+        {
+            try
+            {
+                send(sent);
+            }
+            catch (ToolException ex) when (sent > 0)
+            {
+                throw ex.AfterActing(sent);
+            }
         }
     }
 
