@@ -136,6 +136,9 @@ public sealed class ScenarioEngineTests : IDisposable
     [InlineData("has a key twice, once with a tag", "a: 1\n!!str a: 2\n")]
     [InlineData("has an unknown alias", "a: *x\n")]
     [InlineData("has text after its value", "[1]\n]\n")]
+    [InlineData("misses a brace", "scenario: s\nsteps:\n  - set: {a: 1\n  - log: hi\n")]
+    [InlineData("starts with an end mark", "...\nscenario: s\n")]
+    [InlineData("starts with an end mark and contains itself", "...\na: &x [*x]\n")]
     public void Yaml_ThatCannotBecomeJson_IsRefused(string what, string yaml)
     {
         var ex = Assert.Throws<ScenarioException>(() => ScenarioLoader.YamlToJson(yaml, what));
@@ -218,12 +221,16 @@ public sealed class ScenarioEngineTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "itself.scenario.yaml"), "scenario: &x [*x]\n");
         File.WriteAllText(Path.Combine(_dir, "deep.scenario.json"), new string('[', 5_000) + new string(']', 5_000));
         File.WriteAllText(Path.Combine(_dir, "broken.scenario.json"), "{ not json");
+        File.WriteAllText(Path.Combine(_dir, "brace.scenario.yaml"), "scenario: s\nsteps:\n  - set: {a: 1\n  - log: hi\n");
+        File.WriteAllText(Path.Combine(_dir, "text.scenario.json"), """{"scenario":"s","steps":[{"log":"\ud800"}]}""");
+        File.WriteAllText(Path.Combine(_dir, "key.scenario.json"), """{"scenario":"s","steps":[{"log":{"\ud800":1}}]}""");
+        File.WriteAllText(Path.Combine(_dir, "type.scenario.yaml"), "scenario: s\nparams: { p: { required: 'yes' } }\nsteps:\n  - log: hi\n");
         Write("good", "scenario: good\nsteps:\n  - log: hi\n");
 
         var listed = JsonSerializer.SerializeToNode(_engine.ListScenarios())!.AsArray();
 
-        Assert.Equal(4, listed.Count);
-        Assert.Equal(3, listed.Count(s => s!["invalid"] is not null));
+        Assert.Equal(8, listed.Count);
+        Assert.Equal(7, listed.Count(s => s!["invalid"] is not null));
         Assert.Single(listed, s => s!["name"]?.GetValue<string>() == "good");
     }
 
@@ -252,6 +259,24 @@ public sealed class ScenarioEngineTests : IDisposable
         Assert.Equal(ScenarioStatus.Invalid, outcome.Status);
         Assert.Equal(ScenarioErrorCodes.ScenarioInvalid, outcome.ErrorCode);
         Assert.Contains("call each other", outcome.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Resume_CountsTheCallsBeforeThePause()
+    {
+        Write("child", "scenario: child\nsteps:\n  - log: hi\n");
+        const string call = "  - call: { scenario: child.scenario.yaml }\n";
+        var doc = Write("paused", "scenario: paused\nsteps:\n" + call + call + "  - checkpoint: go?\n" + call + call);
+        var options = new ScenarioEngineOptions { RunsDir = Path.Combine(_dir, "runs"), MaxCalls = 3 };
+        options.ScenarioRoots.Add(_dir);
+        var engine = new ScenarioEngine([_fake], options);
+
+        var paused = await engine.RunAsync(doc, new ScenarioRunOptions { Params = [] }, CancellationToken.None);
+        Assert.Equal(ScenarioStatus.Paused, paused.Status);
+        var resumed = await engine.ResumeAsync(paused.ResumeToken!, approve: true, null, CancellationToken.None);
+
+        Assert.Equal(ScenarioStatus.Invalid, resumed.Status);
+        Assert.Contains("more than 3 calls", resumed.ErrorMessage);
     }
 
     [Fact]

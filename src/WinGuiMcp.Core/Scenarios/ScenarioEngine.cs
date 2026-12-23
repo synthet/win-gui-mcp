@@ -623,7 +623,7 @@ public sealed class RunState
     /// <summary>0 for the scenario that was started. Not saved: only that one can pause.</summary>
     public int CallDepth { get; set; }
 
-    /// <summary>Shared by all scenarios of a run.</summary>
+    /// <summary>Shared by all scenarios of a run, and saved when it pauses.</summary>
     internal CallCounter Calls { get; init; } = new();
 }
 
@@ -654,6 +654,7 @@ internal static class RunStore
             ["vars"] = state.Vars.DeepClone(),
             ["stepOutputs"] = state.StepOutputs.DeepClone(),
             ["nextIndex"] = state.NextIndex,
+            ["calls"] = state.Calls.Count,
             ["tokenSha256"] = Hash(secret),
             ["pausedUtc"] = DateTimeOffset.UtcNow.ToString("O")
         };
@@ -691,7 +692,8 @@ internal static class RunStore
             SecretNames = j["secretNames"]!.AsArray().Select(s => s!.ToString()).ToList(),
             Vars = j["vars"]!.AsObject().DeepClone().AsObject(),
             StepOutputs = j["stepOutputs"]!.AsObject().DeepClone().AsObject(),
-            NextIndex = j["nextIndex"]!.GetValue<int>()
+            NextIndex = j["nextIndex"]!.GetValue<int>(),
+            Calls = new CallCounter { Count = j["calls"]?.GetValue<int>() ?? 0 }
         };
         return (runDir, state);
     }

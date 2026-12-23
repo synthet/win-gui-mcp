@@ -49,12 +49,14 @@ steps:
 
 Each step has exactly one **action key** plus optional modifiers.
 
+Only the first document of a YAML file is read.
+
 Limits; a file beyond them is `ScenarioInvalid`:
 
 - Lists and mappings nest at most 64 levels deep, and so do expressions. A YAML value that contains itself (`&x [*x]`) is refused as well.
 - A YAML file holds at most 100,000 values. Each use of an alias counts as a full copy.
 - Keys are plain text, not lists, mappings or aliases, and appear once in their mapping.
-- `call` nests at most 16 levels, and a run makes at most 10,000 calls. Beyond that the whole run stops, also with `continueOnError`. So scenarios that call each other in a circle end with an error.
+- `call` nests at most 16 levels, and a run makes at most 10,000 calls, those before a checkpoint included. Beyond that the whole run stops, also with `continueOnError`. So scenarios that call each other in a circle end with an error.
 
 ### Actions
 

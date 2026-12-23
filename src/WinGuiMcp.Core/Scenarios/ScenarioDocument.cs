@@ -64,9 +64,29 @@ public static class ScenarioLoader
             throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"Scenario file not found: {full}");
         var bytes = File.ReadAllBytes(full);
         var text = Encoding.UTF8.GetString(bytes);
-        var node = full.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? ParseJson(text, full) : YamlToJson(text, full);
-        return Parse(node as JsonObject ?? throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{full}: top level must be a mapping."),
-            full, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+        var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        return OrInvalid(full, () =>
+        {
+            var node = full.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? ParseJson(text) : YamlToJson(text, full);
+            return Parse(node as JsonObject ?? throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{full}: top level must be a mapping."),
+                full, sha256);
+        });
+    }
+
+    /// <summary>
+    /// Any failure while reading a file's text means that the file is wrong. The parsers throw more than their own
+    /// exception types, and one bad file must not break <c>list_scenarios</c>.
+    /// </summary>
+    private static T OrInvalid<T>(string sourceName, Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex) when (ex is not ScenarioException)
+        {
+            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: {ex.Message}");
+        }
     }
 
     public static ScenarioDocument Parse(JsonObject root, string sourcePath, string sha256)
@@ -141,15 +161,27 @@ public static class ScenarioLoader
     private static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : n?.ToString();
     private static double? Num(JsonNode? n) => ScenarioExpression.TryNum(n, out var d) ? d : null;
 
-    private static JsonNode? ParseJson(string json, string sourceName)
+    private static JsonNode? ParseJson(string json)
     {
-        try
+        var node = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth, AllowDuplicateProperties = false });
+        DecodeTexts(node);
+        return node;
+    }
+
+    /// <summary>JsonNode decodes a text only when it is used; a broken one must show up now, not in the middle of a run.</summary>
+    private static void DecodeTexts(JsonNode? node)
+    {
+        switch (node)
         {
-            return JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth, AllowDuplicateProperties = false });
-        }
-        catch (JsonException ex)
-        {
-            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: {ex.Message}");
+            case JsonObject o:
+                foreach (var (_, value) in o) DecodeTexts(value);
+                break;
+            case JsonArray a:
+                foreach (var item in a) DecodeTexts(item);
+                break;
+            case JsonValue v:
+                v.TryGetValue(out string? _);
+                break;
         }
     }
 
@@ -163,14 +195,18 @@ public static class ScenarioLoader
 
     public static JsonNode? YamlToJson(string yaml, string? sourceName = null)
     {
-        try
+        var reader = new YamlReader(yaml, sourceName ?? "yaml");
+        return OrInvalid(sourceName ?? "yaml", () =>
         {
-            return new YamlReader(yaml, sourceName ?? "yaml").Read();
-        }
-        catch (YamlException ex)
-        {
-            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName ?? "yaml"}: {ex.Message}");
-        }
+            try
+            {
+                return reader.Read();
+            }
+            catch (InvalidOperationException ex) // from the parser, for a missing bracket for example; it names no place
+            {
+                throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName ?? "yaml"}: not valid YAML after line {reader.Line}: {ex.Message}");
+            }
+        });
     }
 
     /// <summary>
@@ -186,6 +222,9 @@ public static class ScenarioLoader
         /// <param name="Count">Values in it, itself included.</param>
         /// <param name="Levels">Levels of lists and mappings in it, itself included.</param>
         private readonly record struct Value(JsonNode? Node, int Count, int Levels);
+
+        /// <summary>Where the last part that could be read ends.</summary>
+        public long Line => _parser.Current?.End.Line ?? 0;
 
         /// <summary>The first document; null when there is none.</summary>
         public JsonNode? Read()
