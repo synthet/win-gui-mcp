@@ -430,6 +430,43 @@ public sealed class ScenarioEngineTests : IDisposable
         Assert.Single(_fake.Calls);
     }
 
+    [Theory]
+    [InlineData("continues", "false")]
+    [InlineData("continues_then_fails", "true")]
+    [InlineData("continues_then_meets_an_error", "true")]
+    [InlineData("calls_one_that_continues", "false")]
+    public async Task WaitUntil_DoesNotRepeatAChildThatContinuedAfterAnUnknownOutcome(string child, string until)
+    {
+        const string stuck = "steps:\n  - fake.stuck: {}\n    continueOnError: true\n";
+        Write("continues", "scenario: continues\n" + stuck);
+        Write("continues_then_fails", "scenario: continues_then_fails\n" + stuck + "  - fail: later\n");
+        Write("continues_then_meets_an_error", "scenario: continues_then_meets_an_error\n" + stuck + "  - fake.missing: {}\n");
+        Write("calls_one_that_continues", "scenario: calls_one_that_continues\nsteps:\n  - call: { scenario: continues }\n");
+
+        var result = await Run(Write("polls", $"scenario: polls\nsteps:\n  - wait_until: {{ do: {{ call: {{ scenario: {child} }} }}, until: \"{until}\", timeoutMs: 300, intervalMs: 1 }}\n"));
+
+        Assert.Single(_fake.Calls);
+        Assert.Equal(ScenarioStatus.Failed, result.Status);
+        Assert.True(result.OutcomeUnknown);
+    }
+
+    [Fact]
+    public async Task WaitUntil_PassesWhenTheConditionHoldsAfterAnUnknownOutcome()
+    {
+        Write("child", "scenario: child\nsteps:\n  - fake.stuck: {}\n    continueOnError: true\n  - set: { done: 1 }\n");
+        var result = await Run(Write("polls", "scenario: polls\nsteps:\n  - wait_until: { do: { call: { scenario: child } }, until: 'd == 1', timeoutMs: 300, intervalMs: 1 }\n    save: { d: $.done }\n"));
+        Assert.True(result.Status == ScenarioStatus.Passed, result.ErrorMessage);
+        Assert.Single(_fake.Calls);
+    }
+
+    [Fact]
+    public async Task WaitUntil_StillPollsAfterAnEarlierStepWithAnUnknownOutcome()
+    {
+        var result = await Run(Write("polls", "scenario: polls\nsteps:\n  - fake.stuck: {}\n    continueOnError: true\n  - wait_until: { do: { fake.read: {} }, until: 'v >= 3', intervalMs: 1, timeoutMs: 2000 }\n    save: { v: $.value }\n"));
+        Assert.True(result.Status == ScenarioStatus.Passed, result.ErrorMessage);
+        Assert.Equal(4, _fake.Calls.Count);
+    }
+
     [Fact]
     public async Task WaitUntil_PollsAStepUntilTheConditionHolds()
     {

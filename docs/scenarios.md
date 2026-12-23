@@ -78,7 +78,7 @@ Limits; a file beyond them is `ScenarioInvalid`:
 | `id` | Names the step for `steps.<id>.output` |
 | `save` | `{ var: $.path }`. Paths: `$`, `$.a.b`, `$.list[0]`, `$.list[-1]`. **Quote paths that contain `[` inside flow mappings**: `save: { first: '$.items[0]' }` |
 | `expect` | Expression checked against `result` (the step output), e.g. `"result.text == 'ok'"` |
-| `retry` | `{ attempts, backoffMs: n \| [n, ...] }`. Guard violations are never retried, and neither is a step that failed with `outcomeUnknown: true` (also inside `wait_until`) |
+| `retry` | `{ attempts, backoffMs: n \| [n, ...] }`. Guard violations are never retried, and neither is a step that failed with `outcomeUnknown: true` (also inside `wait_until`). If a scenario that `wait_until` calls went on after such a step (`continueOnError`), `wait_until` still passes when its condition holds; otherwise it fails and does not call the scenario again |
 | `when` | Expression; the step is skipped when false |
 | `guard` | Foreground check before acting: `{ process?, class?, titleLike? (regex), handle?, waitMs? }`. Fails with `GuardFailed`, and nothing is sent |
 | `continueOnError` | `true` records a failure and keeps going |

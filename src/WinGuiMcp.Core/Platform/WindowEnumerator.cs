@@ -112,6 +112,7 @@ public sealed class WindowEnumerator
         {
             UiaCall.ThrowIfAbandoned();
             NativeMethods.ShowWindow(handle, NativeMethods.SW_SHOW);
+            UiaCall.ThrowIfAbandoned();
             NativeMethods.BringWindowToTop(handle);
 
             // Windows may refuse the switch until this process has sent input (the foreground lock). Alt comes last:

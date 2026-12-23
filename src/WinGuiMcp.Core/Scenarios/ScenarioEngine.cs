@@ -360,6 +360,7 @@ public sealed class ScenarioEngine
                 while (true)
                 {
                     attempts++;
+                    var unknownBefore = state.Calls.UnknownOutcomes;
                     var innerEntry = new JsonObject();
                     var fail = await RunStepAsync(doc, inner.First().Key, inner.First().Value, raw, state, Scope(state), runDir, innerEntry, secrets, ct).ConfigureAwait(false);
                     if (fail is not null && (fail.Status != ScenarioStatus.Failed || fail.OutcomeUnknown))
@@ -369,6 +370,12 @@ public sealed class ScenarioEngine
                         entry["attempts"] = attempts;
                         return null;
                     }
+                    // A called scenario may have gone on after such a step (continueOnError), so its own result does not tell.
+                    if (state.Calls.UnknownOutcomes > unknownBefore)
+                        return fail is null
+                            ? new StepFailure(ScenarioStatus.Failed, ErrorCodes.Timeout,
+                                $"wait_until '{until}' is false, and a step in it failed but may have acted, so it is not repeated", OutcomeUnknown: true)
+                            : fail with { OutcomeUnknown = true };
                     if (started.Elapsed >= timeout)
                         return new StepFailure(ScenarioStatus.Failed, ErrorCodes.Timeout,
                             $"wait_until '{until}' still false after {attempts} attempts ({timeout.TotalSeconds:0.#} s){(fail is null ? "" : $"; last error: {fail.Message}")}");
@@ -445,6 +452,8 @@ public sealed class ScenarioEngine
             await Task.Delay(TimeSpan.FromMilliseconds(delay), ct).ConfigureAwait(false);
             entry["retries"] = attempt;
         }
+        if (result2.OutcomeUnknown)
+            state.Calls.UnknownOutcomes++;
 
         entry["output"] = Truncate(result2.Output, secrets);
         if (raw["id"]?.ToString() is { } id)
@@ -633,6 +642,12 @@ internal sealed class CallCounter
 
     /// <summary>Ends the whole run; <c>continueOnError</c> does not apply.</summary>
     public bool LimitReached { get; set; }
+
+    /// <summary>
+    /// Failed steps that may have acted (<see cref="StepResult.OutcomeUnknown"/>), also where <c>continueOnError</c> went on.
+    /// <c>wait_until</c> compares it before and after each attempt. Not saved at a checkpoint: no wait_until spans one.
+    /// </summary>
+    public int UnknownOutcomes { get; set; }
 }
 
 internal static class RunStore
