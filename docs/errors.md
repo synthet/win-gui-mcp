@@ -49,7 +49,7 @@ Successful calls may include warnings (not failures):
 | `LaunchFailed` | recoverable | `launch_app` could not start process | Verify path/AUMID and permissions |
 | `ConfirmationRequired` | hard | Phase 4: destructive action blocked pending user ack | User confirms via client; retry with `confirmationId` |
 | `InternalError` | hard | Unexpected server exception | Log and retry once; report if persistent |
-| `ScenarioInvalid` | client | Scenario file, params or expression malformed; unknown param | Fix the file or params; `validate_scenario` lists every problem |
+| `ScenarioInvalid` | client | Scenario file, params or expression malformed or beyond the limits in [scenarios.md](scenarios.md); unknown param | Fix the file or params; `validate_scenario` lists every problem |
 | `StepNotFound` | client | A step names a tool or `ns.step` no provider serves | Check `list_scenarios` / tools.md names |
 | `AssertionFailed` | recoverable | An `assert`, `expect` or `fail` step was false | Inspect the receipt; adjust the app state or the scenario |
 | `WritesNotAllowed` | client | A non-read-only step ran without `allowWrites` | Review the scenario, then rerun with `allowWrites: true` |

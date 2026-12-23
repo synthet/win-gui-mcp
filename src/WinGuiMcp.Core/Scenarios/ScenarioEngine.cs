@@ -99,6 +99,9 @@ public sealed class ScenarioEngine
     private readonly ScenarioEngineOptions _options;
     private static readonly AsyncLocal<int> Depth = new();
 
+    /// <summary>Levels of <c>call:</c>. The receipt nests with them, and JSON allows 64 levels.</summary>
+    internal const int MaxCallDepth = 16;
+
     public ScenarioEngine(IEnumerable<IScenarioStepProvider> providers, ScenarioEngineOptions options)
     {
         _providers = providers.ToList();
@@ -373,6 +376,8 @@ public sealed class ScenarioEngine
             case "call":
             {
                 var o = rawArgs as JsonObject ?? throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, "call needs {scenario, params}");
+                if (state.CallDepth >= MaxCallDepth)
+                    throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"more than {MaxCallDepth} nested calls; do scenarios call each other in a circle?");
                 var child = ScenarioLoader.Load(ResolveChild(doc, o["scenario"]?.ToString() ?? ""));
                 var childParams = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
                 if (ScenarioInterpolation.Apply(o["params"], scope) is JsonObject cp)
@@ -381,6 +386,7 @@ public sealed class ScenarioEngine
                 {
                     RunId = state.RunId, ScenarioPath = child.SourcePath, ScenarioSha256 = child.Sha256, DryRun = state.DryRun,
                     AllowWrites = state.AllowWrites, Params = ResolveParams(child, childParams), Vars = [], StepOutputs = [], NextIndex = 0,
+                    CallDepth = state.CallDepth + 1,
                     SecretNames = child.Params.Values.Where(p => p.Secret).Select(p => p.Name).ToList()
                 };
                 var childReceipt = new JsonArray();
@@ -605,6 +611,9 @@ public sealed class RunState
     public required JsonObject StepOutputs { get; set; }
     public int NextIndex { get; set; }
     public List<string> SecretNames { get; set; } = [];
+
+    /// <summary>0 for the scenario that was started. Not saved: only that one can pause.</summary>
+    public int CallDepth { get; set; }
 }
 
 internal static class RunStore

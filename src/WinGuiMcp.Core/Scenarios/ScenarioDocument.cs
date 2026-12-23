@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using YamlDotNet.RepresentationModel;
 
@@ -62,7 +63,7 @@ public static class ScenarioLoader
             throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"Scenario file not found: {full}");
         var bytes = File.ReadAllBytes(full);
         var text = Encoding.UTF8.GetString(bytes);
-        var node = full.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? JsonNode.Parse(text) : YamlToJson(text, full);
+        var node = full.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? ParseJson(text, full) : YamlToJson(text, full);
         return Parse(node as JsonObject ?? throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{full}: top level must be a mapping."),
             full, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
     }
@@ -139,7 +140,25 @@ public static class ScenarioLoader
     private static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : n?.ToString();
     private static double? Num(JsonNode? n) => ScenarioExpression.TryNum(n, out var d) ? d : null;
 
+    private static JsonNode? ParseJson(string json, string sourceName)
+    {
+        try
+        {
+            return JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth });
+        }
+        catch (JsonException ex)
+        {
+            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: {ex.Message}");
+        }
+    }
+
     // ------------------------------------------------------------------ YAML → JSON
+
+    /// <summary>Levels of lists and mappings in a file. Also stops a YAML value that contains itself.</summary>
+    internal const int MaxDepth = 64;
+
+    /// <summary>Values in a YAML file after its aliases are copied; a small file can stand for billions.</summary>
+    internal const int MaxValues = 100_000;
 
     public static JsonNode? YamlToJson(string yaml, string? sourceName = null)
     {
@@ -148,21 +167,43 @@ public static class ScenarioLoader
         {
             stream.Load(new StringReader(yaml));
         }
-        catch (YamlDotNet.Core.YamlException ex)
+        catch (Exception ex) when (ex is YamlDotNet.Core.YamlException or InvalidOperationException) // the latter: nested too deep
         {
             throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName ?? "yaml"}: {ex.Message}");
         }
-        return stream.Documents.Count == 0 ? null : YamlNodeToJson(stream.Documents[0].RootNode);
+        var values = 0;
+        return stream.Documents.Count == 0 ? null : YamlNodeToJson(stream.Documents[0].RootNode, sourceName ?? "yaml", 1, ref values);
     }
 
-    private static JsonNode? YamlNodeToJson(YamlNode node) => node switch
+    private static JsonNode? YamlNodeToJson(YamlNode node, string sourceName, int depth, ref int values)
     {
-        YamlMappingNode m => new JsonObject(m.Children.Select(kv =>
-            KeyValuePair.Create(((YamlScalarNode)kv.Key).Value ?? "", YamlNodeToJson(kv.Value)))),
-        YamlSequenceNode s => new JsonArray(s.Children.Select(YamlNodeToJson).ToArray()),
-        YamlScalarNode sc => Scalar(sc),
-        _ => null
-    };
+        if (++values > MaxValues)
+            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: more than {MaxValues} values, counting each use of an alias.");
+        if (node is YamlScalarNode scalar)
+            return Scalar(scalar);
+        if (depth > MaxDepth)
+            throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: nested deeper than {MaxDepth} levels, or a value contains itself.");
+
+        switch (node)
+        {
+            case YamlMappingNode m:
+                var obj = new JsonObject();
+                foreach (var (key, value) in m.Children)
+                {
+                    if (key is not YamlScalarNode name)
+                        throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{sourceName}: line {key.Start.Line}: a key must be plain text, not a list or a mapping.");
+                    obj.Add(name.Value ?? "", YamlNodeToJson(value, sourceName, depth + 1, ref values));
+                }
+                return obj;
+            case YamlSequenceNode s:
+                var array = new JsonArray();
+                foreach (var item in s.Children)
+                    array.Add(YamlNodeToJson(item, sourceName, depth + 1, ref values));
+                return array;
+            default:
+                return null;
+        }
+    }
 
     private static JsonNode? Scalar(YamlScalarNode s)
     {

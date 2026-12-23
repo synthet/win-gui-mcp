@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using WinGuiMcp.Scenarios;
 
@@ -125,6 +126,66 @@ public sealed class ScenarioEngineTests : IDisposable
         Assert.Equal("DSC_8750", node["f"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("contains itself as a key", "? &a [*a]\n: 1\n")]
+    [InlineData("contains itself", "a: &x [*x]\n")]
+    [InlineData("contains itself in a mapping", "a: &x {b: *x}\n")]
+    [InlineData("has a list as a key", "? [1, 2]\n: 1\n")]
+    public void Yaml_ThatCannotBecomeJson_IsRefused(string what, string yaml)
+    {
+        var ex = Assert.Throws<ScenarioException>(() => ScenarioLoader.YamlToJson(yaml, what));
+        Assert.Equal(ScenarioErrorCodes.ScenarioInvalid, ex.Code);
+    }
+
+    [Theory]
+    [InlineData("[", "]", 64)] // with the outer mapping one more than allowed
+    [InlineData("[", "]", 5_000)]
+    [InlineData("[", "]", 100_000)]
+    [InlineData("{a: ", "}", 100_000)]
+    public void Yaml_NestedTooDeep_IsRefused(string open, string close, int depth)
+    {
+        var yaml = "a: " + string.Concat(Enumerable.Repeat(open, depth)) + string.Concat(Enumerable.Repeat(close, depth));
+        var ex = Assert.Throws<ScenarioException>(() => ScenarioLoader.YamlToJson(yaml));
+        Assert.Equal(ScenarioErrorCodes.ScenarioInvalid, ex.Code);
+    }
+
+    [Fact]
+    public void Yaml_NestedAsDeepAsAllowed_Loads() =>
+        Assert.NotNull(ScenarioLoader.YamlToJson("a: " + new string('[', 63) + new string(']', 63)));
+
+    [Fact]
+    public void Yaml_AliasIsCopiedToEachUse()
+    {
+        var node = ScenarioLoader.YamlToJson("a: &x { n: 1 }\nb: *x\nc: [*x, *x]\n")!;
+        Assert.Equal(1, node["b"]!["n"]!.GetValue<int>());
+        Assert.Equal(1, node["c"]![1]!["n"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Yaml_SmallFileThatStandsForBillionsOfValues_IsRefused()
+    {
+        // Ten lists, each with ten uses of the one before.
+        var yaml = "l0: &l0 [1]\n" + string.Concat(Enumerable.Range(1, 10).Select(i =>
+            $"l{i}: &l{i} [{string.Join(", ", Enumerable.Repeat($"*l{i - 1}", 10))}]\n"));
+        var ex = Assert.Throws<ScenarioException>(() => ScenarioLoader.YamlToJson(yaml));
+        Assert.Equal(ScenarioErrorCodes.ScenarioInvalid, ex.Code);
+    }
+
+    [Fact]
+    public void List_ShowsAUsableScenarioNextToBrokenFiles()
+    {
+        File.WriteAllText(Path.Combine(_dir, "itself.scenario.yaml"), "scenario: &x [*x]\n");
+        File.WriteAllText(Path.Combine(_dir, "deep.scenario.json"), new string('[', 5_000) + new string(']', 5_000));
+        File.WriteAllText(Path.Combine(_dir, "broken.scenario.json"), "{ not json");
+        Write("good", "scenario: good\nsteps:\n  - log: hi\n");
+
+        var listed = JsonSerializer.SerializeToNode(_engine.ListScenarios())!.AsArray();
+
+        Assert.Equal(4, listed.Count);
+        Assert.Equal(3, listed.Count(s => s!["invalid"] is not null));
+        Assert.Single(listed, s => s!["name"]?.GetValue<string>() == "good");
+    }
+
     [Fact]
     public void Loader_ReportsAllStructuralProblems()
     {
@@ -137,6 +198,16 @@ public sealed class ScenarioEngineTests : IDisposable
     }
 
     // ------------------------------------------------------------- engine
+
+    [Fact]
+    public async Task Run_ScenarioThatCallsItself_IsStopped()
+    {
+        var doc = Write("loop", "scenario: loop\nsteps:\n  - call: { scenario: loop.scenario.yaml }\n");
+        var outcome = await Run(doc);
+        Assert.Equal(ScenarioStatus.Invalid, outcome.Status);
+        Assert.Equal(ScenarioErrorCodes.ScenarioInvalid, outcome.ErrorCode);
+        Assert.Contains("call each other", outcome.ErrorMessage);
+    }
 
     [Fact]
     public async Task Run_SavesVariablesAndPassesAssertions()
