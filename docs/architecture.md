@@ -100,6 +100,8 @@ src/WinGuiMcp/
     InputSimulator.cs        # SendInput wrapper
   Capture/
     WindowCapture.cs         # WGC, BitBlt fallback
+  Overlay/
+    CursorOverlay.cs         # Optional virtual cursor (tools.md#virtual-cursor)
   Platform/
     DpiManager.cs            # Per-Monitor-V2 awareness
     WindowEnumerator.cs      # list_windows, focus
@@ -230,6 +232,10 @@ Poll UIA conditions with backoff for MVP `wait_for`. Phase 2 adds:
 ### Observability (Phase 2)
 
 Optional trajectory log: tool name, params (refs only, not bboxes), snapshotId, timing, warnings. For replay/debug—not sent to agent by default.
+
+### Virtual cursor
+
+`ToolService` reports each action that passed the guard to an optional `IActionIndicator`. `CursorOverlay` draws it on its own thread, in two click-through windows of the class `WinGuiMcpCursor`. Code that lists windows or looks for covering ones must skip that class (`CursorOverlay.Owns`). `WinGuiCoreOptions.ShowCursor` switches it on; the default comes from `WINGUI_SHOW_CURSOR`. See [tools.md](tools.md#virtual-cursor).
 
 ## Transport
 

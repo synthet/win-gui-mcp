@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
+using WinGuiMcp.Overlay;
 using WinGuiMcp.Perception;
 
 namespace WinGuiMcp.Platform;
@@ -27,7 +28,7 @@ public sealed class WindowEnumerator
             if (hWnd == NativeMethods.GetShellWindow())
                 return true;
 
-            if (!NativeMethods.IsWindowVisible(hWnd))
+            if (!NativeMethods.IsWindowVisible(hWnd) || CursorOverlay.Owns(hWnd))
                 return true;
 
             var minimized = NativeMethods.IsIconic(hWnd);

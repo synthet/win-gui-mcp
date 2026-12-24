@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using WinGuiMcp.Common;
+using WinGuiMcp.Overlay;
 using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Capture;
@@ -189,7 +190,7 @@ public sealed class WindowCapture
         for (var above = NativeMethods.GetWindow(hwnd, NativeMethods.GW_HWNDPREV); above != 0;
              above = NativeMethods.GetWindow(above, NativeMethods.GW_HWNDPREV))
         {
-            if (!NativeMethods.IsWindowVisible(above) || NativeMethods.IsIconic(above))
+            if (!NativeMethods.IsWindowVisible(above) || NativeMethods.IsIconic(above) || CursorOverlay.Owns(above))
                 continue;
             if (NativeMethods.DwmGetWindowAttribute(above, NativeMethods.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
                 continue;

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using WinGuiMcp.Capture;
+using WinGuiMcp.Overlay;
 
 namespace WinGuiMcp.Platform;
 
@@ -119,7 +120,7 @@ public static class RelatedWindows
     {
         rect = default;
         return NativeMethods.IsWindowVisible(hwnd) && !NativeMethods.IsIconic(hwnd) && !WindowEnumerator.IsCloaked(hwnd) &&
-               NativeMethods.GetWindowRect(hwnd, out rect) && rect.Width > 0 && rect.Height > 0;
+               NativeMethods.GetWindowRect(hwnd, out rect) && rect.Width > 0 && rect.Height > 0 && !CursorOverlay.Owns(hwnd);
     }
 
     /// <summary>

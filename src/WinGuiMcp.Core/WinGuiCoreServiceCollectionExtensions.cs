@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
+using WinGuiMcp.Overlay;
 using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
 using WinGuiMcp.Session;
@@ -16,6 +17,9 @@ public sealed class WinGuiCoreOptions
 
     /// <summary>Write a stderr warning when the process is not Per-Monitor-V2 DPI aware.</summary>
     public bool WarnIfNotPerMonitorV2 { get; set; } = true;
+
+    /// <summary>Show a virtual cursor where the tools act. Off unless <c>WINGUI_SHOW_CURSOR</c> is set.</summary>
+    public bool ShowCursor { get; set; } = CursorOverlay.IsSwitchedOn(Environment.GetEnvironmentVariable(CursorOverlay.EnvironmentVariable));
 }
 
 public static partial class WinGuiCoreServiceCollectionExtensions
@@ -49,6 +53,8 @@ public static partial class WinGuiCoreServiceCollectionExtensions
         services.AddSingleton<InputSimulator>();
         services.AddSingleton<PatternExecutor>();
         services.AddSingleton<WindowCapture>();
+        if (options.ShowCursor)
+            services.AddSingleton<IActionIndicator, CursorOverlay>();
         services.AddSingleton<ToolService>();
         return services;
     }

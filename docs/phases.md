@@ -135,6 +135,7 @@ Run manually or via `/phase-gate`. Each flow must complete **without coordinate-
 - Typed errors everywhere ([errors.md](errors.md))
 - Post-action `_warning` when UI unchanged
 - Trajectory logging (optional env flag)
+- Virtual cursor that shows the user where the server acts (optional env flag, [tools.md](tools.md#virtual-cursor))
 - Snapshot latency + token size benchmarks documented
 - DXGI capture for full-screen edge cases
 - Measure against [performance budgets](#performance-budgets)
