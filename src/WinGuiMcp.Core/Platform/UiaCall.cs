@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace WinGuiMcp.Platform;
 
 /// <summary>
@@ -33,6 +35,19 @@ internal sealed class UiaCall
         try { return action(); }
         finally { _current = previous; }
     }
+
+    /// <summary>
+    /// Whether UI Automation gave up waiting for the application. FlaUI says so with <see cref="TimeoutException"/> only for
+    /// pattern calls and attaching: reading a property and setting the focus give the <see cref="COMException"/> itself, and
+    /// getting a pattern hides it in a "not supported" error.
+    /// </summary>
+    public static bool IsTimeout(Exception? error) =>
+        error is not null && (error is TimeoutException or COMException { HResult: UiaTimeout } || IsTimeout(error.InnerException));
+
+    private const int UiaTimeout = unchecked((int)0x80131505); // UIA_E_TIMEOUT
+
+    /// <summary>Whether a fallback may follow: not when the application hangs, and not when this call was reported as timed out.</summary>
+    public static bool MayGoOnAfter(Exception error) => !IsTimeout(error) && error is not OperationCanceledException;
 
     /// <summary>
     /// Stops a call that was reported as timed out. No effect on other threads. Nobody receives the exception, and a

@@ -456,7 +456,7 @@ Types text into a specific ref, into the window given by `handle`, or into the f
 **Execution:**
 
 1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A.
-2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes.
+2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
 3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. The foreground is checked again before every character; if it changes, typing stops with `FocusFailed` and `details.sentCount` is the number of characters sent. On every path, an error after the call has written the value or sent any input (the focus click, Ctrl+A, a character) also has `outcomeUnknown: true`, because sending the call again would repeat that. A `ref` from another window than `handle` is `InvalidArgument`.
    **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks.
 4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; with `handle` and no `ref`, only while that window still holds the foreground; without either, Enter goes to the foreground window.
@@ -726,7 +726,7 @@ Input: `{ x, y }`. Uses `AutomationElement.FromPoint` for interactive element de
 
 ### `scroll` (Implemented)
 
-Input: `{ ref?, x?, y?, direction: "up"|"down"|"left"|"right", amount: number, includeSnapshot?, handle? }`. Uses `ScrollPattern` or mouse wheel SendInput.
+Input: `{ ref?, x?, y?, direction: "up"|"down"|"left"|"right", amount: number, includeSnapshot?, handle? }`. Uses `ScrollPattern` or mouse wheel SendInput. When the pattern fails partway, the wheel sends only the steps that are left; after a UIA timeout nothing more is sent.
 
 ADR-0002 additions: `handle` on the `x,y` form, as for [`click`](#click). Units *(ADR-0002; not yet implemented — `wgui-xm3lj`)*: on the `ScrollPattern` path one unit of `amount` is one `SmallIncrement` / `SmallDecrement` step; on the wheel path it is one notch, sent as a separate 120-unit wheel input. The result adds `changed`: whether the target window's `frameHash` differs before and after (`null` when it could not be captured).
 
@@ -736,7 +736,7 @@ Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, inclu
 
 ### `close_window` (Implemented)
 
-Input: `{ handle }`. Closes a window cleanly via `WindowPattern.Close()` or `WM_CLOSE`.
+Input: `{ handle }`. Closes a window cleanly via `WindowPattern.Close()` or, when the window does not support that or refuses it, `WM_CLOSE`. An application that does not answer UI Automation gives [`Timeout`](errors.md), and `WM_CLOSE` is not posted.
 
 ### `set_window_state` (Implemented)
 

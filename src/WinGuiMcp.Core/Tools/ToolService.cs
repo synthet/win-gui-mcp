@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Patterns;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
@@ -162,26 +164,45 @@ public sealed class ToolService
         GuardTarget(handle, allowSelf, "close_window");
         InputBoundary.ThrowIfBlocked((nint)handle);
 
-        var closedViaPattern = false;
-        try
-        {
-            var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
-            if (root is not null && root.Patterns.Window.IsSupported)
-            {
-                var window = root.Patterns.Window.Pattern;
-                UiaCall.ThrowIfAbandoned();
-                window.Close();
-                closedViaPattern = true;
-            }
-        }
-        catch { }
-
-        UiaCall.ThrowIfAbandoned(); // the catch above also swallows this one
-        if (!closedViaPattern)
-            NativeMethods.PostMessageW((nint)handle, NativeMethods.WM_CLOSE, 0, 0);
+        var method = CloseWith(handle, () => _snapshotBuilder.Automation.FromHandle((nint)handle),
+            () => NativeMethods.PostMessageW((nint)handle, NativeMethods.WM_CLOSE, 0, 0));
 
         _session.TouchActivity();
-        return new { ok = true, handle, method = closedViaPattern ? "WindowPattern" : "WM_CLOSE" };
+        return new { ok = true, handle, method };
+    }
+
+    /// <summary>
+    /// Closes through WindowPattern, or with <paramref name="postClose"/> (WM_CLOSE) when the window does not support it or
+    /// refuses. Not after a UIA timeout: the application hangs, and it may still carry out the first call.
+    /// </summary>
+    internal static string CloseWith(nint handle, Func<AutomationElement?> attach, System.Action postClose)
+    {
+        IWindowPattern? window = null;
+        try
+        {
+            window = attach()?.Patterns.Window.Pattern; // not IsSupported, which is false after a timeout too
+        }
+        catch (Exception ex) when (UiaCall.IsTimeout(ex))
+        {
+            UiaCall.ThrowIfAbandoned();
+            throw UiaSnapshotBuilder.NotAnswering(handle); // nothing was sent yet
+        }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+
+        UiaCall.ThrowIfAbandoned();
+        if (window is not null)
+        {
+            try
+            {
+                window.Close();
+                return "WindowPattern";
+            }
+            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+        }
+
+        UiaCall.ThrowIfAbandoned();
+        postClose();
+        return "WM_CLOSE";
     }
 
     public object SetWindowState(int handle, string state, int? x = null, int? y = null, int? width = null, int? height = null, bool allowSelf = false)

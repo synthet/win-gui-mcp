@@ -179,6 +179,37 @@ public sealed class HungAppTests
     }
 
     [Fact]
+    public async Task ClosingThatTimesOutInUia_IsNotReportedAsClosedNorSentAgain()
+    {
+        var provider = new Provider("close-timeout");
+        using var window = PumpedWindow.WithProvider(provider);
+        using var dispatcher = new UiaDispatcher();
+        var service = Create(dispatcher);
+
+        var error = await Assert.ThrowsAsync<ToolException>(() => dispatcher.InvokeAsync(() => service.CloseWindow((int)window.Handle)));
+
+        Assert.Equal(ErrorCodes.Timeout, error.Error.Code);
+        Assert.True(Details(error).GetProperty("outcomeUnknown").GetBoolean());
+        Assert.Equal(1, provider.Closes);
+        // WM_CLOSE would destroy this window.
+        Assert.False(SpinWait.SpinUntil(() => !IsWindow(window.Handle), TimeSpan.FromMilliseconds(500)));
+    }
+
+    [Fact]
+    public async Task ClosingAHungWindow_IsATimeoutThatDidNothing()
+    {
+        using var app = new OtherProcess(1);
+        using var dispatcher = new UiaDispatcher(); // 15 s, so UIA's own limit for attaching (about 2 s) comes first
+        var service = Create(dispatcher);
+
+        var error = await Assert.ThrowsAsync<ToolException>(() => dispatcher.InvokeAsync(() => service.CloseWindow((int)app.Handles[0])));
+
+        Assert.Equal(ErrorCodes.Timeout, error.Error.Code);
+        Assert.False(Details(error).TryGetProperty("outcomeUnknown", out _));
+        Assert.Equal(JsonValueKind.Array, Details(error).GetProperty("relatedWindows").ValueKind);
+    }
+
+    [Fact]
     public void SetValue_KeepsARefusalAndDoesNotGoOnAfterATimeout()
     {
         Assert.True(PatternExecutor.TryWrite(() => { }, () => { }, out var refused));
@@ -269,9 +300,9 @@ public sealed class HungAppTests
     }
 
     /// <summary>An element that supports one pattern and refuses the call named by <paramref name="refuses"/>.</summary>
-    private sealed class Provider(string refuses, System.Action? onInvoke = null) : IRawElementProviderSimple, IInvokeProvider, IExpandCollapseProvider, IValueProvider
+    private sealed class Provider(string refuses, System.Action? onInvoke = null) : IRawElementProviderSimple, IInvokeProvider, IExpandCollapseProvider, IValueProvider, IWindowProvider
     {
-        private const int InvokePattern = 10000, ValuePattern = 10002, ExpandCollapsePattern = 10005, IsOffscreenProperty = 30022, IsKeyboardFocusableProperty = 30009;
+        private const int InvokePattern = 10000, ValuePattern = 10002, ExpandCollapsePattern = 10005, WindowPattern = 10009, IsOffscreenProperty = 30022, IsKeyboardFocusableProperty = 30009;
 
         public nint Window;
 
@@ -282,6 +313,7 @@ public sealed class HungAppTests
             InvokePattern when refuses is "invoke" or "nothing" => this,
             ExpandCollapsePattern when refuses is "expand" or "state" => this,
             ValuePattern when refuses is "value" or "value-timeout" => this,
+            WindowPattern when refuses is "close-timeout" => this,
             _ => null
         };
 
@@ -314,6 +346,30 @@ public sealed class HungAppTests
             Interlocked.Increment(ref Writes);
             throw refuses == "value" ? new InvalidOperationException() : new TimeoutException();
         }
+
+        public int Closes;
+
+        public void Close()
+        {
+            Interlocked.Increment(ref Closes);
+            throw new TimeoutException();
+        }
+
+        public void SetVisualState(int state) { }
+
+        public int WaitForInputIdle(int milliseconds) => 1;
+
+        public int CanMaximize => 0;
+
+        public int CanMinimize => 0;
+
+        public int IsModal => 0;
+
+        public int WindowVisualState => 0; // normal
+
+        public int WindowInteractionState => 2; // ready for user interaction
+
+        public int IsTopmost => 0;
 
         public string Value => "old";
 
@@ -351,6 +407,20 @@ public sealed class HungAppTests
         void SetValue([MarshalAs(UnmanagedType.LPWStr)] string value);
         string Value { [return: MarshalAs(UnmanagedType.BStr)] get; }
         int IsReadOnly { get; }
+    }
+
+    [ComVisible(true), Guid("987df77b-db06-4d77-8f8a-86a9c3bb90b9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IWindowProvider
+    {
+        void SetVisualState(int state);
+        void Close();
+        int WaitForInputIdle(int milliseconds);
+        int CanMaximize { get; }
+        int CanMinimize { get; }
+        int IsModal { get; }
+        int WindowVisualState { get; }
+        int WindowInteractionState { get; }
+        int IsTopmost { get; }
     }
 
     private delegate nint WindowProc(nint hwnd, uint message, nint wParam, nint lParam);

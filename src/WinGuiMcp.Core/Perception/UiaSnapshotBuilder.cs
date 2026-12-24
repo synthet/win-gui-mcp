@@ -80,6 +80,12 @@ public sealed class UiaSnapshotBuilder : IDisposable
         return cr;
     }
 
+    /// <summary>Attaching to an open window timed out. Attaching does not act, so there is no <c>outcomeUnknown</c>.</summary>
+    internal static ToolException NotAnswering(nint handle) =>
+        new(ErrorCodes.Timeout,
+            "The window is open, but its application did not answer UI Automation. It may be busy, hung or crashed: check relatedWindows for a dialog or an error report.",
+            RelatedWindows.Explain(handle));
+
     public SnapshotEnvelope Build(
         SnapshotSession session,
         nint handle,
@@ -111,9 +117,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
                 if (!NativeMethods.IsWindow(handle))
                     throw new ToolException(ErrorCodes.WindowGone, "Window handle is no longer valid.");
                 if (ex is TimeoutException)
-                    throw new ToolException(ErrorCodes.Timeout,
-                        "The window is open, but its application did not answer UI Automation. It may be busy, hung or crashed: check relatedWindows for a dialog or an error report.",
-                        RelatedWindows.Explain(handle));
+                    throw NotAnswering(handle);
                 throw new ToolException(ErrorCodes.WindowGone, $"Could not attach to window: {ex.Message}", RelatedWindows.Explain(handle));
             }
 
