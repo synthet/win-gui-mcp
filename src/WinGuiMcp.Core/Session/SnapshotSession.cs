@@ -27,14 +27,12 @@ public sealed class SnapshotSession
     private readonly Dictionary<int, nint> _windowRegistry = new();
     private readonly Dictionary<nint, int> _handleToIndex = new();
     private int _nextWindowIndex = 1;
-    private int _nextElementIndex;
 
     public string AllocateElementRef(int windowIndex)
     {
         lock (_gate)
         {
-            UiaCall.ThrowIfAbandoned();
-            return Common.RefFormat.Format(windowIndex, checked(++_nextElementIndex));
+            return Common.RefFormat.Format(windowIndex, RefTable.Issue(windowIndex));
         }
     }
 
@@ -75,7 +73,7 @@ public sealed class SnapshotSession
         lock (_gate)
         {
             _snapshotsByWindow.Clear();
-            RefTable.Invalidate(_nextElementIndex);
+            RefTable.Invalidate();
         }
     }
 

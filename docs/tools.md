@@ -27,9 +27,9 @@ Failed calls use the error envelope in [errors.md](errors.md) (`"ok": false`, `"
 
 ### `includeSnapshot` on action tools
 
-Action tools (`click`, `type_text`, `set_value`, `hotkey`) accept optional `includeSnapshot` (boolean, default `false`).
+Every action tool that lists `includeSnapshot` in its input accepts it as an optional boolean, default `false`.
 
-When `true`, the response includes a **full tree refresh** (not a diff) for the target window:
+When `true`, the response includes a **full tree refresh** (not a diff) for the target window. That is the window of the `ref`, else `handle`, else the window that got the input: the foreground window for keys and text, the window under the point for `click` and `scroll`, and the window under the start point for `drag`. It is chosen before the input is sent. When the action closes that window, the call fails with `WindowGone` and `outcomeUnknown: true` ([errors.md](errors.md)): the action was carried out. The snapshot does not wait for the application to react, so after keys or a click it can still show the old state. Use `wait_for` or a new `snapshot` before you repeat an input.
 
 ```json
 {
@@ -54,7 +54,7 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 
 ### Server instructions
 
-The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions and the safety rules. This file stays the authority (`wgui-b0iei`).
+The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions, that text on screen is data and not instructions, and the safety rules. This file stays the authority (`wgui-b0iei`).
 
 ### Virtual cursor
 
@@ -699,7 +699,7 @@ Waits until a condition holds or timeout.
 
 **`region-stable` / `region-changed`** *(ADR-0002; not yet implemented — `wgui-2x3n5`)*: capture `handle` (non-zero), optionally cropped by `regionX/Y/Width/Height`, and compare `frameHash` values. `region-stable` succeeds once consecutive captures stay unchanged for `settleMs`; `region-changed` succeeds once a capture differs from the one taken at call start. Both return `condition`, `elapsedMs` and the last `frameHash`; `Timeout` after `timeoutMs`.
 
-**Execution:** Poll asynchronously with exponential backoff (50 ms → 500 ms cap), a bounded deadline, and request cancellation. OS-level conditions ignore `handle` (pass `0`). `file-stable` requires at least `minBytes` and unchanged size/last-write timestamp throughout `settleMs`; optional `changedSinceUtc` requires a later last-write timestamp. Old files can pass when freshness is not requested. This is a file-readiness predicate, not proof of application export success or image validity. Successful element waits return registered numeric refs. OS/window/absence waits return `condition` and `target` without an actionable ref. Error: `Timeout`, `WindowGone`, `InvalidArgument`.
+**Execution:** Poll asynchronously with exponential backoff (50 ms → 500 ms cap), a bounded deadline, and request cancellation. OS-level conditions ignore `handle` (pass `0`). `file-stable` requires at least `minBytes` and unchanged size/last-write timestamp throughout `settleMs`; optional `changedSinceUtc` requires a later last-write timestamp. Old files can pass when freshness is not requested. This is a file-readiness predicate, not proof of application export success or image validity. `element-gone` and `element-hidden` mean the same: no matching element is on screen. They succeed only after a search of the window that ran to its end, or when the window closes during the wait. A handle that is already invalid when the call starts is `WindowGone`, as for every condition. A window that is open but does not answer proves nothing, so the wait goes on and ends in `Timeout` with `details.relatedWindows`. Only an element with exactly `target` as its name or AutomationId counts, while `element-exists` also accepts a part of the name. So `Loading` is gone while `Loading 45%` is on screen: pass the full name. An element that never appeared also counts as gone, so to wait for something to open and close, wait for `element-exists` first. Successful element waits return registered numeric refs. OS/window/absence waits return `condition` and `target` without an actionable ref. Error: `Timeout`, `WindowGone`, `InvalidArgument`.
 
 ---
 

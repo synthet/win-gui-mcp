@@ -11,7 +11,25 @@ public sealed class RefTable
     private readonly object _gate = new();
     private readonly Dictionary<string, RefEntry> _entries = new(StringComparer.Ordinal);
     private readonly List<RefEntry> _orderedEntries = [];
-    private int _invalidatedThrough;
+    // Entry n - 1 is the window index that element number n was issued for. Never shortened, so an old ref stays known.
+    private readonly List<int> _issuedTo = [];
+
+    /// <summary>Gives out the next element number. A ref with it that is no longer in the table is stale, not unknown.</summary>
+    public int Issue(int windowIndex)
+    {
+        lock (_gate)
+        {
+            UiaCall.ThrowIfAbandoned();
+            _issuedTo.Add(windowIndex);
+            return _issuedTo.Count;
+        }
+    }
+
+    private bool WasIssued(string refValue)
+    {
+        var (window, element) = RefFormat.Parse(refValue);
+        return element > 0 && element <= _issuedTo.Count && _issuedTo[element - 1] == window;
+    }
 
     public void ClearForWindow(int windowIndex)
     {
@@ -37,14 +55,13 @@ public sealed class RefTable
         }
     }
 
-    /// <summary>Drops every ref and reports those up to <paramref name="lastElementIndex"/> as stale from now on.</summary>
-    public void Invalidate(int lastElementIndex)
+    /// <summary><see cref="Clear"/> after a provider timeout, when the calling thread may be the abandoned one.</summary>
+    public void Invalidate()
     {
         lock (_gate)
         {
             _entries.Clear();
             _orderedEntries.Clear();
-            _invalidatedThrough = lastElementIndex;
         }
     }
 
@@ -68,8 +85,8 @@ public sealed class RefTable
         {
             if (!_entries.TryGetValue(refValue, out entry))
             {
-                throw RefFormat.Parse(refValue).ElementIndex <= _invalidatedThrough
-                    ? new ToolException(ErrorCodes.ElementNotFound, $"Ref {refValue} is stale: it was taken before a UIA timeout. Take a new snapshot.",
+                throw WasIssued(refValue)
+                    ? new ToolException(ErrorCodes.ElementNotFound, $"Ref {refValue} is stale; take a new snapshot.",
                         new Dictionary<string, object?> { ["ref"] = refValue, ["stale"] = true })
                     : new ToolException(ErrorCodes.ElementNotFound, $"Ref {refValue} not found.", new Dictionary<string, object?> { ["ref"] = refValue });
             }

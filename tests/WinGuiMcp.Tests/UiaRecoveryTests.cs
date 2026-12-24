@@ -243,12 +243,12 @@ public sealed class UiaRecoveryTests : IDisposable
 
         public nint Handle { get; private set; }
 
-        public HiddenWindow(bool pumpsMessages = false, string className = "STATIC")
+        public HiddenWindow(bool pumpsMessages = false, string className = "STATIC", nint parent = 0)
         {
             using var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
             {
-                Handle = CreateWindowExW(0, className, "WinGuiMcp late call test", 0, 0, 0, 10, 10, 0, 0, 0, 0);
+                Handle = CreateWindowExW(0, className, "WinGuiMcp late call test", parent == 0 ? 0 : 0x40000000u /* WS_CHILD */, 0, 0, 10, 10, parent, 0, 0, 0);
                 _threadId = GetCurrentThreadId();
                 ready.Set();
                 if (pumpsMessages)

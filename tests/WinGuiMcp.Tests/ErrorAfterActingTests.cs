@@ -131,6 +131,92 @@ public sealed class ErrorAfterActingTests : IDisposable
         Assert.True(ex.Error.Details!["outcomeUnknown"] is true);
     }
 
+    [Theory]
+    [InlineData("press_key")]
+    [InlineData("type_text")]
+    [InlineData("click")]
+    public async Task IncludeSnapshotWithoutARef_ReturnsTheWindowThatGotTheInput(string tool)
+    {
+        using var edit = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, className: "EDIT");
+        using var worker = new UiaDispatcher();
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(_ => 1);
+        var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
+        {
+            Foreground = () => edit.Handle,
+            WindowUnder = (_, _) => edit.Handle
+        };
+
+        var result = Assert.IsType<Dictionary<string, object?>>(await worker.InvokeAsync(() => tool switch
+        {
+            "press_key" => service.PressKey("Tab", null, 1, includeSnapshot: true),
+            "type_text" => service.TypeText("a", null, false, false, includeSnapshot: true),
+            _ => service.Click(null, 5, 5, "left", 1, includeSnapshot: true)
+        }));
+
+        var snapshot = Assert.IsType<SnapshotEnvelope>(result["snapshotDelta"]);
+        Assert.Equal((int)edit.Handle, snapshot.Handle);
+        Assert.Equal("Edit", await worker.InvokeAsync(() => service.GetProperties(snapshot.Tree.Ref).Role)); // the new ref works
+    }
+
+    /// <summary>For example Next in a wizard: the button goes away, its window stays.</summary>
+    [Theory]
+    [InlineData("click")]
+    [InlineData("scroll")]
+    [InlineData("drag")]
+    public async Task WhenTheInputDestroysTheControlUnderThePoint_TheSnapshotShowsItsWindow(string tool)
+    {
+        using var window = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true);
+        using var control = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, parent: window.Handle);
+        using var worker = new UiaDispatcher();
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(_ => { control.Dispose(); return 1; });
+        var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
+        {
+            WindowUnder = (_, _) => control.Handle
+        };
+
+        var result = Assert.IsType<Dictionary<string, object?>>(await worker.InvokeAsync(() => tool switch
+        {
+            "click" => service.Click(null, 5, 5, "left", 1, includeSnapshot: true),
+            "scroll" => service.Scroll(null, 5, 5, "down", 1, includeSnapshot: true),
+            _ => service.Drag(null, 5, 5, null, 6, 6, "left", includeSnapshot: true)
+        }));
+
+        Assert.Equal((int)window.Handle, Assert.IsType<SnapshotEnvelope>(result["snapshotDelta"]).Handle);
+    }
+
+    [Theory]
+    [InlineData("click")]
+    [InlineData("scroll")]
+    [InlineData("drag from")]
+    [InlineData("drag to")]
+    public void AProtectedControlUnderThePoint_GetsNoInput(string tool)
+    {
+        using var window = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true);
+        using var control = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, parent: window.Handle);
+        var sent = 0;
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(_ => { sent++; return 1; });
+        // Only the control is protected, not its window.
+        var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(),
+            protectedWindows: new ProtectedWindows(new Dictionary<nint, string> { [control.Handle] = ProtectedWindows.ReasonHostWindow }, [], h => h == control.Handle ? window.Handle : h, _ => ""))
+        {
+            WindowUnder = (x, _) => x == 5 ? control.Handle : window.Handle
+        };
+
+        var ex = Assert.Throws<ToolException>(() => tool switch
+        {
+            "click" => service.Click(null, 5, 5, "left", 1, includeSnapshot: false),
+            "scroll" => service.Scroll(null, 5, 5, "down", 1, includeSnapshot: false),
+            "drag from" => service.Drag(null, 5, 5, null, 6, 6, "left", includeSnapshot: false),
+            _ => service.Drag(null, 6, 6, null, 5, 5, "left", includeSnapshot: false)
+        });
+
+        Assert.Equal(ErrorCodes.TargetNotAllowed, ex.Error.Code);
+        Assert.Equal(0, sent);
+    }
+
     /// <summary>Nothing reaches the desktop: <paramref name="send"/> replaces SendInput, and the window is not brought to the front.</summary>
     private static ToolService CreateForElement(Func<NativeMethods.INPUT[], uint> send, bool hasFocus, nint window = 0)
     {
