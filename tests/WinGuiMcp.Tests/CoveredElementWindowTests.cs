@@ -49,12 +49,56 @@ public sealed class CoveredElementWindowTests
         using var list = new TargetWindow("LISTBOX");
         SendMessageW(list.Handle, 0x0180 /* LB_ADDSTRING */, 0, "item");
         var item = uia.Automation.FromHandle(list.Handle).FindFirstChild();
+        Assert.NotNull(item);
         Assert.Equal("item", item.Name);
         Assert.Equal(list.Handle, PatternExecutor.ContainingWindow(item));
 
         Executor().Click(Entry(target.Handle, item), "right", 1);
         Assert.Equal(3, _sent);
     });
+
+    /// <summary>The items of a WPF list are not under its window in the UIA tree, but under the main window.</summary>
+    [Fact]
+    public void AnItemOfAnOpenWpfDropDown_IsClicked() => Run(uia =>
+    {
+        using var app = new WpfDropDown();
+        var item = WpfItem(uia, app);
+        Assert.Equal(app.Handle, PatternExecutor.ContainingWindow(item)); // why the window alone does not tell
+
+        Executor().Click(Entry(app.Handle, item), "right", 1);
+        Assert.Equal(3, _sent);
+    });
+
+    /// <summary>The list belongs to the window, but a click meant for the window would land on an item.</summary>
+    [Fact]
+    public void AWindowUnderItsOwnDropDown_IsNotClicked() => Run(uia =>
+    {
+        using var app = new WpfDropDown();
+        WpfItem(uia, app);
+
+        var ex = Assert.Throws<ToolException>(() => Executor().Click(Entry(app.Handle, uia.Automation.FromHandle(app.Handle)), "right", 1));
+
+        Assert.Equal(ErrorCodes.VisibilityMismatch, ex.Error.Code);
+        Assert.Equal(0, _sent);
+    });
+
+    /// <summary>An item near the centre of the window, once the list is on the screen.</summary>
+    private static AutomationElement WpfItem(UiaSnapshotBuilder uia, WpfDropDown app)
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            var item = uia.Automation.FromHandle(app.Handle).FindFirstDescendant(uia.Automation.ConditionFactory.ByName("item 3"));
+            if (item is not null && item.BoundingRectangle is { IsEmpty: false } box)
+            {
+                var top = NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = box.X + box.Width / 2, Y = box.Y + box.Height / 2 }), NativeMethods.GA_ROOT);
+                NativeMethods.GetWindowThreadProcessId(top, out var pid);
+                if (top != app.Handle && pid == Environment.ProcessId)
+                    return item;
+            }
+            Thread.Sleep(50);
+        }
+        throw new InvalidOperationException("The drop-down list did not open.");
+    }
 
     private static void Run(Action<UiaSnapshotBuilder> test)
     {
