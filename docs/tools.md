@@ -56,6 +56,25 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 
 The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions and the safety rules. This file stays the authority (`wgui-b0iei`).
 
+### Virtual cursor
+
+*(`wgui-4j3j8`)*
+
+Most actions use UI Automation patterns and never move the mouse, so nothing on the screen shows them. With `WINGUI_SHOW_CURSOR=1` (also `true`, `on` or `yes`) in the server's environment, the server draws an orange arrow and an outline where it acts. It is off by default, is read once at startup, and changes no tool input or result.
+
+| Call | Marked |
+|------|--------|
+| A `ref` (`click`, `type_text`, `set_value`, `scroll`, `toggle`, `select`, `expand`, `collapse`) | The element, with the arrow at its centre; its window when the snapshot has no position for it |
+| A point (`click`, `scroll`) | The arrow at the point |
+| `drag` | The source element, if a ref was given; the arrow moves from start to end |
+| `hotkey`, `press_key`, `type_text` without `ref`, `close_window`, `set_window_state` | The window, without the arrow |
+
+- A mark appears after the target passed the `allowSelf` check and just before the action. The action does not wait for it, and it can still fail afterwards. Tools that only read, `focus_window` and `launch_app` mark nothing.
+- The position comes from the snapshot, so the mark is off when the window has moved since.
+- The mark takes no input and no focus. `list_windows`, `relatedWindows` and `occluded` ignore it, also when it belongs to another running server.
+- Screen captures leave it out: the `screenshot` tool, but also screen recorders and most screen sharing. This needs Windows 10 version 2004; on older versions the server logs a warning and draws nothing.
+- It appears on the desktop of the session that the server runs in.
+
 ### Protected windows and `allowSelf`
 
 *(ADR-0002)*

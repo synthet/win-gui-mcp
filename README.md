@@ -48,6 +48,10 @@ dotnet build WinGuiMcp.sln
 dotnet run --project src/WinGuiMcp/WinGuiMcp.csproj
 ```
 
+### See what the server is doing
+
+Set `WINGUI_SHOW_CURSOR=1` in the server's environment (the `env` block of its MCP configuration) and restart it. An orange arrow and outline then show each element or window it acts on. Details: [docs/tools.md](docs/tools.md#virtual-cursor).
+
 ## Architecture Overview
 
 WinGuiMcp uses a hybrid perception model:

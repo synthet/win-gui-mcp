@@ -2,6 +2,7 @@ using System.Diagnostics;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
+using WinGuiMcp.Overlay;
 using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
 using WinGuiMcp.Session;
@@ -17,6 +18,7 @@ public sealed class ToolService
     private readonly InputSimulator _inputSimulator;
     private readonly WindowCapture _windowCapture;
     private readonly ProtectedWindows _protectedWindows;
+    private readonly IActionIndicator? _indicator;
     public UiaDispatcher Dispatcher { get; }
 
     /// <summary>The only folder <see cref="ScreenshotToFile"/> writes to.</summary>
@@ -30,7 +32,8 @@ public sealed class ToolService
         InputSimulator inputSimulator,
         WindowCapture windowCapture,
         UiaDispatcher? dispatcher = null,
-        ProtectedWindows? protectedWindows = null)
+        ProtectedWindows? protectedWindows = null,
+        IActionIndicator? indicator = null)
     {
         _session = session;
         _windowEnumerator = windowEnumerator;
@@ -45,6 +48,7 @@ public sealed class ToolService
             _snapshotBuilder.ResetAutomation();
         };
         _protectedWindows = protectedWindows ?? ProtectedWindows.None;
+        _indicator = indicator;
     }
 
     /// <summary>ADR-0002 M6: refuse a protected target before any focus change, pattern call or input.</summary>
@@ -52,6 +56,44 @@ public sealed class ToolService
     {
         UiaCall.SetTarget(target);
         _protectedWindows.Check(target, allowSelf, tool);
+    }
+
+    // Replaced by tests, which have no window.
+    internal Func<nint, ScreenRect?> WindowArea { get; init; } = VisibleArea;
+
+    /// <summary>
+    /// Shows where an action that passed the guard is about to happen. It uses the snapshot's position, because reading
+    /// the element again could block, and it never fails the action.
+    /// </summary>
+    private void Indicate(Func<ActionMark?> mark)
+    {
+        if (_indicator is null)
+            return;
+        try
+        {
+            if (mark() is { } m)
+                _indicator.Show(m);
+        }
+        catch (Exception)
+        {
+            // Only the picture is missing.
+        }
+    }
+
+    private void Indicate(RefEntry? entry, nint window) => Indicate(() => entry is { Bbox: { Width: > 0, Height: > 0 } box }
+        ? new ActionMark(new ScreenRect(box.X, box.Y, box.Width, box.Height), Center(box))
+        : WindowArea(window) is { } area ? new ActionMark(area, null) : null);
+
+    private void Indicate(int x, int y) => Indicate(() => new ActionMark(null, new ScreenPoint(x, y)));
+
+    private static ScreenPoint Center(Bbox box) => new(box.Center.X, box.Center.Y);
+
+    private static ScreenRect? VisibleArea(nint window)
+    {
+        if (NativeMethods.IsIconic(window) || !NativeMethods.GetWindowRect(window, out var rect))
+            return null;
+        rect = WindowCapture.ExtendedFrameBounds(window) ?? rect;
+        return new ScreenRect(rect.Left, rect.Top, rect.Width, rect.Height);
     }
 
     /// <summary>
@@ -161,6 +203,7 @@ public sealed class ToolService
         _windowEnumerator.ValidateHandle(handle);
         GuardTarget(handle, allowSelf, "close_window");
         InputBoundary.ThrowIfBlocked((nint)handle);
+        Indicate(null, handle);
 
         var closedViaPattern = false;
         try
@@ -201,6 +244,7 @@ public sealed class ToolService
         };
 
         UiaCall.ThrowIfAbandoned();
+        Indicate(null, handle);
         NativeMethods.ShowWindow((nint)handle, cmd);
 
         if (x.HasValue || y.HasValue || width.HasValue || height.HasValue)
@@ -301,13 +345,18 @@ public sealed class ToolService
             var entry = _session.RefTable.Resolve(refValue, snapshotId);
             EnsureRefInWindow(refValue, entry.Hwnd, handle);
             GuardTarget(entry.Hwnd, allowSelf, "click");
+            Indicate(entry, entry.Hwnd);
             result = Refusable(entry.Hwnd, () => _patternExecutor.Click(entry, button, clickCount));
         }
         else if (pointX.HasValue && pointY.HasValue)
         {
             SendToFocusedWindow(handle, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
                 () => GuardTarget(WindowAt(pointX.Value, pointY.Value), allowSelf, "click"),
-                () => _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount));
+                () =>
+                {
+                    Indicate(pointX.Value, pointY.Value);
+                    _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
+                });
             result = new ActionResult { Method = "SendInput" };
         }
         else
@@ -365,7 +414,17 @@ public sealed class ToolService
                 else if (endX.HasValue && endY.HasValue)
                     GuardTarget(WindowAt(endX.Value, endY.Value), allowSelf, "drag");
             },
-            () => result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button));
+            () =>
+            {
+                if (complete)
+                {
+                    Indicate(() => new ActionMark(
+                        sourceEntry is { Bbox: var box } ? new ScreenRect(box.X, box.Y, box.Width, box.Height) : null,
+                        sourceEntry is null ? new ScreenPoint(startX!.Value, startY!.Value) : Center(sourceEntry.Bbox),
+                        targetEntry is null ? new ScreenPoint(endX!.Value, endY!.Value) : Center(targetEntry.Bbox)));
+                }
+                result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
+            });
         _session.TouchActivity();
         return BuildActionResponse(result.Method, sourceRef ?? targetRef, includeSnapshot);
     }
@@ -401,7 +460,14 @@ public sealed class ToolService
                 else if (byPoint)
                     GuardTarget(WindowAt(pointX!.Value, pointY!.Value), allowSelf, "scroll");
             },
-            () => result = Refusable(entry?.Hwnd ?? 0, () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount)));
+            () =>
+            {
+                if (entry is not null)
+                    Indicate(entry, entry.Hwnd);
+                else if (byPoint)
+                    Indicate(pointX!.Value, pointY!.Value);
+                result = Refusable(entry?.Hwnd ?? 0, () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount));
+            });
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
     }
@@ -430,6 +496,7 @@ public sealed class ToolService
             _windowEnumerator.FocusWindow(window);
 
         var target = KeyboardTarget(window);
+        Indicate(entry, window);
         var result = Refusable(window, () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, handle));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot,
@@ -443,6 +510,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "set_value");
+        Indicate(entry, entry.Hwnd);
         Refusable(entry.Hwnd, () => _patternExecutor.SetValue(entry, value));
         _session.TouchActivity();
         return BuildActionResponse("ValuePattern", refValue, includeSnapshot, includeMethod: false);
@@ -474,6 +542,7 @@ public sealed class ToolService
             window =>
             {
                 target = KeyboardTarget(window);
+                Indicate(null, window);
                 _inputSimulator.SendHotkey(keys);
             });
 
@@ -580,6 +649,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "toggle");
+        Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Toggle(entry));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
@@ -592,6 +662,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "select");
+        Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Select(entry));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
@@ -604,6 +675,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "expand");
+        Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Expand(entry));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
@@ -616,6 +688,7 @@ public sealed class ToolService
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         GuardTarget(entry.Hwnd, allowSelf, "collapse");
+        Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Collapse(entry));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, refValue, includeSnapshot);
