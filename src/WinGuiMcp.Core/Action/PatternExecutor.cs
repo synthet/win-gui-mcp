@@ -22,6 +22,7 @@ public sealed class PatternExecutor
     internal Action<int, int, string, int> Wheel { get; init; }
     internal Func<int, int, nint> TopWindowAt { get; init; } = (x, y) => Root(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y }));
     internal Func<AutomationElement, nint> WindowOf { get; init; } = ContainingWindow;
+    internal Func<RefEntry, nint, int, int, bool> IsInPopup { get; init; } = IsShownInPopup;
 
     public PatternExecutor(
         InputSimulator inputSimulator,
@@ -506,11 +507,13 @@ public sealed class PatternExecutor
     {
         var window = Root(entry.Hwnd);
         nint? own = null;
-        nint top;
+        nint top, asked = 0;
         for (var waited = 0; ; waited += 50)
         {
             top = TopWindowAt(x, y);
             if (top != 0 && (top == window || top == (own ??= WindowOf(entry.Element))))
+                return;
+            if (top != 0 && top != asked && IsInPopup(entry, asked = top, x, y))
                 return;
             if (waited >= 200)
                 break;
@@ -541,6 +544,37 @@ public sealed class PatternExecutor
         }
         catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
         return 0;
+    }
+
+    /// <summary>
+    /// True when a popup of the application shows the element itself at that point. WPF lists the items of an open
+    /// drop-down under the main window, so <see cref="ContainingWindow"/> does not find the popup. A UIA timeout is not caught.
+    /// </summary>
+    private static bool IsShownInPopup(RefEntry entry, nint popup, int x, int y)
+    {
+        try
+        {
+            // Do not ask another application, which may hang. What is larger than the popup is under it, not in it.
+            NativeMethods.GetWindowThreadProcessId(popup, out var pid);
+            if (pid == 0 || !entry.Element.Properties.ProcessId.TryGetValue(out var elementPid) || elementPid != (int)pid
+                || !NativeMethods.GetWindowRect(popup, out var frame) || entry.Bbox.Width > frame.Width || entry.Bbox.Height > frame.Height)
+                return false;
+
+            var automation = entry.Element.Automation;
+            var walker = automation.TreeWalkerFactory.GetRawViewWalker();
+            var current = automation.FromPoint(new System.Drawing.Point(x, y));
+            for (var depth = 0; current is not null && depth < 64; depth++)
+            {
+                if (automation.Compare(current, entry.Element))
+                    return true;
+                // The edge of a window: UIA lists a dialog under its owner, but the owner is not what it shows.
+                if (current.Properties.NativeWindowHandle.TryGetValue(out var hwnd) && hwnd != 0)
+                    return false;
+                current = walker.GetParent(current);
+            }
+        }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+        return false;
     }
 
     private static nint Root(nint window) => NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT) is var root && root != 0 ? root : window;

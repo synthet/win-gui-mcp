@@ -27,7 +27,7 @@ public sealed class CoveredElementTests : IDisposable
     public static TheoryData<string> Actions => ["click", "double_click", "type_text", "scroll", "drag_from", "drag_to", "drag_from_ref_to_ref", "drag_to_ref_from_ref"];
 
     /// <summary>Runs an action whose checked element is at the point where <paramref name="top"/> answers; elsewhere its own window is on top.</summary>
-    private ToolException? Run(string action, Func<nint> top, Func<nint>? windowOf = null, FakeElement? element = null)
+    private ToolException? Run(string action, Func<nint> top, Func<nint>? windowOf = null, FakeElement? element = null, Func<nint, bool>? isInPopup = null)
     {
         element ??= new FakeElement { OnScroll = () => throw new InvalidOperationException() }; // so that scroll uses the wheel
         var executor = new PatternExecutor(new InputSimulator(_ => { _sent++; return 1; }), new WindowEnumerator())
@@ -40,7 +40,8 @@ public sealed class CoveredElementTests : IDisposable
                 _log.Add("look");
                 return x == Left + 10 ? top() : FakeElement.Window;
             },
-            WindowOf = _ => windowOf?.Invoke() ?? FakeElement.Window
+            WindowOf = _ => windowOf?.Invoke() ?? FakeElement.Window,
+            IsInPopup = (_, window, _, _) => isInPopup?.Invoke(window) ?? false
         };
         var entry = element.Entry(_automation, Left);
         var other = new FakeElement().Entry(_automation, Right);
@@ -97,6 +98,20 @@ public sealed class CoveredElementTests : IDisposable
     [Theory]
     [MemberData(nameof(Actions))]
     public void AnElementInAPopup_GetsTheInput(string action) => AssertGotToTheInput(Run(action, () => Popup, windowOf: () => Popup));
+
+    /// <summary>Such as an item of a WPF drop-down list, which UI Automation lists under the main window.</summary>
+    [Theory]
+    [MemberData(nameof(Actions))]
+    public void AnElementThatAPopupShows_GetsTheInput(string action) => AssertGotToTheInput(Run(action, () => Popup, isInPopup: w => w == Popup));
+
+    /// <summary>The question goes to the application, so it is not repeated while the order settles.</summary>
+    [Fact]
+    public void AWindowThatStays_IsAskedAboutOnce()
+    {
+        var asked = 0;
+        Assert.Equal(ErrorCodes.VisibilityMismatch, Run("click", () => Cover, isInPopup: _ => { asked++; return false; })?.Error.Code);
+        Assert.Equal(1, asked);
+    }
 
     [Theory]
     [MemberData(nameof(Actions))]
