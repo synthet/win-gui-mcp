@@ -90,13 +90,16 @@ public sealed class CoveredElementWindowTests
     {
         using var app = new WpfTestWindow(dialog: true);
         var ok = uia.Automation.ConditionFactory.ByName("OK");
-        AutomationElement? button = null, twin = null;
+        AutomationElement? button = null;
+        var seen = "";
         Assert.True(SpinWait.SpinUntil(() =>
         {
             button = uia.Automation.FromHandle(app.Handle).FindFirstChild(ok);
-            twin = uia.Automation.FromHandle(app.Dialog).FindFirstChild(ok);
+            var twin = uia.Automation.FromHandle(app.Dialog).FindFirstChild(ok);
+            seen = $"main {app.Handle}: {button?.BoundingRectangle}, dialog {app.Dialog}: {twin?.BoundingRectangle}, on top: {(button is null ? 0 : TopAt(button))}, "
+                + $"children: {string.Join(" | ", uia.Automation.FromHandle(app.Handle).FindAllChildren().Select(c => $"{c.Properties.ControlType.ValueOrDefault} '{c.Properties.Name.ValueOrDefault}'"))}";
             return button is not null && twin is not null && button.BoundingRectangle == twin.BoundingRectangle && TopAt(button) == app.Dialog;
-        }, TimeSpan.FromSeconds(5)), "The dialog did not cover the button.");
+        }, TimeSpan.FromSeconds(5)), $"The dialog did not cover the button. {seen}");
         Assert.Equal(app.Handle, PatternExecutor.ContainingWindow(button!));
 
         var ex = Assert.Throws<ToolException>(() => Executor().Click(Entry(app.Handle, button!), "right", 1));
