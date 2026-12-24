@@ -39,13 +39,35 @@ public sealed class RepeatedInputTests : IDisposable
     [InlineData("keyboard")]
     public void TypeText_StopsWhenFocusingTimesOut(string method)
     {
-        var element = new FakeElement { OnFocus = () => throw new TimeoutException() };
+        var element = new FakeElement { OnFocus = () => throw UiaTimeout() };
 
-        Assert.Throws<TimeoutException>(() => Executor().TypeText(element.Entry(_automation), "new", clearFirst: true, submit: true, method));
+        AssertTimedOut(() => Executor().TypeText(element.Entry(_automation), "new", clearFirst: true, submit: true, method));
 
         Assert.Equal(1, element.Focused);
         Assert.Empty(element.Written);
         Assert.Equal(0, _sent); // no click to focus it, no keys
+    }
+
+    /// <summary>As a tool call reports it: the outcome is unknown, so a scenario does not repeat it.</summary>
+    private static void AssertTimedOut(System.Func<object> call)
+    {
+        using var dispatcher = new UiaDispatcher();
+        var error = Assert.ThrowsAsync<ToolException>(() => dispatcher.InvokeAsync(call)).GetAwaiter().GetResult().Error;
+        Assert.Equal(ErrorCodes.Timeout, error.Code);
+        Assert.True(error.Details!["outcomeUnknown"] is true);
+    }
+
+    /// <summary>With a window handle FlaUI focuses through Win32, which does not time out, so reading the focus is the first call that does.</summary>
+    [Fact]
+    public void TypeText_StopsWhenReadingTheFocusTimesOut()
+    {
+        var element = new FakeElement { OnReadFocus = () => throw UiaTimeout() };
+        var executor = new PatternExecutor(new InputSimulator(_ => { _sent++; return 0; }), new WindowEnumerator()) { BringToFront = _ => { } };
+
+        AssertTimedOut(() => executor.TypeText(element.Entry(_automation), "new", clearFirst: true, submit: true, "keyboard"));
+
+        Assert.Equal(1, element.Focused);
+        Assert.Equal(0, _sent);
     }
 
     [Fact]
@@ -105,9 +127,9 @@ public sealed class RepeatedInputTests : IDisposable
     public void Scroll_ThatTimesOutPartway_SendsNothing()
     {
         var element = new FakeElement();
-        element.OnScroll = () => { if (element.Scrolled > 1) throw new TimeoutException(); };
+        element.OnScroll = () => { if (element.Scrolled > 1) throw UiaTimeout(); };
 
-        Assert.Throws<TimeoutException>(() => Executor().Scroll(element.Entry(_automation), null, null, "down", 3));
+        AssertTimedOut(() => Executor().Scroll(element.Entry(_automation), null, null, "down", 3));
 
         Assert.Equal(2, element.Scrolled);
         Assert.Empty(_wheel);
@@ -129,39 +151,66 @@ public sealed class RepeatedInputTests : IDisposable
     }
 
     [Fact]
-    public void CloseWindow_ThatTimesOut_FailsAndPostsNothing()
+    public void CloseWindow_WhenClosingTimesOut_PostsNothing()
     {
         var posted = 0;
+        var element = new FakeElement { OnClose = () => throw UiaTimeout() };
 
-        Assert.Throws<TimeoutException>(() => ToolService.CloseWith(() => throw new TimeoutException(), () => posted++));
-        Assert.Throws<ToolException>(() => ToolService.CloseWith(() => throw new ToolException(ErrorCodes.Timeout, "hung"), () => posted++));
+        AssertTimedOut(() => ToolService.CloseWith(0, () => element.Entry(_automation).Element, () => posted++));
 
+        Assert.Equal(1, element.Closed);
+        Assert.Equal(0, posted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CloseWindow_WhenTheApplicationHangsBefore_PostsNothing(bool attached)
+    {
+        var posted = 0;
+        var element = new FakeElement { OnGetWindowPattern = () => throw UiaTimeout() };
+
+        var ex = Assert.Throws<ToolException>(() => ToolService.CloseWith(0,
+            () => attached ? element.Entry(_automation).Element : throw new TimeoutException(), () => posted++));
+
+        Assert.Equal(ErrorCodes.Timeout, ex.Error.Code);
+        Assert.False(ex.Error.Details!.ContainsKey("outcomeUnknown")); // nothing was sent
         Assert.Equal(0, posted);
     }
 
     [Theory]
     [InlineData("closes", "WindowPattern", 0)]
-    [InlineData("unsupported", "WM_CLOSE", 1)]
     [InlineData("refuses", "WM_CLOSE", 1)]
+    [InlineData("unsupported", "WM_CLOSE", 1)]
     public void CloseWindow_PostsACloseOnlyWhenThePatternDidNotClose(string pattern, string method, int posts)
     {
         var posted = 0;
+        var element = new FakeElement { HasWindowPattern = pattern != "unsupported" };
+        if (pattern == "refuses")
+            element.OnClose = () => throw new InvalidOperationException();
 
-        Assert.Equal(method, ToolService.CloseWith(
-            () => pattern == "refuses" ? throw new InvalidOperationException() : pattern == "closes", () => posted++));
+        Assert.Equal(method, ToolService.CloseWith(0, () => element.Entry(_automation).Element, () => posted++));
 
         Assert.Equal(posts, posted);
     }
 
-    /// <summary>A focusable element with ValuePattern and ScrollPattern, behind the COM interfaces that FlaUI calls.</summary>
+    /// <summary>What the runtime makes of UIA_E_TIMEOUT when a COM call returns it.</summary>
+    private static Exception UiaTimeout() => System.Runtime.InteropServices.Marshal.GetExceptionForHR(unchecked((int)0x80131505))!;
+
+    /// <summary>A focusable element with ValuePattern, ScrollPattern and WindowPattern, behind the COM interfaces that FlaUI calls.</summary>
     private sealed class FakeElement
     {
-        private const int ValuePattern = 10002, ScrollPattern = 10004, EditControl = 50004, ControlTypeProperty = 30003, KeyboardFocusableProperty = 30009, ValueProperty = 30045, ReadOnlyProperty = 30046;
+        private const int ValuePattern = 10002, ScrollPattern = 10004, WindowPattern = 10009, EditControl = 50004, ControlTypeProperty = 30003, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, ValueProperty = 30045, ReadOnlyProperty = 30046;
 
         public System.Action OnFocus { get; set; } = () => { };
+        public System.Action OnReadFocus { get; set; } = () => { };
         public System.Action OnScroll { get; set; } = () => { };
+        public System.Action OnGetWindowPattern { get; set; } = () => { };
+        public System.Action OnClose { get; set; } = () => { };
+        public bool HasWindowPattern { get; init; } = true;
         public int Focused { get; private set; }
         public int Scrolled { get; private set; }
+        public int Closed { get; private set; }
         public List<string> Written { get; } = [];
 
         public RefEntry Entry(UIA3Automation automation)
@@ -179,13 +228,21 @@ public sealed class RepeatedInputTests : IDisposable
                 OnScroll();
                 return null;
             });
+            var window = ComStub.Create<IUIAutomationWindowPattern>((method, _) =>
+            {
+                if (method != "Close") throw new NotSupportedException(method);
+                Closed++;
+                OnClose();
+                return null;
+            });
             var native = ComStub.Create<IUIAutomationElement>((method, args) => method switch
             {
                 "SetFocus" => Focus(),
-                "GetCurrentPattern" => (int)args[0]! switch { ValuePattern => value, ScrollPattern => scroll, _ => null },
+                "GetCurrentPattern" => (int)args[0]! switch { ValuePattern => value, ScrollPattern => scroll, WindowPattern => GetWindowPattern(window), _ => null },
                 "GetCurrentPropertyValue" or "GetCurrentPropertyValueEx" => (int)args[0]! switch
                 {
                     ControlTypeProperty => EditControl,
+                    HasFocusProperty => ReadFocus(),
                     KeyboardFocusableProperty => true,
                     ReadOnlyProperty => false,
                     ValueProperty => "old",
@@ -201,6 +258,18 @@ public sealed class RepeatedInputTests : IDisposable
                 Element = new AutomationElement(new UIA3FrameworkAutomationElement(automation, native)),
                 Node = new UemNode { Ref = "w1e1", Source = "uia", Role = "Edit" }
             };
+        }
+
+        private object? GetWindowPattern(object window)
+        {
+            OnGetWindowPattern();
+            return HasWindowPattern ? window : null;
+        }
+
+        private object ReadFocus()
+        {
+            OnReadFocus();
+            return false;
         }
 
         private object? Focus()

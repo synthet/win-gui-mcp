@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Patterns;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
@@ -163,26 +164,7 @@ public sealed class ToolService
         GuardTarget(handle, allowSelf, "close_window");
         InputBoundary.ThrowIfBlocked((nint)handle);
 
-        var method = CloseWith(
-            () =>
-            {
-                IWindowPattern? window;
-                try
-                {
-                    var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
-                    window = root is not null && root.Patterns.Window.IsSupported ? root.Patterns.Window.Pattern : null;
-                }
-                catch (TimeoutException)
-                {
-                    UiaCall.ThrowIfAbandoned();
-                    throw UiaSnapshotBuilder.NotAnswering(handle); // nothing was sent yet
-                }
-                if (window is null)
-                    return false;
-                UiaCall.ThrowIfAbandoned();
-                window.Close();
-                return true;
-            },
+        var method = CloseWith(handle, () => _snapshotBuilder.Automation.FromHandle((nint)handle),
             () => NativeMethods.PostMessageW((nint)handle, NativeMethods.WM_CLOSE, 0, 0));
 
         _session.TouchActivity();
@@ -190,17 +172,33 @@ public sealed class ToolService
     }
 
     /// <summary>
-    /// Closes with <paramref name="byPattern"/>, or posts WM_CLOSE when the window does not support the pattern (false) or
-    /// refuses it. A UIA timeout is not caught: the application hangs, and the pattern may still close the window.
+    /// Closes through WindowPattern, or with <paramref name="postClose"/> (WM_CLOSE) when the window does not support it or
+    /// refuses. Not after a UIA timeout: the application hangs, and it may still carry out the first call.
     /// </summary>
-    internal static string CloseWith(Func<bool> byPattern, System.Action postClose)
+    internal static string CloseWith(nint handle, Func<AutomationElement?> attach, System.Action postClose)
     {
+        IWindowPattern? window = null;
         try
         {
-            if (byPattern())
-                return "WindowPattern";
+            window = attach()?.Patterns.Window.Pattern; // not IsSupported, which is false after a timeout too
         }
-        catch (Exception ex) when (ex is not (TimeoutException or OperationCanceledException or ToolException)) { }
+        catch (Exception ex) when (UiaCall.IsTimeout(ex))
+        {
+            UiaCall.ThrowIfAbandoned();
+            throw UiaSnapshotBuilder.NotAnswering(handle); // nothing was sent yet
+        }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+
+        UiaCall.ThrowIfAbandoned();
+        if (window is not null)
+        {
+            try
+            {
+                window.Close();
+                return "WindowPattern";
+            }
+            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+        }
 
         UiaCall.ThrowIfAbandoned();
         postClose();

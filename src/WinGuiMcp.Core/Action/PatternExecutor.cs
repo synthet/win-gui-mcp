@@ -103,7 +103,7 @@ public sealed class PatternExecutor
     /// <summary>Focuses if the element allows it. A UIA timeout is not caught: the application hangs, so nothing may follow.</summary>
     private static void TryFocus(AutomationElement element)
     {
-        try { Focus(element); } catch (Exception ex) when (ex is not (TimeoutException or OperationCanceledException)) { }
+        try { Focus(element); } catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
     }
 
     /// <summary>
@@ -127,7 +127,7 @@ public sealed class PatternExecutor
             }
             return true;
         }
-        catch (Exception ex) when (ex is not TimeoutException)
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
         {
             return false;
         }
@@ -256,7 +256,7 @@ public sealed class PatternExecutor
                         valPattern.SetValue(composed);
                         written = true;
                     }
-                    catch (Exception ex) when (normMethod == "auto" && ex is not TimeoutException)
+                    catch (Exception ex) when (normMethod == "auto" && UiaCall.MayGoOnAfter(ex))
                     {
                         // Fall through to keyboard input when ValuePattern fails in auto mode. After a UIA timeout the
                         // value may be set already, or the application hangs, so nothing is typed.
@@ -345,7 +345,7 @@ public sealed class PatternExecutor
         }
     }
 
-    /// <summary>True when the element, or an element inside it, has keyboard focus.</summary>
+    /// <summary>True when the element, or an element inside it, has keyboard focus. A UIA timeout is not caught: it says nothing about the focus.</summary>
     internal static bool IsFocusWithin(AutomationElement element)
     {
         try
@@ -353,7 +353,7 @@ public sealed class PatternExecutor
             if (element.Properties.HasKeyboardFocus.TryGetValue(out var hf) && hf)
                 return true;
         }
-        catch { }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
 
         try
         {
@@ -366,7 +366,7 @@ public sealed class PatternExecutor
                 current = walker.GetParent(current);
             }
         }
-        catch { }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
 
         return false;
     }
@@ -403,7 +403,7 @@ public sealed class PatternExecutor
                 }
                 return new ActionResult { Method = "ScrollPattern" };
             }
-            catch (Exception ex) when (ex is not (TimeoutException or OperationCanceledException)) // after a UIA timeout it may have scrolled already
+            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) // after a UIA timeout it may have scrolled already
             {
                 // Fall back to mouse wheel simulation for the steps that are left.
             }

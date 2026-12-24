@@ -75,7 +75,7 @@ public sealed class UiaDispatcher : IDisposable
             catch (Exception error)
             {
                 // UI Automation has limits of its own; some are shorter than this dispatcher's.
-                if (error is TimeoutException)
+                if (UiaCall.IsTimeout(error))
                     error = TimedOut($"UI Automation gave up waiting for the application ({error.Message}); the outcome is unknown and the call was not repeated. Inspect the application state before repeating it.");
                 lock (gate) { if (!call.IsAbandoned) completion.TrySetException(error); }
             }
