@@ -130,6 +130,14 @@ public sealed class ToolService
         return hwnd != 0 ? hwnd : NativeMethods.GetForegroundWindow();
     }
 
+    /// <summary>The top-level window at a point. Looked up before the input, which may destroy the control under the point.</summary>
+    private nint TopLevelUnder(int x, int y)
+    {
+        var hit = WindowUnder(x, y);
+        var root = NativeMethods.GetAncestor(hit, NativeMethods.GA_ROOT);
+        return root != 0 ? root : hit;
+    }
+
     /// <summary>A pointer action's optional <c>handle</c> must be a live, allowed window, also when a ref is given.</summary>
     private void CheckPointerHandle(int? handle, bool allowSelf, string tool)
     {
@@ -381,7 +389,7 @@ public sealed class ToolService
         else if (pointX.HasValue && pointY.HasValue)
         {
             SendToFocusedWindow(handle, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
-                () => GuardTarget(window = WindowUnder(pointX.Value, pointY.Value), allowSelf, "click"),
+                () => GuardTarget(window = TopLevelUnder(pointX.Value, pointY.Value), allowSelf, "click"),
                 () =>
                 {
                     Indicate(pointX.Value, pointY.Value);
@@ -440,7 +448,7 @@ public sealed class ToolService
                 if (sourceEntry is not null)
                     GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
                 else if (startX.HasValue && startY.HasValue)
-                    GuardTarget(under = WindowUnder(startX.Value, startY.Value), allowSelf, "drag");
+                    GuardTarget(under = TopLevelUnder(startX.Value, startY.Value), allowSelf, "drag");
                 if (targetEntry is not null)
                     GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
                 else if (endX.HasValue && endY.HasValue)
@@ -495,7 +503,7 @@ public sealed class ToolService
                 if (entry is not null)
                     GuardTarget(entry.Hwnd, allowSelf, "scroll");
                 else if (byPoint)
-                    GuardTarget(under = WindowUnder(pointX!.Value, pointY!.Value), allowSelf, "scroll");
+                    GuardTarget(under = TopLevelUnder(pointX!.Value, pointY!.Value), allowSelf, "scroll");
             },
             () =>
             {
@@ -984,9 +992,7 @@ public sealed class ToolService
 
         try
         {
-            // A point can lie in a child window, but refs and handles name top-level windows.
-            var root = NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT);
-            response["snapshotDelta"] = Snapshot((int)(root != 0 ? root : window), "window", "control", includeOffscreen: false);
+            response["snapshotDelta"] = Snapshot((int)window, "window", "control", includeOffscreen: false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

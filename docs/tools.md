@@ -29,7 +29,7 @@ Failed calls use the error envelope in [errors.md](errors.md) (`"ok": false`, `"
 
 Every action tool that lists `includeSnapshot` in its input accepts it as an optional boolean, default `false`.
 
-When `true`, the response includes a **full tree refresh** (not a diff) for the target window. That is the window of the `ref`, else `handle`, else the window that got the input: the foreground window for keys and text, the window under the point for `click` and `scroll`, and the window under the start point for `drag`. It is chosen before the input is sent. When the action closes that window, the call fails with `WindowGone` and `outcomeUnknown: true` ([errors.md](errors.md)): the action was carried out.
+When `true`, the response includes a **full tree refresh** (not a diff) for the target window. That is the window of the `ref`, else `handle`, else the window that got the input: the foreground window for keys and text, the window under the point for `click` and `scroll`, and the window under the start point for `drag`. It is chosen before the input is sent. When the action closes that window, the call fails with `WindowGone` and `outcomeUnknown: true` ([errors.md](errors.md)): the action was carried out. The snapshot does not wait for the application to react, so after keys or a click it can still show the old state. Use `wait_for` or a new `snapshot` before you repeat an input.
 
 ```json
 {
