@@ -66,13 +66,13 @@ Most actions use UI Automation patterns and never move the mouse, so nothing on 
 |------|--------|
 | A `ref` (`click`, `type_text`, `set_value`, `scroll`, `toggle`, `select`, `expand`, `collapse`) | The element, with the arrow at its centre; its window when the snapshot has no position for it |
 | A point (`click`, `scroll`) | The arrow at the point |
-| `drag` | The source element, if a ref was given; the arrow moves from start to end |
+| `drag` | The source element, if a ref was given; the arrow moves from start to end. The window when the snapshot has no position for a ref |
 | `hotkey`, `press_key`, `type_text` without `ref`, `close_window`, `set_window_state` | The window, without the arrow |
 
 - A mark appears after the target passed the `allowSelf` check and just before the action. The action does not wait for it, and it can still fail afterwards. Tools that only read, `focus_window` and `launch_app` mark nothing.
 - The position comes from the snapshot, so the mark is off when the window has moved since.
 - The mark takes no input and no focus. `list_windows`, `relatedWindows` and `occluded` ignore it, also when it belongs to another running server.
-- Screen captures leave it out: the `screenshot` tool, but also screen recorders and most screen sharing. This needs Windows 10 version 2004; on older versions the server logs a warning and draws nothing.
+- Screen captures leave it out: the `screenshot` tool, but also screen recorders, most screen sharing and remote-desktop tools that capture the screen. This needs Windows 10 version 2004; on older versions the server logs a warning and draws nothing.
 - It appears on the desktop of the session that the server runs in.
 
 ### Protected windows and `allowSelf`

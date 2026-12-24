@@ -103,6 +103,16 @@ public class CursorOverlayTests
         ], _indicator.Marks);
     }
 
+    [Theory]
+    [InlineData("w1e1", "w1e3")]
+    [InlineData("w1e3", "w1e1")]
+    public void ADragWithoutAPosition_MarksTheWindow(string source, string target)
+    {
+        Record.Exception(() => Tools(_indicator).Drag(source, null, null, target, null, null, "left", false));
+
+        Assert.Equal([new ActionMark(WindowRect, null)], _indicator.Marks);
+    }
+
     [Fact]
     public void KeyboardInputWithoutAnElement_MarksTheWindow()
     {
@@ -205,14 +215,26 @@ public class CursorOverlayTests
     {
         var screen = new Rectangle(0, 0, 800, 600);
 
-        using (var image = CursorArt.Outline(new Rectangle(100, 100, 60, 30), screen, 1, out var bounds)!)
+        using (var image = CursorArt.Outline(new Rectangle(100, 100, 60, 30), screen, 1, inside: false, out var bounds)!)
         {
             Assert.Equal(image.Size, bounds.Size);
             Assert.Equal(0, image.GetPixel(130 - bounds.X, 115 - bounds.Y).A);
             Assert.Equal(255, image.GetPixel(130 - bounds.X, 97 - bounds.Y).A);
         }
-        using (CursorArt.Outline(new Rectangle(-50, -100000, 200, 200000), screen, 1, out var bounds))
+        using (CursorArt.Outline(new Rectangle(-50, -100000, 200, 200000), screen, 1, inside: false, out var bounds))
             Assert.True(screen.Contains(bounds));
-        Assert.Null(CursorArt.Outline(new Rectangle(5000, 5000, 10, 10), screen, 1, out _));
+        Assert.Null(CursorArt.Outline(new Rectangle(5000, 5000, 10, 10), screen, 1, inside: false, out _));
+    }
+
+    [Fact]
+    public void TheOutlineOfAMaximizedWindow_IsVisibleOnAllSides()
+    {
+        var screen = new Rectangle(0, 0, 800, 600);
+
+        using var image = CursorArt.Outline(screen, screen, 1, inside: true, out var bounds)!;
+
+        foreach (var (x, y) in new[] { (400, 3), (400, 596), (3, 300), (796, 300) })
+            Assert.Equal(Color.FromArgb(255, 255, 98, 0), image.GetPixel(x - bounds.X, y - bounds.Y));
+        Assert.Equal(0, image.GetPixel(400 - bounds.X, 300 - bounds.Y).A);
     }
 }

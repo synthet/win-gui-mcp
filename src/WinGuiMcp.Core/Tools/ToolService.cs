@@ -86,6 +86,9 @@ public sealed class ToolService
 
     private void Indicate(int x, int y) => Indicate(() => new ActionMark(null, new ScreenPoint(x, y)));
 
+    /// <summary>False for a ref that the snapshot has no position for.</summary>
+    private static bool HasPosition(RefEntry? entry) => entry is null or { Bbox: { Width: > 0, Height: > 0 } };
+
     private static ScreenPoint Center(Bbox box) => new(box.Center.X, box.Center.Y);
 
     private static ScreenRect? VisibleArea(nint window)
@@ -416,7 +419,11 @@ public sealed class ToolService
             },
             () =>
             {
-                if (complete)
+                if (!HasPosition(sourceEntry) || !HasPosition(targetEntry))
+                {
+                    Indicate(null, (sourceEntry ?? targetEntry)!.Hwnd);
+                }
+                else if (complete)
                 {
                     Indicate(() => new ActionMark(
                         sourceEntry is { Bbox: var box } ? new ScreenRect(box.X, box.Y, box.Width, box.Height) : null,

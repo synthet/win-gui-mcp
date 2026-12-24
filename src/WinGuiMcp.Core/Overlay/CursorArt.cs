@@ -28,13 +28,13 @@ internal static class CursorArt
     }
 
     /// <summary>
-    /// The outline just outside <paramref name="area"/>, cut to <paramref name="screen"/>: an element can be far larger than
+    /// The outline just outside <paramref name="area"/>, or just inside it: outside a maximized window is off the screen. Cut to <paramref name="screen"/>: an element can be far larger than
     /// the screen. Null when none of it is on the screen. <paramref name="bounds"/> is where the image belongs.
     /// </summary>
-    public static Bitmap? Outline(Rectangle area, Rectangle screen, float scale, out Rectangle bounds)
+    public static Bitmap? Outline(Rectangle area, Rectangle screen, float scale, bool inside, out Rectangle bounds)
     {
         var line = Math.Max(2, (int)Math.Round(3 * scale));
-        var frame = Rectangle.Inflate(area, line, line);
+        var frame = Rectangle.Inflate(area, inside ? -line : line, inside ? -line : line);
         bounds = Rectangle.Intersect(Rectangle.Inflate(frame, line, line), screen);
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return null;

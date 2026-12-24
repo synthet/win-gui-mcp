@@ -97,7 +97,7 @@ public sealed class CursorOverlay(ILogger<CursorOverlay>? logger = null) : IActi
                     started = Environment.TickCount64;
                     drawn = null;
                     using var frame = next.Area is { } a
-                        ? CursorArt.Outline(new Rectangle(a.X, a.Y, a.Width, a.Height), LayeredWindow.Screen, scale, out bounds)
+                        ? CursorArt.Outline(new Rectangle(a.X, a.Y, a.Width, a.Height), LayeredWindow.Screen, scale, inside: next.Point is null, out bounds)
                         : null;
                     outline.SetImage(frame);
                     if (frame is null)

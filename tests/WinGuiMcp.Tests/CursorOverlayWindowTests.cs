@@ -1,9 +1,12 @@
 using System.Runtime.InteropServices;
+using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
 using WinGuiMcp.Overlay;
 using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
+using WinGuiMcp.Session;
+using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
 
@@ -37,12 +40,15 @@ public sealed class CursorOverlayWindowTests
 
                 Assert.Equal(target.Handle, HitWindow());
                 Assert.Equal(target.Handle, UiaWindow());
+                overlay.Show(Mark); // starting UI Automation can take longer than a mark lasts
+                WaitUntil(() => shown.All(NativeMethods.IsWindowVisible), "the overlay is shown again");
                 Assert.Equal(foreground, NativeMethods.GetForegroundWindow());
                 Assert.DoesNotContain(new WindowEnumerator().ListWindows(null, includeMinimized: true), w => shown.Contains(w.Handle));
                 Assert.DoesNotContain(RelatedWindows.Around(target.Handle), w => shown.Contains(w.Handle));
                 Assert.DoesNotContain(RelatedWindows.OfSameApp(target.Handle), w => shown.Contains(w.Handle));
                 Thread.Sleep(100); // let the desktop draw it
                 Assert.Equal(before, Pixels());
+                Assert.All(shown, hwnd => Assert.True(NativeMethods.IsWindowVisible(hwnd))); // still there after the checks
 
                 // Without the capture exclusion the same screenshot shows it, so it really was drawn there.
                 WaitUntil(() =>
@@ -68,6 +74,37 @@ public sealed class CursorOverlayWindowTests
         {
             SetThreadDpiAwarenessContext(context);
         }
+    }
+
+    [Fact]
+    public void ChangingOrClosingAWindow_MarksIt()
+    {
+        var context = SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            using var target = new TargetWindow();
+            var windows = new WindowEnumerator();
+            var input = new InputSimulator(_ => 1);
+            var indicator = new Recorder();
+            var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows),
+                input, new WindowCapture(), indicator: indicator);
+            var mark = new ActionMark(new ScreenRect(X, Y, Width, Height), null);
+
+            tools.SetWindowState((int)target.Handle, "normal");
+            Assert.Equal([mark], indicator.Marks);
+            tools.CloseWindow((int)target.Handle);
+            Assert.Equal([mark, mark], indicator.Marks);
+        }
+        finally
+        {
+            SetThreadDpiAwarenessContext(context);
+        }
+    }
+
+    private sealed class Recorder : IActionIndicator
+    {
+        public List<ActionMark> Marks { get; } = [];
+        public void Show(ActionMark mark) => Marks.Add(mark);
     }
 
     private static nint HitWindow() => NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = PointX, Y = PointY });
