@@ -130,10 +130,14 @@ public sealed class ToolService
         return hwnd != 0 ? hwnd : NativeMethods.GetForegroundWindow();
     }
 
-    /// <summary>The top-level window at a point. Looked up before the input, which may destroy the control under the point.</summary>
-    private nint TopLevelUnder(int x, int y)
+    /// <summary>
+    /// Guards the exact window at a point, which may be a protected child, and returns its top-level window. Looked up
+    /// before the input, because that may destroy the control under the point.
+    /// </summary>
+    private nint GuardPoint(int x, int y, bool allowSelf, string tool)
     {
         var hit = WindowUnder(x, y);
+        GuardTarget(hit, allowSelf, tool);
         var root = NativeMethods.GetAncestor(hit, NativeMethods.GA_ROOT);
         return root != 0 ? root : hit;
     }
@@ -389,7 +393,7 @@ public sealed class ToolService
         else if (pointX.HasValue && pointY.HasValue)
         {
             SendToFocusedWindow(handle, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
-                () => GuardTarget(window = TopLevelUnder(pointX.Value, pointY.Value), allowSelf, "click"),
+                () => window = GuardPoint(pointX.Value, pointY.Value, allowSelf, "click"),
                 () =>
                 {
                     Indicate(pointX.Value, pointY.Value);
@@ -448,11 +452,11 @@ public sealed class ToolService
                 if (sourceEntry is not null)
                     GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
                 else if (startX.HasValue && startY.HasValue)
-                    GuardTarget(under = TopLevelUnder(startX.Value, startY.Value), allowSelf, "drag");
+                    under = GuardPoint(startX.Value, startY.Value, allowSelf, "drag");
                 if (targetEntry is not null)
                     GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
                 else if (endX.HasValue && endY.HasValue)
-                    GuardTarget(WindowUnder(endX.Value, endY.Value), allowSelf, "drag");
+                    GuardPoint(endX.Value, endY.Value, allowSelf, "drag");
             },
             () =>
             {
@@ -503,7 +507,7 @@ public sealed class ToolService
                 if (entry is not null)
                     GuardTarget(entry.Hwnd, allowSelf, "scroll");
                 else if (byPoint)
-                    GuardTarget(under = TopLevelUnder(pointX!.Value, pointY!.Value), allowSelf, "scroll");
+                    under = GuardPoint(pointX!.Value, pointY!.Value, allowSelf, "scroll");
             },
             () =>
             {

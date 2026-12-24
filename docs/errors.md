@@ -101,9 +101,9 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 | `snapshot` | `WindowGone`, `Timeout`, `CaptureFailed`, `UIPIBlocked` |
 | `find_element` | `ElementNotFound`, `Ambiguous`, `Timeout` |
 | `get_properties` | `ElementNotFound` |
-| `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `InvalidState`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument` |
+| `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `InvalidState`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument`; `WindowGone` also with `includeSnapshot` when the action closed the window |
 | `expand`, `collapse`, `toggle`, `select` | `ElementNotFound`, `PatternNotSupported`, `InvalidState`, `Timeout`, `TargetNotAllowed` |
-| `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; with `handle` also `WindowGone` |
+| `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; with `handle`, or with `includeSnapshot` when the action closed the window, also `WindowGone` |
 | `hotkey`, `press_key` | `InvalidArgument`, `WindowGone`, `FocusFailed` (`details.sentCount` once sending has started), `UIPIBlocked`, `TargetNotAllowed` |
 | `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked` |
 | `launch_app` | `LaunchFailed`, `Timeout` |
