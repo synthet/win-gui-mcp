@@ -1,0 +1,86 @@
+# Proposal: what to adopt from other computer-use projects
+
+**Status:** Proposed. Nothing here is normative until an ADR accepts it.
+**Date:** 2026-12-24
+**Related:** [phases.md](../phases.md), [tools.md](../tools.md), [ADR-0002](../adr/0002-operator-gaps.md), [agent transcript findings](../research/agent-transcript-findings-2026-11.md)
+
+## 1. Summary
+
+Two landscape surveys of open-source computer-use servers and agents were taken as leads and checked against the projects' own repositories on 2026-12-24. Links below point to the commits that were read. The projects were read, not run, and their numbers are their own unless stated otherwise.
+
+- **Reporting what an action changed** is the most useful idea. In our own transcripts, 282 of 321 clicks used coordinates and 164 of 167 `type_text` calls named no target. Both kinds of call say little about their result today.
+- **New features wait for the Phase 1 gate** (`wgui-mkgfd`), as the owner decided on 2026-12-24. Section 3 lists them in order.
+- **The comparison also exposed defects in our own code.** Their fixes are separate pull requests (section 2).
+
+The two most useful sources are [Hybrid-Computer-Use](https://github.com/microsoft/Hybrid-Computer-Use) (HCU), whose Windows part is C# with FlaUI like ours, and [agent-desktop](https://github.com/vercel-labs/agent-desktop), which publishes measurements of Windows UI Automation.
+
+## 2. Defects found on the way
+
+| Defect | Lesson from | Fix |
+|---|---|---|
+| `includeSnapshot` was ignored for keys, coordinates and text without a `ref` | HCU reports a result for every kind of action | [#64](https://github.com/synthet/win-gui-mcp/pull/64) |
+| `element-gone` succeeded for a hung window and for partial names | [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/docs/solutions/runtime-errors/a-wait-for-closed-right-after-the-opener-is-satisfied-falsely.md#L28): "not visible yet" and "closed" are different states | [#63](https://github.com/synthet/win-gui-mcp/pull/63), `wgui-z02va` |
+| Snapshots hid what they could not read, and a failed password check counted as "not a password" | [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/docs/ARCHITECTURE.md#L96) marks incomplete reads | [#65](https://github.com/synthet/win-gui-mcp/pull/65) |
+| Refs replaced by a newer snapshot were "not found" without `stale` | [agent-browser](https://github.com/vercel-labs/agent-browser/blob/335ab46ba904ae5f899f7024edbcd93d2464e705/skill-data/core/references/snapshot-refs.md#L104) never reuses an old ref and names the removed ones | [#66](https://github.com/synthet/win-gui-mcp/pull/66), `wgui-9c1tl` |
+
+Still open, and each needs a decision:
+
+| Gap | What to decide |
+|---|---|
+| `get_text` does not check `IsPassword` | Whether it returns an error or an empty text for a password field |
+| Snapshots read the tree without a cache. `CreateCacheRequest` in `UiaSnapshotBuilder.cs` has no caller | Measure first, see below |
+| A coordinate click with `handle` does not check which window lies under the point ([tools.md](../tools.md#click)) | Refuse it, as [#61](https://github.com/synthet/win-gui-mcp/pull/61) does for refs. Popups of the window must stay allowed |
+| `find_element` returns the first of several matches without saying so | Add a match count to the result |
+
+**About the cache.** [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L108) measured 2.69x for one Explorer window, but a slowdown for [classic Notepad](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L109). [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/UiaSnapshotCache.cs#L98) reads node by node, because one request for a whole subtree kept LibreOffice Calc busy for a long time. So benchmark small and large windows before and after. `IsPassword` and the pattern states must be part of the cache request before it is used.
+
+## 3. Adopt after the gate
+
+In this order. "Port" means the code can be reused with its licence notice, "idea" means write our own.
+
+| # | Feature | Source | What it means here | Reuse | Ticket |
+|---|---|---|---|---|---|
+| 1 | Report what each action changed | HCU [`effect:` and `windows:` lines](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/internal/core/ax_act_report.go#L15) | First windows opened or closed and the foreground before and after, because that also works for coordinates, keys and apps without a UIA tree. Then the target's own state | idea (Go) | part of `wgui-ramlc` |
+| 2 | Wait until the UI settles | HCU [`ax_wait_settle.go`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/internal/core/ax_wait_settle.go#L30) | Something changed and then stayed the same for 0.4 s. If nothing changed, say so | idea (Go) | near `wgui-2x3n5`, `wgui-4mx5e` |
+| 3 | Refuse a click on an outdated screenshot | HCU [`gui_frame_stale`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/docs/ARCHITECTURE.md#L318) | Send nothing when the window under the point changed since the capture | idea | builds on #61 |
+| 4 | Refs that survive a new snapshot, then diffs | [agent-browser](https://github.com/vercel-labs/agent-browser/blob/335ab46ba904ae5f899f7024edbcd93d2464e705/skill-data/core/references/snapshot-refs.md#L104), HCU | Changes the ref contract in [data-model.md](../data-model.md), so it needs an ADR | idea | none |
+| 5 | Text in pages, smaller snapshots | HCU [`WindowsTextRead.cs`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/WindowsTextRead.cs), Windows-MCP [500-element cap](https://github.com/CursorTouch/Windows-MCP/blob/0490ca950105391a52e158a189b4563be161d3d2/src/windows_mcp/tree/budget.py#L22) | `get_text` has no limit today. A cap must say that it cut something | port / idea | `wgui-8f7yq` |
+| 6 | Read-only mode and tool exclusion | Windows-MCP [`--exclude-tools`](https://github.com/CursorTouch/Windows-MCP/blob/0490ca950105391a52e158a189b4563be161d3d2/README.md#L528), Cua [permission modes](https://github.com/trycua/cua/blob/cf00a0a52681252531626477c242f5c0b77fdf66/libs/cua-driver/README.md#L91) | Must also cover `execute_tool` and scenario steps, or it can be bypassed | idea | none |
+| 7 | Action log with secrets removed | agent-desktop [`trace_sanitize.rs`](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/crates/core/src/trace/trace_sanitize.rs) | Trajectory logging is already planned for Phase 2. Redact before writing | idea | none |
+| 8 | Window identity: handle plus process start time | HCU [`WindowsProcessIdentity.cs`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/WindowsProcessIdentity.cs) | A reused handle no longer reaches another window | port | near `wgui-ramlc` |
+| 9 | Several steps in one call | HCU, [up to 64](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/README.md#L37) | Last: it needs feature 1, and scenarios already cover part of it | idea | none |
+
+Rules that go with them:
+
+- **An unknown effect is not an error.** If the check after an action fails, return `ok: true` with the effect `unknown`. An error would invite the agent to repeat an action that already happened.
+- **"No change" right after an action is not a failure.** The application may still be working.
+- **Never find an element again by AutomationId alone.** In [agent-desktop's Explorer test](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L116), all 29 ids still resolved after files were added and removed, but 5 pointed to a different element. RuntimeId survived for only 73.2%. When a match is not certain, refuse.
+
+Hover (`wgui-1uvlb`) and idempotent toggle (`wgui-ramlc`) are already filed.
+
+## 4. Do not adopt
+
+| Idea | Why |
+|---|---|
+| Shell, registry, file and web-scrape tools | Five of the six [published advisories of Windows-MCP](https://github.com/CursorTouch/Windows-MCP/security/advisories) are in its file, registry and scrape tools |
+| HTTP transport now | The sixth advisory: control without authentication over HTTP. Our spec keeps it for Phase 4, with authentication |
+| Typing through window messages | [tools.md](../tools.md) forbids `PostMessage` for keyboard input, and applications can ignore such messages |
+| Telemetry that is on by default | [security.md](../security.md) allows opt-in only |
+| AGPL detectors such as OmniParser's | Licence. Windows OCR stays the Phase 3 option |
+| Blocking the user's mouse and keyboard | Needs input hooks, which [security.md](../security.md) defers |
+
+## 5. Corrections to the surveys
+
+- HCU has 117 stars. Its CI tests Windows input against stubs, not on a real desktop, and its benchmark results are its own.
+- Terminator was last pushed on 2026-06-02, so "active" is doubtful.
+- UFO and computer-use-linux are both under the MIT licence. One survey had left them unverified.
+
+## 6. Licences
+
+This repository is MIT. HCU and Cua's default driver are MIT: code copied from them keeps their copyright and licence notice. agent-desktop and agent-browser are Apache-2.0: reimplement the ideas instead of copying code.
+
+## 7. Open questions for the owner
+
+1. Which gaps from section 2 should be fixed before the gate rerun?
+2. Should the server pause while the user is using the mouse or keyboard? That is softer than blocking input, but needs a way to notice the user.
+3. Do features 1 and 4 get one ADR each? This proposal recommends it, because both change what every tool returns or accepts.
