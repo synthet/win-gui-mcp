@@ -16,11 +16,13 @@ The two most useful sources are [Hybrid-Computer-Use](https://github.com/microso
 
 ## 2. Defects found on the way
 
-| Defect | Lesson from | Fix |
+The fixes are open pull requests as of 2026-12-24. The table describes `main` before them.
+
+| Defect | Lesson from | Pull request |
 |---|---|---|
 | `includeSnapshot` was ignored for keys, coordinates and text without a `ref` | HCU reports a result for every kind of action | [#64](https://github.com/synthet/win-gui-mcp/pull/64) |
 | `element-gone` succeeded for a hung window | [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/docs/solutions/runtime-errors/a-wait-for-closed-right-after-the-opener-is-satisfied-falsely.md#L28): "not visible yet" and "closed" are different states | [#63](https://github.com/synthet/win-gui-mcp/pull/63), `wgui-z02va` |
-| Snapshots hid what they could not read, and a failed password check counted as "not a password" | [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/docs/ARCHITECTURE.md#L96) marks incomplete reads | [#65](https://github.com/synthet/win-gui-mcp/pull/65) |
+| Snapshots hid what they could not read, and a failed password check counted as "not a password" | [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/docs/MCP.md#L513) marks incomplete reads | [#65](https://github.com/synthet/win-gui-mcp/pull/65) |
 | Refs replaced by a newer snapshot were "not found" without `stale` | [agent-browser](https://github.com/vercel-labs/agent-browser/blob/335ab46ba904ae5f899f7024edbcd93d2464e705/skill-data/core/references/snapshot-refs.md#L104) never reuses an old ref and names the removed ones | [#66](https://github.com/synthet/win-gui-mcp/pull/66), `wgui-9c1tl` |
 
 Still open, and each needs a decision:
@@ -49,7 +51,7 @@ In this order. "Port" means the code can be reused with its licence notice, "ide
 | 5 | Text in pages, smaller snapshots | HCU [`WindowsTextRead.cs`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/WindowsTextRead.cs), Windows-MCP [500-element cap](https://github.com/CursorTouch/Windows-MCP/blob/0490ca950105391a52e158a189b4563be161d3d2/src/windows_mcp/tree/budget.py#L22) | `get_text` has no limit today. A cap must say that it cut something | port / idea | `wgui-8f7yq` |
 | 6 | Read-only mode and tool exclusion | Windows-MCP [`--exclude-tools`](https://github.com/CursorTouch/Windows-MCP/blob/0490ca950105391a52e158a189b4563be161d3d2/README.md#L528), Cua [permission modes](https://github.com/trycua/cua/blob/cf00a0a52681252531626477c242f5c0b77fdf66/libs/cua-driver/README.md#L91) | Must also cover `execute_tool` and scenario steps, or it can be bypassed | idea | none |
 | 7 | Action log with secrets removed | agent-desktop [`trace_sanitize.rs`](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/crates/core/src/trace/trace_sanitize.rs) | Trajectory logging is already planned for Phase 2. Redact before writing | idea | none |
-| 8 | Window identity: handle plus process start time | HCU [`WindowsProcessIdentity.cs`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/WindowsProcessIdentity.cs) | A reused handle no longer reaches another window | port | near `wgui-ramlc` |
+| 8 | Window identity: handle plus process start time | HCU [`WindowsProcessIdentity.cs`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/WindowsProcessIdentity.cs) | Detects a handle that another process has taken over. The same process can reuse a handle too, so this needs a second check, as in HCU's [`WindowsWindowIdentityPolicy.cs`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/WindowsWindowIdentityPolicy.cs) | port | near `wgui-ramlc` |
 | 9 | Several steps in one call | HCU, [up to 64](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/README.md#L37) | Last: it needs feature 1, and scenarios already cover part of it | idea | none |
 
 Rules that go with them:
@@ -79,7 +81,7 @@ Hover (`wgui-1uvlb`) and idempotent toggle (`wgui-ramlc`) are already filed.
 
 ## 6. Licences
 
-This repository is MIT. HCU and Cua's default driver are MIT: code copied from them keeps their copyright and licence notice. agent-desktop and agent-browser are Apache-2.0: reimplement the ideas instead of copying code.
+This repository is MIT. HCU, Cua's default driver and Windows-MCP are MIT: code copied from them keeps their copyright and licence notice. agent-desktop and agent-browser are Apache-2.0: reimplement the ideas instead of copying code.
 
 ## 7. Open questions for the owner
 
