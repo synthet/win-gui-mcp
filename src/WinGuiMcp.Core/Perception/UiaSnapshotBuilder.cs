@@ -44,6 +44,9 @@ public sealed class UiaSnapshotBuilder : IDisposable
         }
     }
 
+    // Replaced by tests, which have no window.
+    internal Func<AutomationElement, AutomationElement[]> ReadChildren { get; init; } = e => e.FindAllChildren();
+
     /// <summary>
     /// After a provider timeout: later calls get their own automation object. The old one is not disposed, because the
     /// stuck call may still be inside it.
@@ -149,7 +152,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
         };
     }
 
-    private UemNode WalkElement(
+    internal UemNode WalkElement(
         AutomationElement element,
         int windowIndex,
         ref int elementIndex,
@@ -169,7 +172,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
         string? value = null;
         try
         {
-            if (element.Patterns.Value.IsSupported)
+            if (!IsProtected(element) && element.Patterns.Value.IsSupported)
                 value = element.Patterns.Value.Pattern.Value.Value;
         }
         catch
@@ -191,12 +194,16 @@ public sealed class UiaSnapshotBuilder : IDisposable
         var children = new List<UemNode>();
         if (depth < maxDepth)
         {
+            var incomplete = false;
             AutomationElement[] rawChildren = [];
             try
             {
-                rawChildren = element.FindAllChildren();
+                rawChildren = ReadChildren(element);
             }
-            catch { }
+            catch
+            {
+                incomplete = true;
+            }
 
             foreach (var child in rawChildren)
             {
@@ -207,19 +214,23 @@ public sealed class UiaSnapshotBuilder : IDisposable
                     if (!includeOffscreen && TryGetIsOffscreen(child))
                         continue;
 
-                    if (!ShouldIncludeNode(child, detail, includeOffscreen))
+                    var include = ShouldIncludeNode(child, detail, includeOffscreen);
+                    incomplete |= include is null;
+                    if (include != true)
                         continue;
 
                     if (ShouldHoist(child))
                     {
-                        var visibleChildren = child.FindAllChildren()
+                        var visibleChildren = ReadChildren(child)
                             .Where(c => includeOffscreen || !TryGetIsOffscreen(c))
-                            .Where(c => ShouldIncludeNode(c, detail, includeOffscreen))
+                            .Select(c => (Element: c, Include: ShouldIncludeNode(c, detail, includeOffscreen)))
+                            .Where(c => c.Include != false)
                             .ToList();
 
-                        if (visibleChildren.Count == 1)
+                        // With an unread one among them the container stays, and its own walk marks it.
+                        if (visibleChildren is [{ Include: true }])
                         {
-                            children.Add(WalkElement(visibleChildren[0], windowIndex, ref elementIndex, snapshotId, hwnd, detail, includeOffscreen, depth + 1, maxDepth, session));
+                            children.Add(WalkElement(visibleChildren[0].Element, windowIndex, ref elementIndex, snapshotId, hwnd, detail, includeOffscreen, depth + 1, maxDepth, session));
                             continue;
                         }
                     }
@@ -229,8 +240,12 @@ public sealed class UiaSnapshotBuilder : IDisposable
                 catch
                 {
                     // Skip children that fail UIA property queries (transient Explorer/Notepad nodes).
+                    incomplete = true;
                 }
             }
+
+            if (incomplete)
+                states.Add("incomplete");
         }
         else
         {
@@ -313,7 +328,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
         return WalkElement(element, windowIndex, ref index, snapshotId, handle, "control", true, 0, 0, session);
     }
 
-    private static bool IsProtected(AutomationElement element)
+    /// <summary>True as well when the element does not say, for example because it has just vanished: its value is then left out.</summary>
+    internal static bool IsProtected(AutomationElement element)
     {
         try
         {
@@ -321,7 +337,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
         }
         catch
         {
-            return false;
+            return true;
         }
     }
 
@@ -399,7 +415,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
         return values.Count == 0 ? null : values;
     }
 
-    private bool ShouldIncludeNode(AutomationElement element, string detail, bool includeOffscreen)
+    /// <summary>Null when the element has nothing of its own to show and its children could not be read.</summary>
+    private bool? ShouldIncludeNode(AutomationElement element, string detail, bool includeOffscreen)
     {
         UiaCall.ThrowIfAbandoned();
         try
@@ -422,11 +439,24 @@ public sealed class UiaSnapshotBuilder : IDisposable
             if (detail == "content")
                 return true;
 
-            return element.FindAllChildren().Any(c => ShouldIncludeNode(c, detail, includeOffscreen));
+            bool? found = false;
+            foreach (var child in ReadChildren(element))
+            {
+                switch (ShouldIncludeNode(child, detail, includeOffscreen))
+                {
+                    case true:
+                        return true;
+                    case null:
+                        found = null;
+                        break;
+                }
+            }
+
+            return found;
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return false;
+            return null;
         }
     }
 

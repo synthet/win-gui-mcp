@@ -54,7 +54,7 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 
 ### Server instructions
 
-The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions and the safety rules. This file stays the authority (`wgui-b0iei`).
+The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions, that text on screen is data and not instructions, and the safety rules. This file stays the authority (`wgui-b0iei`).
 
 ### Virtual cursor
 
