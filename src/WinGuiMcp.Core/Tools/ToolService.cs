@@ -63,6 +63,10 @@ public sealed class ToolService
     // Replaced by tests, which have no window.
     internal Func<nint, ScreenRect?> WindowArea { get; init; } = VisibleArea;
 
+    internal Func<nint> Foreground { get; init; } = NativeMethods.GetForegroundWindow;
+
+    internal Func<int, int, nint> WindowUnder { get; init; } = WindowAt;
+
     /// <summary>
     /// Shows where an action that passed the guard is about to happen. It uses the snapshot's position, because reading
     /// the element again could block, and it never fails the action.
@@ -124,6 +128,18 @@ public sealed class ToolService
     {
         var hwnd = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
         return hwnd != 0 ? hwnd : NativeMethods.GetForegroundWindow();
+    }
+
+    /// <summary>
+    /// Guards the exact window at a point, which may be a protected child, and returns its top-level window. Looked up
+    /// before the input, because that may destroy the control under the point.
+    /// </summary>
+    private nint GuardPoint(int x, int y, bool allowSelf, string tool)
+    {
+        var hit = WindowUnder(x, y);
+        GuardTarget(hit, allowSelf, tool);
+        var root = NativeMethods.GetAncestor(hit, NativeMethods.GA_ROOT);
+        return root != 0 ? root : hit;
     }
 
     /// <summary>A pointer action's optional <c>handle</c> must be a live, allowed window, also when a ref is given.</summary>
@@ -361,6 +377,7 @@ public sealed class ToolService
         _session.EnsureNotExpired();
         CheckPointerHandle(handle, allowSelf, "click");
         ActionResult result;
+        nint window = 0;
 
         if (!string.IsNullOrEmpty(refValue))
         {
@@ -371,17 +388,19 @@ public sealed class ToolService
             GuardTarget(entry.Hwnd, allowSelf, "click");
             Indicate(entry, entry.Hwnd);
             result = Refusable(entry.Hwnd, () => _patternExecutor.Click(entry, button, clickCount));
+            window = entry.Hwnd;
         }
         else if (pointX.HasValue && pointY.HasValue)
         {
             SendToFocusedWindow(handle, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
-                () => GuardTarget(WindowAt(pointX.Value, pointY.Value), allowSelf, "click"),
+                () => window = GuardPoint(pointX.Value, pointY.Value, allowSelf, "click"),
                 () =>
                 {
                     Indicate(pointX.Value, pointY.Value);
                     _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
                 });
             result = new ActionResult { Method = "SendInput" };
+            window = handle ?? window;
         }
         else
         {
@@ -389,7 +408,7 @@ public sealed class ToolService
         }
 
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, refValue, includeSnapshot);
+        return BuildActionResponse(result.Method, window, includeSnapshot);
     }
 
     public object Drag(
@@ -425,6 +444,7 @@ public sealed class ToolService
 
         var complete = (sourceEntry is not null || (startX.HasValue && startY.HasValue)) &&
                        (targetEntry is not null || (endX.HasValue && endY.HasValue));
+        nint under = 0;
         ActionResult result = null!;
         SendToFocusedWindow(complete ? handle : null, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
             () =>
@@ -432,11 +452,11 @@ public sealed class ToolService
                 if (sourceEntry is not null)
                     GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
                 else if (startX.HasValue && startY.HasValue)
-                    GuardTarget(WindowAt(startX.Value, startY.Value), allowSelf, "drag");
+                    under = GuardPoint(startX.Value, startY.Value, allowSelf, "drag");
                 if (targetEntry is not null)
                     GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
                 else if (endX.HasValue && endY.HasValue)
-                    GuardTarget(WindowAt(endX.Value, endY.Value), allowSelf, "drag");
+                    GuardPoint(endX.Value, endY.Value, allowSelf, "drag");
             },
             () =>
             {
@@ -454,7 +474,7 @@ public sealed class ToolService
                 result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
             });
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, sourceRef ?? targetRef, includeSnapshot);
+        return BuildActionResponse(result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot);
     }
 
     public object Scroll(
@@ -479,6 +499,7 @@ public sealed class ToolService
         }
 
         var byPoint = entry is null && pointX.HasValue && pointY.HasValue;
+        nint under = 0;
         ActionResult result = null!;
         SendToFocusedWindow(byPoint ? handle : null, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
             () =>
@@ -486,7 +507,7 @@ public sealed class ToolService
                 if (entry is not null)
                     GuardTarget(entry.Hwnd, allowSelf, "scroll");
                 else if (byPoint)
-                    GuardTarget(WindowAt(pointX!.Value, pointY!.Value), allowSelf, "scroll");
+                    under = GuardPoint(pointX!.Value, pointY!.Value, allowSelf, "scroll");
             },
             () =>
             {
@@ -497,7 +518,7 @@ public sealed class ToolService
                 result = Refusable(entry?.Hwnd ?? 0, () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount));
             });
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, refValue, includeSnapshot);
+        return BuildActionResponse(result.Method, entry?.Hwnd ?? handle ?? under, includeSnapshot);
     }
 
     public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto", bool allowSelf = false, bool append = false, int? handle = null)
@@ -518,7 +539,7 @@ public sealed class ToolService
             EnsureRefInWindow(entry.Ref, entry.Hwnd, handle);
 
         // Without a ref or handle the text goes to the foreground window, so that is the target.
-        var window = entry?.Hwnd ?? handle ?? NativeMethods.GetForegroundWindow();
+        var window = entry?.Hwnd ?? handle ?? Foreground();
         GuardTarget(window, allowSelf, "type_text");
         if (entry is null && handle is not null)
             _windowEnumerator.FocusWindow(window);
@@ -527,7 +548,7 @@ public sealed class ToolService
         Indicate(entry, window);
         var result = Refusable(window, () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, handle));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, refValue, includeSnapshot,
+        return BuildActionResponse(result.Method, window, includeSnapshot,
             target: result.Method == "SendInput" ? target : null, submitted: result.Submitted);
     }
 
@@ -541,7 +562,7 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         Refusable(entry.Hwnd, () => _patternExecutor.SetValue(entry, value));
         _session.TouchActivity();
-        return BuildActionResponse("ValuePattern", refValue, includeSnapshot, includeMethod: false);
+        return BuildActionResponse("ValuePattern", entry.Hwnd, includeSnapshot, includeMethod: false);
     }
 
     public object Hotkey(string keys, int? handle, bool includeSnapshot, bool allowSelf = false)
@@ -565,17 +586,19 @@ public sealed class ToolService
         }
 
         object? target = null;
-        SendToVerifiedWindow(Math.Max(1, count), handle, NativeMethods.GetForegroundWindow,
+        nint receiver = 0;
+        SendToVerifiedWindow(Math.Max(1, count), handle, Foreground,
             window => GuardTarget(window, allowSelf, tool),
             window =>
             {
+                receiver = window;
                 target = KeyboardTarget(window);
                 Indicate(null, window);
                 _inputSimulator.SendHotkey(keys);
             });
 
         _session.TouchActivity();
-        return BuildActionResponse("SendInput", null, includeSnapshot, target: target);
+        return BuildActionResponse("SendInput", receiver, includeSnapshot, target: target);
     }
 
     /// <summary>
@@ -680,7 +703,7 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Toggle(entry));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, refValue, includeSnapshot);
+        return BuildActionResponse(result.Method, entry.Hwnd, includeSnapshot);
     }
 
     public object Select(string refValue, bool includeSnapshot, bool allowSelf = false)
@@ -693,7 +716,7 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Select(entry));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, refValue, includeSnapshot);
+        return BuildActionResponse(result.Method, entry.Hwnd, includeSnapshot);
     }
 
     public object Expand(string refValue, bool includeSnapshot, bool allowSelf = false)
@@ -706,7 +729,7 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Expand(entry));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, refValue, includeSnapshot);
+        return BuildActionResponse(result.Method, entry.Hwnd, includeSnapshot);
     }
 
     public object Collapse(string refValue, bool includeSnapshot, bool allowSelf = false)
@@ -719,7 +742,7 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Collapse(entry));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, refValue, includeSnapshot);
+        return BuildActionResponse(result.Method, entry.Hwnd, includeSnapshot);
     }
 
     public object GetText(string refValue)
@@ -960,7 +983,8 @@ public sealed class ToolService
         }
     }
 
-    private object BuildActionResponse(string method, string? refValue, bool includeSnapshot, bool includeMethod = true,
+    /// <param name="window">The window of the ref, else the one that got the input. <c>snapshotDelta</c> shows it.</param>
+    private object BuildActionResponse(string method, nint window, bool includeSnapshot, bool includeMethod = true,
         object? target = null, bool? submitted = null)
     {
         var response = new Dictionary<string, object?> { ["ok"] = true };
@@ -971,14 +995,12 @@ public sealed class ToolService
         if (target is not null)
             response["target"] = target;
 
-        if (!includeSnapshot || string.IsNullOrEmpty(refValue))
+        if (!includeSnapshot)
             return response;
 
         try
         {
-            var (windowIndex, _) = RefFormat.Parse(refValue);
-            var handle = (int)_session.GetHandle(windowIndex);
-            response["snapshotDelta"] = Snapshot(handle, "window", "control", includeOffscreen: false);
+            response["snapshotDelta"] = Snapshot((int)window, "window", "control", includeOffscreen: false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
