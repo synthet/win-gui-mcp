@@ -5,6 +5,7 @@ using WinGuiMcp.Common;
 using WinGuiMcp.Overlay;
 using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
+using WinGuiMcp.Scenarios;
 using WinGuiMcp.Session;
 using WinGuiMcp.Tools;
 
@@ -12,8 +13,10 @@ namespace WinGuiMcp.Tests;
 
 /// <summary>
 /// wgui-4j3j8 AC-2: while the real overlay is on the screen, the tools see and hit what they would without it. Opens a
-/// small white window that never takes the focus, and sends no input.
+/// small white window that never takes the focus, and sends no input. It runs on its own: a window that another test
+/// opens or closes at the same time can change the foreground window or cover the test window.
 /// </summary>
+[Collection("CursorOverlayWindow")]
 public sealed class CursorOverlayWindowTests
 {
     private const int X = 120, Y = 120, Width = 300, Height = 200;
@@ -42,7 +45,8 @@ public sealed class CursorOverlayWindowTests
                 Assert.Equal(target.Handle, UiaWindow());
                 overlay.Show(Mark); // starting UI Automation can take longer than a mark lasts
                 WaitUntil(() => shown.All(NativeMethods.IsWindowVisible), "the overlay is shown again");
-                Assert.Equal(foreground, NativeMethods.GetForegroundWindow());
+                var now = NativeMethods.GetForegroundWindow();
+                Assert.True(foreground == now, $"The foreground window changed from {foreground} to {WindowOwnership.Describe(now)}.");
                 Assert.DoesNotContain(new WindowEnumerator().ListWindows(null, includeMinimized: true), w => shown.Contains(w.Handle));
                 Assert.DoesNotContain(RelatedWindows.Around(target.Handle), w => shown.Contains(w.Handle));
                 Assert.DoesNotContain(RelatedWindows.OfSameApp(target.Handle), w => shown.Contains(w.Handle));
@@ -221,3 +225,6 @@ public sealed class CursorOverlayWindowTests
     [DllImport("user32.dll")] private static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(nint hwnd, uint affinity);
 }
+
+[CollectionDefinition("CursorOverlayWindow", DisableParallelization = true)]
+public sealed class CursorOverlayWindowCollection;
