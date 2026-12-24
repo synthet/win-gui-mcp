@@ -158,6 +158,8 @@ When `ref` was issued in snapshot `A` but the current session snapshot is `B`:
 }
 ```
 
+The snapshot ids are optional: refs that a newer snapshot, a closed window, a UIA timeout or a session timeout has already removed come without them. A ref that the server never issued has no `stale` field.
+
 ## UIPI and elevation
 
 When input or UIA cross-process call is blocked by integrity level:

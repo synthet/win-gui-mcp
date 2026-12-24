@@ -83,6 +83,72 @@ public class SnapshotSessionTests
         Assert.Null(session.TryGetWindowIndex(100));
     }
 
+    private static string AddRef(SnapshotSession session, int window, Guid snapshot)
+    {
+        var refValue = session.AllocateElementRef(window);
+        session.RefTable.Add(new RefEntry
+        {
+            Ref = refValue, Hwnd = 100, Element = null!, Bbox = new Bbox(0, 0, 10, 10), Source = "uia", Patterns = [],
+            SnapshotId = snapshot, Node = new UemNode { Ref = refValue, Source = "uia", Role = "Button", Name = "OK" }
+        });
+        return refValue;
+    }
+
+    private static ToolError Refused(SnapshotSession session, string refValue) =>
+        Assert.Throws<ToolException>(() => session.RefTable.Resolve(refValue, session.GetCurrentSnapshotId(RefFormat.Parse(refValue).WindowIndex))).Error;
+
+    /// <summary>wgui-9c1tl AC-1: an agent that kept an old ref is told to take a new snapshot, not that the ref never existed.</summary>
+    [Fact]
+    public void RefFromAnOlderSnapshot_IsStale()
+    {
+        var session = new SnapshotSession(new SystemClock());
+        var window = session.RegisterWindow(100);
+        var old = AddRef(session, window, session.SetSnapshotId(window, Guid.NewGuid()));
+        var current = AddRef(session, window, session.SetSnapshotId(window, Guid.NewGuid()));
+
+        var error = Refused(session, old);
+
+        Assert.Equal(ErrorCodes.ElementNotFound, error.Code);
+        Assert.Equal(old, error.Details!["ref"]);
+        Assert.True(error.Details.GetValueOrDefault("stale") as bool?);
+        Assert.Equal(current, session.RefTable.Resolve(current, session.GetCurrentSnapshotId(window)).Ref);
+    }
+
+    [Fact]
+    public void RefOfAClosedWindowOrAnExpiredSession_IsStale()
+    {
+        var session = new SnapshotSession(new SystemClock());
+        var window = session.RegisterWindow(100);
+        var closed = AddRef(session, window, session.SetSnapshotId(window, Guid.NewGuid()));
+        session.RemoveWindow(100);
+        Assert.True(Refused(session, closed).Details!.GetValueOrDefault("stale") as bool?);
+
+        window = session.RegisterWindow(100);
+        var expired = AddRef(session, window, session.SetSnapshotId(window, Guid.NewGuid()));
+        session.Clear();
+        Assert.True(Refused(session, expired).Details!.GetValueOrDefault("stale") as bool?);
+    }
+
+    /// <summary>wgui-9c1tl AC-2: also for an element number that was given out, but for another window.</summary>
+    [Fact]
+    public void RefThatWasNeverIssued_IsNotFoundWithoutStale()
+    {
+        var session = new SnapshotSession(new SystemClock());
+        var first = session.RegisterWindow(100);
+        var second = session.RegisterWindow(200);
+        AddRef(session, first, session.SetSnapshotId(first, Guid.NewGuid()));
+        AddRef(session, second, session.SetSnapshotId(second, Guid.NewGuid()));
+        session.SetSnapshotId(first, Guid.NewGuid());
+        session.InvalidateRefs();
+
+        foreach (var refValue in new[] { "w1e3", "w1e2", "w2e1", "w9e1", "w1e0" })
+        {
+            var error = Refused(session, refValue);
+            Assert.Equal(ErrorCodes.ElementNotFound, error.Code);
+            Assert.False(error.Details!.ContainsKey("stale"), refValue);
+        }
+    }
+
     private sealed class FakeClock(DateTimeOffset start) : IClock
     {
         private DateTimeOffset _now = start;

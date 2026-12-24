@@ -225,7 +225,7 @@ Refs become stale when:
 - A UIA call timed out while running: every ref taken before it, for all windows ([tools.md](tools.md#uia-execution-boundary))
 - Session timeout (implementation default: 30 minutes idle; configurable)
 
-Tools that accept `ref` must return `ElementNotFound` with `stale: true` when the ref's `snapshotId` does not match the current snapshot for that ref's window. See [errors.md](errors.md).
+Tools that accept `ref` must return `ElementNotFound` with `stale: true` when the ref's `snapshotId` does not match the current snapshot for that ref's window. That holds for every ref the server issued in this process; a ref it never issued is not found, without `stale`. See [errors.md](errors.md).
 
 ## Playwright mapping
 
