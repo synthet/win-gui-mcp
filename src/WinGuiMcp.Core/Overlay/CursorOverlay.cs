@@ -19,6 +19,9 @@ public sealed class CursorOverlay(ILogger<CursorOverlay>? logger = null) : IActi
 
     private const int FrameMs = 15;
 
+    // Replaced by tests, which open no window.
+    internal Func<LayeredWindow> CreateWindow { get; init; } = () => new LayeredWindow();
+
     private readonly object _gate = new();
     private readonly AutoResetEvent _wake = new(false);
     private Thread? _thread;
@@ -52,8 +55,8 @@ public sealed class CursorOverlay(ILogger<CursorOverlay>? logger = null) : IActi
         try
         {
             LayeredWindow.UsePhysicalPixels();
-            using var outline = new LayeredWindow();
-            using var arrow = new LayeredWindow();
+            using var outline = CreateWindow();
+            using var arrow = CreateWindow();
             Animate(outline, arrow);
         }
         catch (Exception ex)

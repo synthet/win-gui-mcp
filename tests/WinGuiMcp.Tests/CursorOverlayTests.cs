@@ -1,5 +1,6 @@
 using System.Drawing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
@@ -132,6 +133,70 @@ public class CursorOverlayTests
 
         Assert.Equal(ErrorCodes.TargetNotAllowed, ex.Error.Code);
         Assert.Empty(_indicator.Marks);
+    }
+
+    [Theory]
+    [InlineData("hotkey")]
+    [InlineData("press_key")]
+    [InlineData("type_text")]
+    [InlineData("set_window_state")]
+    [InlineData("close_window")]
+    public void ARefusedWindow_IsNotMarked(string tool)
+    {
+        var everyWindow = new ProtectedWindows(new Dictionary<nint, string>(), ["any"], h => h, _ => "any");
+        var tools = Tools(_indicator, everyWindow);
+        var desktop = (int)NativeMethods.GetDesktopWindow(); // always exists, so the test opens no window
+
+        var ex = Assert.Throws<ToolException>(() => tool switch
+        {
+            "hotkey" => tools.Hotkey("f12", desktop, false),
+            "press_key" => tools.PressKey("f12", desktop),
+            "type_text" => tools.TypeText("a", null, false, false, false, handle: desktop),
+            "set_window_state" => tools.SetWindowState(desktop, "normal"),
+            _ => tools.CloseWindow(desktop)
+        });
+
+        Assert.Equal(ErrorCodes.TargetNotAllowed, ex.Error.Code);
+        Assert.Empty(_indicator.Marks);
+    }
+
+    [Fact]
+    public void AnOverlayThatCannotBeShown_LogsOnceAndStaysOff()
+    {
+        var attempts = 0;
+        var log = new LogRecorder();
+        using var overlay = new CursorOverlay(log)
+        {
+            CreateWindow = () =>
+            {
+                Interlocked.Increment(ref attempts);
+                throw new NotSupportedException("no capture exclusion");
+            }
+        };
+        var mark = new ActionMark(null, new ScreenPoint(1, 1));
+
+        overlay.Show(mark);
+        Assert.True(log.Written.Wait(TimeSpan.FromSeconds(10)));
+        Thread.Sleep(50);
+        overlay.Show(mark);
+        Thread.Sleep(50);
+
+        Assert.Equal(1, attempts);
+        Assert.Equal(["The virtual cursor is not shown: no capture exclusion"], log.Lines);
+    }
+
+    private sealed class LogRecorder : ILogger<CursorOverlay>
+    {
+        public List<string> Lines { get; } = [];
+        public ManualResetEventSlim Written { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> format)
+        {
+            Lines.Add(format(state, exception));
+            Written.Set();
+        }
     }
 
     [Fact]

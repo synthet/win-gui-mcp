@@ -83,11 +83,8 @@ public sealed class CursorOverlayWindowTests
         try
         {
             using var target = new TargetWindow();
-            var windows = new WindowEnumerator();
-            var input = new InputSimulator(_ => 1);
             var indicator = new Recorder();
-            var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows),
-                input, new WindowCapture(), indicator: indicator);
+            var tools = Tools(indicator, null);
             var mark = new ActionMark(new ScreenRect(X, Y, Width, Height), null);
 
             tools.SetWindowState((int)target.Handle, "normal");
@@ -99,6 +96,45 @@ public sealed class CursorOverlayWindowTests
         {
             SetThreadDpiAwarenessContext(context);
         }
+    }
+
+    [Theory]
+    [InlineData("click")]
+    [InlineData("scroll")]
+    [InlineData("drag")]
+    public void APointOnARefusedWindow_IsNotMarked(string tool)
+    {
+        var context = SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            using var target = new TargetWindow();
+            var indicator = new Recorder();
+            var tools = Tools(indicator, new ProtectedWindows(
+                new Dictionary<nint, string> { [target.Handle] = ProtectedWindows.ReasonHostWindow }, [], h => h, _ => ""));
+
+            var ex = Assert.Throws<ToolException>(() => tool switch
+            {
+                "click" => tools.Click(null, PointX, PointY, "left", 1, false),
+                "scroll" => tools.Scroll(null, PointX, PointY, "down", 1, false),
+                _ => tools.Drag(null, PointX, PointY, null, PointX + 10, PointY, "left", false)
+            });
+
+            Assert.Equal(ErrorCodes.TargetNotAllowed, ex.Error.Code);
+            Assert.Empty(indicator.Marks);
+        }
+        finally
+        {
+            SetThreadDpiAwarenessContext(context);
+        }
+    }
+
+    /// <summary>Real tools whose input goes nowhere.</summary>
+    private static ToolService Tools(IActionIndicator indicator, ProtectedWindows? protectedWindows)
+    {
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(_ => 1);
+        return new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows),
+            input, new WindowCapture(), protectedWindows: protectedWindows, indicator: indicator);
     }
 
     private sealed class Recorder : IActionIndicator
