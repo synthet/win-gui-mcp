@@ -30,6 +30,7 @@ Read [errors.md](errors.md) and [security.md](security.md) alongside `tools.md` 
 | [phases.md](phases.md) | Phased delivery plan with benchmark gates |
 | [security.md](security.md) | UIPI, elevation, deployment warnings |
 | [requirements/README.md](requirements/README.md) | Technical requirements index (traceability; does not override schemas) |
+| [proposals/computer-use-landscape-2026-12-24.md](proposals/computer-use-landscape-2026-12-24.md) | Proposal, not normative: what to adopt from other computer-use projects |
 | [guides/README.md](guides/README.md) | Generic desktop automation patterns and sibling MCP integration |
 | [dxo-photolab/README.md](dxo-photolab/README.md) | Redirect to canonical PhotoLab docs in `<projects-root>\dxo-photolab-mcp\docs\photolab-automation\` |
 | [cross-project/DXO_BOUNDARIES_CONSTITUTION.md](cross-project/DXO_BOUNDARIES_CONSTITUTION.md) | Normative boundaries vs sibling `dxo-photolab-mcp` |
