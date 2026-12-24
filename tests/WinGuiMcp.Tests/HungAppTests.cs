@@ -121,6 +121,23 @@ public sealed class HungAppTests
         AssertExplained(Details(error), app, cover);
     }
 
+    /// <summary>wgui-z02va: no answer does not mean that the element is gone.</summary>
+    [Theory]
+    [InlineData("element-gone")]
+    [InlineData("element-hidden")]
+    public async Task WaitingForAnElementToGo_DoesNotSucceedWhenTheWindowHangs(string condition)
+    {
+        using var app = new OtherProcess(2);
+        using var cover = PumpedWindow.Above();
+        using var dispatcher = new UiaDispatcher(); // 15 s, so UIA's own limit for attaching (about 2 s) comes first
+
+        var error = await Assert.ThrowsAsync<ToolException>(() =>
+            Create(dispatcher).WaitForAsync((int)app.Handles[0], condition, "OK", 100));
+
+        Assert.Equal(ErrorCodes.Timeout, error.Error.Code);
+        AssertExplained(Details(error), app, cover);
+    }
+
     [Fact]
     public async Task AnyOtherUiaTimeout_IsATimeoutWithAnUnknownOutcome()
     {
