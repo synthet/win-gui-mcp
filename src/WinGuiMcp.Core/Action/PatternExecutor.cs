@@ -19,6 +19,7 @@ public sealed class PatternExecutor
     // Replaced by tests, which must not take the foreground.
     internal Func<AutomationElement, bool> HasFocus { get; init; } = IsFocusWithin;
     internal Action<nint> BringToFront { get; init; }
+    internal Action<int, int, string, int> Wheel { get; init; }
 
     public PatternExecutor(
         InputSimulator inputSimulator,
@@ -29,6 +30,7 @@ public sealed class PatternExecutor
         _windowEnumerator = windowEnumerator;
         _logger = logger;
         BringToFront = hwnd => _windowEnumerator.FocusWindow(hwnd);
+        Wheel = _inputSimulator.ScrollWheel;
     }
 
     public ActionResult Click(RefEntry entry, string button, int clickCount)
@@ -96,6 +98,12 @@ public sealed class PatternExecutor
     {
         UiaCall.ThrowIfAbandoned();
         element.Focus();
+    }
+
+    /// <summary>Focuses if the element allows it. A UIA timeout is not caught: the application hangs, so nothing may follow.</summary>
+    private static void TryFocus(AutomationElement element)
+    {
+        try { Focus(element); } catch (Exception ex) when (ex is not (TimeoutException or OperationCanceledException)) { }
     }
 
     /// <summary>
@@ -242,7 +250,7 @@ public sealed class PatternExecutor
                 {
                     try
                     {
-                        try { Focus(entry.Element); } catch { }
+                        TryFocus(entry.Element);
                         var composed = ComposeValue(valPattern.Value.Value, text, clearFirst, append);
                         UiaCall.ThrowIfAbandoned();
                         valPattern.SetValue(composed);
@@ -251,7 +259,7 @@ public sealed class PatternExecutor
                     catch (Exception ex) when (normMethod == "auto" && ex is not TimeoutException)
                     {
                         // Fall through to keyboard input when ValuePattern fails in auto mode. After a UIA timeout the
-                        // value may be set already, so nothing is typed.
+                        // value may be set already, or the application hangs, so nothing is typed.
                     }
 
                     // Outside the try: when Enter fails, the value is there already and must not be typed as well.
@@ -276,7 +284,7 @@ public sealed class PatternExecutor
                 throw NotFocused(entry, "is not keyboard-focusable");
             BringToFront(entry.Hwnd);
 
-            try { Focus(entry.Element); } catch { }
+            TryFocus(entry.Element);
             var focused = HasFocus(entry.Element);
 
             // Some controls take focus only when clicked; click once, then check again.
@@ -369,6 +377,8 @@ public sealed class PatternExecutor
         if (normDir is not ("up" or "down" or "left" or "right"))
             throw new ToolException(ErrorCodes.InvalidArgument, $"Invalid scroll direction '{direction}'. Expected up, down, left, or right.");
 
+        var steps = Math.Max(1, amount);
+        var done = 0;
         if (entry is not null && entry.Element.Patterns.Scroll.IsSupported)
         {
             try
@@ -386,23 +396,35 @@ public sealed class PatternExecutor
                     "down" => ScrollAmount.SmallIncrement,
                     _ => ScrollAmount.NoAmount
                 };
-                for (var i = 0; i < Math.Max(1, amount); i++)
+                for (; done < steps; done++)
                 {
                     UiaCall.ThrowIfAbandoned();
                     scrollPattern.Scroll(hAmount, vAmount);
                 }
                 return new ActionResult { Method = "ScrollPattern" };
             }
-            catch (Exception ex) when (ex is not TimeoutException) // after a UIA timeout it may have scrolled already
+            catch (Exception ex) when (ex is not (TimeoutException or OperationCanceledException)) // after a UIA timeout it may have scrolled already
             {
-                // Fall back to mouse wheel simulation.
+                // Fall back to mouse wheel simulation for the steps that are left.
             }
         }
 
+        try
+        {
+            return ScrollByWheel(entry, pointX, pointY, normDir, steps - done);
+        }
+        catch (ToolException ex) when (done > 0)
+        {
+            throw ex.AfterActing();
+        }
+    }
+
+    private ActionResult ScrollByWheel(RefEntry? entry, int? pointX, int? pointY, string direction, int clicks)
+    {
         int x, y;
         if (entry is not null)
         {
-            _windowEnumerator.FocusWindow(entry.Hwnd);
+            BringToFront(entry.Hwnd);
             EnsureBboxInCapturedFrame(entry);
             (x, y) = entry.Bbox.Center;
         }
@@ -416,7 +438,7 @@ public sealed class PatternExecutor
             throw new ToolException(ErrorCodes.InvalidArgument, "Either ref or point (x, y) is required for scroll.");
         }
 
-        _inputSimulator.ScrollWheel(x, y, normDir, Math.Max(1, amount));
+        Wheel(x, y, direction, clicks);
         return new ActionResult { Method = "SendInput" };
     }
 

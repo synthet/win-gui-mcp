@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using FlaUI.Core.Patterns;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
@@ -162,26 +163,48 @@ public sealed class ToolService
         GuardTarget(handle, allowSelf, "close_window");
         InputBoundary.ThrowIfBlocked((nint)handle);
 
-        var closedViaPattern = false;
-        try
-        {
-            var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
-            if (root is not null && root.Patterns.Window.IsSupported)
+        var method = CloseWith(
+            () =>
             {
-                var window = root.Patterns.Window.Pattern;
+                IWindowPattern? window;
+                try
+                {
+                    var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
+                    window = root is not null && root.Patterns.Window.IsSupported ? root.Patterns.Window.Pattern : null;
+                }
+                catch (TimeoutException)
+                {
+                    UiaCall.ThrowIfAbandoned();
+                    throw UiaSnapshotBuilder.NotAnswering(handle); // nothing was sent yet
+                }
+                if (window is null)
+                    return false;
                 UiaCall.ThrowIfAbandoned();
                 window.Close();
-                closedViaPattern = true;
-            }
-        }
-        catch { }
-
-        UiaCall.ThrowIfAbandoned(); // the catch above also swallows this one
-        if (!closedViaPattern)
-            NativeMethods.PostMessageW((nint)handle, NativeMethods.WM_CLOSE, 0, 0);
+                return true;
+            },
+            () => NativeMethods.PostMessageW((nint)handle, NativeMethods.WM_CLOSE, 0, 0));
 
         _session.TouchActivity();
-        return new { ok = true, handle, method = closedViaPattern ? "WindowPattern" : "WM_CLOSE" };
+        return new { ok = true, handle, method };
+    }
+
+    /// <summary>
+    /// Closes with <paramref name="byPattern"/>, or posts WM_CLOSE when the window does not support the pattern (false) or
+    /// refuses it. A UIA timeout is not caught: the application hangs, and the pattern may still close the window.
+    /// </summary>
+    internal static string CloseWith(Func<bool> byPattern, System.Action postClose)
+    {
+        try
+        {
+            if (byPattern())
+                return "WindowPattern";
+        }
+        catch (Exception ex) when (ex is not (TimeoutException or OperationCanceledException or ToolException)) { }
+
+        UiaCall.ThrowIfAbandoned();
+        postClose();
+        return "WM_CLOSE";
     }
 
     public object SetWindowState(int handle, string state, int? x = null, int? y = null, int? width = null, int? height = null, bool allowSelf = false)
