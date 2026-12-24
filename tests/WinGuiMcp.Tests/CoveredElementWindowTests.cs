@@ -65,7 +65,21 @@ public sealed class CoveredElementWindowTests
         var item = WpfItem(uia, app);
         Assert.Equal(app.Handle, PatternExecutor.ContainingWindow(item)); // why the window alone does not tell
 
-        Executor().Click(Entry(app.Handle, item), "right", 1);
+        // TEMPORARY: removed before the review.
+        var b = item.BoundingRectangle;
+        var pt = new System.Drawing.Point(b.X + b.Width / 2, b.Y + b.Height / 2);
+        var topw = NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = pt.X, Y = pt.Y }), NativeMethods.GA_ROOT);
+        NativeMethods.GetWindowRect(topw, out var tr);
+        var trace = new System.Text.StringBuilder($"main={app.Handle} top={topw} {tr.Left},{tr.Top} {tr.Width}x{tr.Height} item={b} pid={item.Properties.ProcessId.ValueOrDefault}/{Environment.ProcessId} rid={string.Join('.', item.Properties.RuntimeId.ValueOrDefault ?? [])}\n");
+        void Chain(string name, AutomationElement? e)
+        {
+            var w = uia.Automation.TreeWalkerFactory.GetRawViewWalker();
+            for (var i = 0; e is not null && i < 15; i++, e = w.GetParent(e))
+                trace.AppendLine($"{name}{i}: {e.Properties.ControlType.ValueOrDefault} '{e.Properties.Name.ValueOrDefault}' cls={e.Properties.ClassName.ValueOrDefault} h={e.Properties.NativeWindowHandle.ValueOrDefault} rid={string.Join('.', e.Properties.RuntimeId.ValueOrDefault ?? [])} box={e.Properties.BoundingRectangle.ValueOrDefault} same={uia.Automation.Compare(e, item)}");
+        }
+        try { Chain("item", item); Chain("point", uia.Automation.FromPoint(pt)); Chain("popup", uia.Automation.FromHandle(topw)); } catch (Exception ex) { trace.AppendLine(ex.ToString()); }
+        try { Executor().Click(Entry(app.Handle, item), "right", 1); }
+        catch (ToolException ex) { Assert.Fail(ex.Message + "\n" + trace); }
         Assert.Equal(3, _sent);
     });
 
