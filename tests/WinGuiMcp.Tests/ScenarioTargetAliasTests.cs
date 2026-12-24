@@ -133,6 +133,42 @@ public sealed class ScenarioTargetAliasTests
         Assert.Equal(0, _sent);
     }
 
+    /// <summary>wgui-81n4n: the tool does not read these arguments, so its keys go to the window in front.</summary>
+    [Theory]
+    [InlineData("hotkey", "ref")]
+    [InlineData("hotkey", "elementRef")]
+    [InlineData("hotkey", "element")]
+    [InlineData("hotkey", "sourceRef")]
+    [InlineData("hotkey", "x,y")]
+    [InlineData("HotKey", "ref")]
+    [InlineData("shortcut", "ref")]
+    [InlineData("press_key", "ref")]
+    [InlineData("press_key", "x,y")]
+    [InlineData("type_text", "sourceRef")]
+    [InlineData("type_text", "x,y")]
+    [InlineData("type_text", "startX,startY")]
+    [InlineData("send_keys", "x,y")]
+    public async Task KeysForTheWindowInFront_AreCheckedWhateverElseTheStepNames(string tool, string ignored)
+    {
+        foreach (var (window, process) in new[] { (Other, "other.exe"), (Restricted, "regedit.exe") })
+        {
+            var step = new JsonObject { ["keys"] = "a", ["key"] = "a", ["text"] = "a" };
+            foreach (var name in ignored.Split(','))
+                step[name] = ignored.Contains(',') ? 1 : RefIn(Allowed);
+            AssertRefused(await Run(tool, step, foreground: window), process);
+        }
+    }
+
+    [Fact]
+    public async Task TextForAnElement_PassesWhateverIsInFront()
+    {
+        var result = await Run("type_text", new JsonObject { ["text"] = "a", ["ref"] = RefIn(Allowed) }, foreground: Other);
+
+        Assert.False(result.GuardViolation, result.ErrorMessage);
+        Assert.Equal(ErrorCodes.ElementNotFound, result.ErrorCode); // from the tool: the element is made up
+        Assert.Equal(0, _sent);
+    }
+
     [Fact]
     public async Task TwoAliasesThatDisagree_AreRefused()
     {
