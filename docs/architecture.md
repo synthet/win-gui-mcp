@@ -201,7 +201,7 @@ Priority order for ref-based actions:
 | 2 | SendInput at bbox center | Pattern missing, or `source: cv` |
 | 3 | Never | `mouse_event`, `PostMessage` keyboard |
 
-Before SendInput: call `focus_window` on target HWND. Reconcile UIA bbox against DPI ([security.md](security.md) for multi-monitor hazards).
+Before SendInput: call `focus_window` on target HWND, then check that the element's window is on top at the point. Reconcile UIA bbox against DPI ([security.md](security.md) for multi-monitor hazards).
 
 Post-action: optional lightweight tree diff; emit `_warning` if no change ([errors.md](errors.md)). Warning emission is Phase 2; contract is defined in errors.md.
 

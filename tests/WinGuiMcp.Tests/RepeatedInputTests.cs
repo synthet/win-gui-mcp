@@ -30,6 +30,7 @@ public sealed class RepeatedInputTests : IDisposable
         {
             HasFocus = _ => hasFocus,
             BringToFront = _ => { },
+            TopWindowAt = (_, _) => FakeElement.Window,
             Wheel = (_, _, _, clicks) => { _wheel.Add(clicks); wheel?.Invoke(clicks); }
         };
 
@@ -195,12 +196,12 @@ public sealed class RepeatedInputTests : IDisposable
     }
 
     /// <summary>What the runtime makes of UIA_E_TIMEOUT when a COM call returns it.</summary>
-    private static Exception UiaTimeout() => System.Runtime.InteropServices.Marshal.GetExceptionForHR(unchecked((int)0x80131505))!;
+    internal static Exception UiaTimeout() => System.Runtime.InteropServices.Marshal.GetExceptionForHR(unchecked((int)0x80131505))!;
 
     /// <summary>A focusable element with ValuePattern, ScrollPattern and WindowPattern, behind the COM interfaces that FlaUI calls.</summary>
-    private sealed class FakeElement
+    internal sealed class FakeElement
     {
-        private const int ValuePattern = 10002, ScrollPattern = 10004, WindowPattern = 10009, EditControl = 50004, ControlTypeProperty = 30003, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, ValueProperty = 30045, ReadOnlyProperty = 30046;
+        private const int ValuePattern = 10002, ScrollPattern = 10004, WindowPattern = 10009, EditControl = 50004, ControlTypeProperty = 30003, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, EnabledProperty = 30010, OffscreenProperty = 30022, ValueProperty = 30045, ReadOnlyProperty = 30046;
 
         public System.Action OnFocus { get; set; } = () => { };
         public System.Action OnReadFocus { get; set; } = () => { };
@@ -213,7 +214,7 @@ public sealed class RepeatedInputTests : IDisposable
         public int Closed { get; private set; }
         public List<string> Written { get; } = [];
 
-        public RefEntry Entry(UIA3Automation automation)
+        public RefEntry Entry(UIA3Automation automation, int x = 10)
         {
             var value = ComStub.Create<IUIAutomationValuePattern>((method, args) =>
             {
@@ -244,7 +245,8 @@ public sealed class RepeatedInputTests : IDisposable
                     ControlTypeProperty => EditControl,
                     HasFocusProperty => ReadFocus(),
                     KeyboardFocusableProperty => true,
-                    ReadOnlyProperty => false,
+                    EnabledProperty => true,
+                    ReadOnlyProperty or OffscreenProperty => false,
                     ValueProperty => "old",
                     _ => automation.NotSupportedValue // also the window handle, so FlaUI focuses through SetFocus
                 },
@@ -254,11 +256,13 @@ public sealed class RepeatedInputTests : IDisposable
             // The desktop window: always there, and only its frame is read.
             return new RefEntry
             {
-                Ref = "w1e1", Hwnd = GetDesktopWindow(), Bbox = new Bbox(10, 10, 20, 20), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
+                Ref = "w1e1", Hwnd = Window, Bbox = new Bbox(x, 10, 20, 20), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
                 Element = new AutomationElement(new UIA3FrameworkAutomationElement(automation, native)),
                 Node = new UemNode { Ref = "w1e1", Source = "uia", Role = "Edit" }
             };
         }
+
+        public static nint Window { get; } = GetDesktopWindow();
 
         private object? GetWindowPattern(object window)
         {

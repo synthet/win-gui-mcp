@@ -121,7 +121,7 @@ public sealed class ErrorAfterActingTests : IDisposable
         using var edit = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, className: "EDIT");
         var inputs = 0;
         using var worker = new UiaDispatcher();
-        var service = CreateForElement(_ => { inputs++; return 1; }, hasFocus: false);
+        var service = CreateForElement(_ => { inputs++; return 1; }, hasFocus: false, edit.Handle);
         var target = await worker.InvokeAsync(() => service.Snapshot((int)edit.Handle, "window", "control", includeOffscreen: true).Tree.Ref);
 
         var ex = await Assert.ThrowsAsync<ToolException>(() => worker.InvokeAsync(() => service.TypeText("new", target, false, false, false, "keyboard")));
@@ -132,11 +132,11 @@ public sealed class ErrorAfterActingTests : IDisposable
     }
 
     /// <summary>Nothing reaches the desktop: <paramref name="send"/> replaces SendInput, and the window is not brought to the front.</summary>
-    private static ToolService CreateForElement(Func<NativeMethods.INPUT[], uint> send, bool hasFocus)
+    private static ToolService CreateForElement(Func<NativeMethods.INPUT[], uint> send, bool hasFocus, nint window = 0)
     {
         var windows = new WindowEnumerator();
         var input = new InputSimulator(send);
-        var executor = new PatternExecutor(input, windows) { HasFocus = _ => hasFocus, BringToFront = _ => { } };
+        var executor = new PatternExecutor(input, windows) { HasFocus = _ => hasFocus, BringToFront = _ => { }, TopWindowAt = (_, _) => window };
         return new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), executor, input, new WindowCapture());
     }
 
