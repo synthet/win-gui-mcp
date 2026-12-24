@@ -20,21 +20,7 @@ public sealed class ElementGoneTests
         return Assert.IsType<JsonElement>(result.StructuredContent);
     }
 
-    [Theory]
-    [InlineData("element-gone")]
-    [InlineData("element-hidden")]
-    public async Task APartOfTheName_CountsForGoneAsItDoesForExists(string condition)
-    {
-        using var window = new LabelWindow("Loading 45%");
-
-        Assert.True((await Wait(window.Handle, "element-exists", "Loading", 5000)).GetProperty("ok").GetBoolean());
-        var error = await Wait(window.Handle, condition, "Loading", 300);
-
-        Assert.Equal(ErrorCodes.Timeout, error.GetProperty("code").GetString());
-        Assert.Contains("Loading 45%", error.GetProperty("message").GetString());
-    }
-
-    /// <summary>A short name is part of many others. Once the element itself was seen, only that name counts.</summary>
+    /// <summary>A short name is part of many others, so only the exact one counts.</summary>
     [Fact]
     public async Task AnElementThatDisappears_IsGoneAlthoughAnotherNameContainsItsName()
     {

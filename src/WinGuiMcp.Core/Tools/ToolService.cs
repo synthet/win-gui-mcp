@@ -781,7 +781,6 @@ public sealed class ToolService
         var readiness = new FileReadiness();
         var stopwatch = Stopwatch.StartNew();
         var delayMs = 50;
-        var gone = new GoneSearch();
         while (stopwatch.ElapsedMilliseconds <= timeoutMs)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -800,7 +799,7 @@ public sealed class ToolService
                     throw new ToolException(ErrorCodes.WindowGone, "Window closed while waiting.");
                 try
                 {
-                    var outcome = await Dispatcher.InvokeAsync(() => EvaluateWaitCondition(handle, condition, target, gone), cancellationToken);
+                    var outcome = await Dispatcher.InvokeAsync(() => EvaluateWaitCondition(handle, condition, target), cancellationToken);
                     if (outcome is not null)
                     {
                         if (RefFormat.IsValid(outcome.Value.Ref)) return new { ok = true, outcome.Value.Ref, elapsedMs = (int)stopwatch.ElapsedMilliseconds };
@@ -814,21 +813,10 @@ public sealed class ToolService
             await Task.Delay(Math.Min(delayMs, remaining), cancellationToken);
             delayMs = Math.Min(delayMs * 2, 500);
         }
-        var still = gone.StillThere is null ? "" : $" Still on screen: \"{gone.StillThere}\".";
-        throw new ToolException(ErrorCodes.Timeout, $"wait_for timed out after {timeoutMs} ms.{still}", osLevel ? null : RelatedWindows.Explain(handle));
+        throw new ToolException(ErrorCodes.Timeout, $"wait_for timed out after {timeoutMs} ms.", osLevel ? null : RelatedWindows.Explain(handle));
     }
 
-    /// <summary>What one wait for an element to disappear has learned so far.</summary>
-    private sealed class GoneSearch
-    {
-        /// <summary>An element with exactly the target name was seen, so from then on names that only contain it do not count.</summary>
-        public bool SeenExactly;
-
-        /// <summary>The element that the last search still found.</summary>
-        public string? StillThere;
-    }
-
-    private (string Ref, string Role, string? Name)? EvaluateWaitCondition(int handle, string condition, string? target, GoneSearch gone)
+    private (string Ref, string Role, string? Name)? EvaluateWaitCondition(int handle, string condition, string? target)
     {
         UiaCall.SetTarget(handle);
         return condition switch
@@ -839,7 +827,8 @@ public sealed class ToolService
             "element-exists" => FindForWait(handle, target, requireEnabled: false, requireVisible: false),
             "element-enabled" => FindForWait(handle, target, requireEnabled: true, requireVisible: false),
             "text-visible" => FindForWait(handle, target, requireEnabled: false, requireVisible: true),
-            "element-gone" or "element-hidden" => FindGoneForWait(handle, target, gone),
+            "element-gone" => FindGoneForWait(handle, target),
+            "element-hidden" => FindGoneForWait(handle, target),
             "value-equals" => FindValueEqualsForWait(handle, target),
             _ => throw new ToolException(ErrorCodes.InvalidArgument, $"Unknown condition: {condition}")
         };
@@ -869,7 +858,9 @@ public sealed class ToolService
         var match = root.FindFirstDescendant(cf.ByName(target).Or(cf.ByAutomationId(target)));
         if (match is null)
         {
-            match = root.FindAllDescendants().FirstOrDefault(e => MatchesPartly(e, target));
+            match = root.FindAllDescendants().FirstOrDefault(e =>
+                SafeProbe(() => e.Name?.Contains(target, StringComparison.OrdinalIgnoreCase) == true) ||
+                SafeProbe(() => e.AutomationId?.Contains(target, StringComparison.OrdinalIgnoreCase) == true));
         }
 
         if (match is null)
@@ -897,54 +888,30 @@ public sealed class ToolService
         }
     }
 
-    /// <summary>The fallback of element waits when no element has exactly the target as its name or AutomationId.</summary>
-    private static bool MatchesPartly(AutomationElement element, string target) =>
-        SafeProbe(() => element.Name?.Contains(target, StringComparison.OrdinalIgnoreCase) == true) ||
-        SafeProbe(() => element.AutomationId?.Contains(target, StringComparison.OrdinalIgnoreCase) == true);
-
-    /// <summary>Null, so the wait goes on, unless a search that ran to its end found no matching element on screen.</summary>
-    private (string Ref, string Role, string? Name)? FindGoneForWait(int handle, string? target, GoneSearch gone)
+    /// <summary>Null, so the wait goes on, unless a search that ran to its end found no such element on screen.</summary>
+    private (string Ref, string Role, string? Name)? FindGoneForWait(int handle, string? target)
     {
         if (string.IsNullOrWhiteSpace(target))
             throw new ToolException(ErrorCodes.InvalidArgument, "target is required for this condition.");
 
-        gone.StillThere = null;
         try
         {
             var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
             if (root is not null)
             {
                 var cf = _snapshotBuilder.Automation.ConditionFactory;
-                var matches = root.FindAllDescendants(cf.ByName(target).Or(cf.ByAutomationId(target)));
-                gone.SeenExactly |= matches.Length > 0;
-                if (!gone.SeenExactly)
-                    matches = [.. root.FindAllDescendants().Where(e => Exists(() => MatchesPartly(e, target)))];
-
-                var left = matches.FirstOrDefault(e => Exists(() => !SafeProbe(() => e.IsOffscreen)));
-                if (left is null)
+                var match = root.FindFirstDescendant(cf.ByName(target).Or(cf.ByAutomationId(target)));
+                if (match is null || match.IsOffscreen)
                     return ("gone", "Element", target);
-                Exists(() => { gone.StillThere = left.Name; return true; });
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The window hangs or closed halfway through. Only a closed one proves anything, and the wait checks for that.
+            // No answer proves nothing: the window may hang, or the element was just replaced by a new one. The wait
+            // looks again, and sees for itself when the window has closed.
         }
 
         return null;
-    }
-
-    /// <summary>False when the element vanished before <paramref name="probe"/> could read it.</summary>
-    private static bool Exists(Func<bool> probe)
-    {
-        try
-        {
-            return probe();
-        }
-        catch (System.Runtime.InteropServices.COMException ex) when ((uint)ex.HResult == FlaUI.Core.Tools.Com.UIA_E_ELEMENTNOTAVAILABLE)
-        {
-            return false;
-        }
     }
 
     private (string Ref, string Role, string? Name)? FindValueEqualsForWait(int handle, string? target)
