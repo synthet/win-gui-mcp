@@ -19,7 +19,7 @@ The two most useful sources are [Hybrid-Computer-Use](https://github.com/microso
 | Defect | Lesson from | Fix |
 |---|---|---|
 | `includeSnapshot` was ignored for keys, coordinates and text without a `ref` | HCU reports a result for every kind of action | [#64](https://github.com/synthet/win-gui-mcp/pull/64) |
-| `element-gone` succeeded for a hung window and for partial names | [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/docs/solutions/runtime-errors/a-wait-for-closed-right-after-the-opener-is-satisfied-falsely.md#L28): "not visible yet" and "closed" are different states | [#63](https://github.com/synthet/win-gui-mcp/pull/63), `wgui-z02va` |
+| `element-gone` succeeded for a hung window | [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/docs/solutions/runtime-errors/a-wait-for-closed-right-after-the-opener-is-satisfied-falsely.md#L28): "not visible yet" and "closed" are different states | [#63](https://github.com/synthet/win-gui-mcp/pull/63), `wgui-z02va` |
 | Snapshots hid what they could not read, and a failed password check counted as "not a password" | [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/docs/ARCHITECTURE.md#L96) marks incomplete reads | [#65](https://github.com/synthet/win-gui-mcp/pull/65) |
 | Refs replaced by a newer snapshot were "not found" without `stale` | [agent-browser](https://github.com/vercel-labs/agent-browser/blob/335ab46ba904ae5f899f7024edbcd93d2464e705/skill-data/core/references/snapshot-refs.md#L104) never reuses an old ref and names the removed ones | [#66](https://github.com/synthet/win-gui-mcp/pull/66), `wgui-9c1tl` |
 
@@ -31,6 +31,8 @@ Still open, and each needs a decision:
 | Snapshots read the tree without a cache. `CreateCacheRequest` in `UiaSnapshotBuilder.cs` has no caller | Measure first, see below |
 | A coordinate click with `handle` does not check which window lies under the point ([tools.md](../tools.md#click)) | Refuse it, as [#61](https://github.com/synthet/win-gui-mcp/pull/61) does for refs. Popups of the window must stay allowed |
 | `find_element` returns the first of several matches without saying so | Add a match count to the result |
+| `element-gone` needs the exact name, while `element-exists` accepts a part of it. So `Loading` is "gone" while `Loading 45%` is on screen | The owner kept exact names on 2026-12-24, because partial ones cause false timeouts. An explicit match option could serve both |
+| Refs of a closed window are not dropped: `SnapshotSession.RemoveWindow` has no caller | Where to call it |
 
 **About the cache.** [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L108) measured 2.69x for one Explorer window, but a slowdown for [classic Notepad](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L109). [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/UiaSnapshotCache.cs#L98) reads node by node, because one request for a whole subtree kept LibreOffice Calc busy for a long time. So benchmark small and large windows before and after. `IsPassword` and the pattern states must be part of the cache request before it is used.
 
