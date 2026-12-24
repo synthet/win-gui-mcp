@@ -97,7 +97,7 @@ Each node in a snapshot tree conforms to this shape:
     "states": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "e.g. focused, selected, expanded, collapsed, offscreen"
+      "description": "e.g. focused, selected, expanded, collapsed, offscreen, truncated, incomplete"
     },
     "patterns": {
       "type": "array",
@@ -149,7 +149,7 @@ Each node in a snapshot tree conforms to this shape:
 | Supported patterns | `patterns` | Listed by name |
 | BoundingRectangle | *(server only)* | Never sent to agent |
 
-Values and pattern values are omitted for protected (`IsPassword`) controls.
+Values and pattern values are omitted for protected (`IsPassword`) controls, and for controls whose `IsPassword` cannot be read.
 
 ### CV nodes (Phase 3)
 
@@ -195,6 +195,7 @@ Applied during UIA tree walk before serialization:
 | No name, no automationId, no patterns, not a known interactive type | Exclude |
 | Duplicate sibling nodes (same name + role + automationId) | Keep first; log warning |
 | Depth exceeds server max (default 32) | Truncate; append `states: ["truncated"]` on parent |
+| Children could not be read, or a child was dropped because reading it failed | Append `states: ["incomplete"]` on parent. Something may be missing below it, so do not take a missing element there as proof that it does not exist |
 
 **Interactive types always kept:** Button, CheckBox, ComboBox, Edit, Hyperlink, ListItem, MenuItem, RadioButton, Slider, Spinner, TabItem, TreeItem, DataItem, Document, and types exposing Invoke, Value, Toggle, Selection, or ExpandCollapse patterns.
 
