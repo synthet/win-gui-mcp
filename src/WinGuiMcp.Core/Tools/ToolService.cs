@@ -793,6 +793,8 @@ public sealed class ToolService
             }
             else
             {
+                if (condition is "element-gone" or "element-hidden" && !NativeMethods.IsWindow(handle))
+                    return new { ok = true, condition, target, elapsedMs = (int)stopwatch.ElapsedMilliseconds };
                 if (condition != "window-closed" && !NativeMethods.IsWindow(handle))
                     throw new ToolException(ErrorCodes.WindowGone, "Window closed while waiting.");
                 try
@@ -886,26 +888,28 @@ public sealed class ToolService
         }
     }
 
+    /// <summary>Null, so the wait goes on, unless a search that ran to its end found no such element on screen.</summary>
     private (string Ref, string Role, string? Name)? FindGoneForWait(int handle, string? target)
     {
         if (string.IsNullOrWhiteSpace(target))
             throw new ToolException(ErrorCodes.InvalidArgument, "target is required for this condition.");
 
-        FlaUI.Core.AutomationElements.AutomationElement? root;
         try
         {
-            root = _snapshotBuilder.Automation.FromHandle((nint)handle);
-            if (root is null) return ("gone", "Element", target);
+            var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
+            if (root is not null)
+            {
+                var cf = _snapshotBuilder.Automation.ConditionFactory;
+                var match = root.FindFirstDescendant(cf.ByName(target).Or(cf.ByAutomationId(target)));
+                if (match is null || match.IsOffscreen)
+                    return ("gone", "Element", target);
+            }
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return ("gone", "Element", target);
+            // No answer proves nothing: the window may hang, or the element was just replaced by a new one. The wait
+            // looks again, and sees for itself when the window has closed.
         }
-
-        var cf = _snapshotBuilder.Automation.ConditionFactory;
-        var match = root.FindFirstDescendant(cf.ByName(target).Or(cf.ByAutomationId(target)));
-        if (match is null || match.IsOffscreen)
-            return ("gone", "Element", target);
 
         return null;
     }
