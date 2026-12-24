@@ -195,7 +195,7 @@ Applied during UIA tree walk before serialization:
 | No name, no automationId, no patterns, not a known interactive type | Exclude |
 | Duplicate sibling nodes (same name + role + automationId) | Keep first; log warning |
 | Depth exceeds server max (default 32) | Truncate; append `states: ["truncated"]` on parent |
-| Children could not be read, or a child was dropped because reading it failed | Append `states: ["incomplete"]` on parent. Something may be missing below it, so do not take a missing element there as proof that it does not exist |
+| The children of an element could not be read, also when the element itself was left out for that reason | Append `states: ["incomplete"]` on parent. Something may be missing below it, so do not take a missing element there as proof that it does not exist. A failed read of a single property, such as the name, is not marked |
 
 **Interactive types always kept:** Button, CheckBox, ComboBox, Edit, Hyperlink, ListItem, MenuItem, RadioButton, Slider, Spinner, TabItem, TreeItem, DataItem, Document, and types exposing Invoke, Value, Toggle, Selection, or ExpandCollapse patterns.
 
