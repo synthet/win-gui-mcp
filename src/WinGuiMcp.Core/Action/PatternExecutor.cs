@@ -22,7 +22,7 @@ public sealed class PatternExecutor
     internal Action<int, int, string, int> Wheel { get; init; }
     internal Func<int, int, nint> TopWindowAt { get; init; } = (x, y) => Root(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y }));
     internal Func<AutomationElement, nint> WindowOf { get; init; } = ContainingWindow;
-    internal Func<RefEntry, nint, int, int, bool> IsInPopup { get; init; } = IsShownInPopup;
+    internal Func<RefEntry, nint, int, int, bool> IsInPopup { get; init; } = ShowsElementAt;
 
     public PatternExecutor(
         InputSimulator inputSimulator,
@@ -548,9 +548,10 @@ public sealed class PatternExecutor
 
     /// <summary>
     /// True when a popup of the application shows the element itself at that point. WPF lists the items of an open
-    /// drop-down under the main window, so <see cref="ContainingWindow"/> does not find the popup. A UIA timeout is not caught.
+    /// drop-down under the main window, so <see cref="ContainingWindow"/> does not find the popup. In the popup's own tree
+    /// each item is there a second time, with another id. A UIA timeout is not caught.
     /// </summary>
-    private static bool IsShownInPopup(RefEntry entry, nint popup, int x, int y)
+    internal static bool ShowsElementAt(RefEntry entry, nint popup, int x, int y)
     {
         try
         {
@@ -563,19 +564,29 @@ public sealed class PatternExecutor
             var automation = entry.Element.Automation;
             var walker = automation.TreeWalkerFactory.GetRawViewWalker();
             var current = automation.FromPoint(new System.Drawing.Point(x, y));
+            var twin = false;
             for (var depth = 0; current is not null && depth < 64; depth++)
             {
                 if (automation.Compare(current, entry.Element))
                     return true;
-                // The edge of a window: UIA lists a dialog under its owner, but the owner is not what it shows.
+                // The edge of a window. Go no further: UIA lists a dialog under its owner, but the dialog does not show
+                // the owner. A twin counts only in a WPF popup, because a dialog can have the same button at the same place.
                 if (current.Properties.NativeWindowHandle.TryGetValue(out var hwnd) && hwnd != 0)
-                    return false;
+                    return twin && hwnd == popup
+                        && current.Properties.FrameworkId.ValueOrDefault == "WPF" && current.Properties.ClassName.ValueOrDefault == "Popup";
+                twin |= IsTwin(current, entry.Element);
                 current = walker.GetParent(current);
             }
         }
         catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
         return false;
     }
+
+    private static bool IsTwin(AutomationElement a, AutomationElement b) =>
+        a.Properties.BoundingRectangle.TryGetValue(out var box) && !box.IsEmpty && b.Properties.BoundingRectangle.TryGetValue(out var other) && box == other
+        && a.Properties.ControlType.ValueOrDefault == b.Properties.ControlType.ValueOrDefault
+        && a.Properties.ClassName.ValueOrDefault == b.Properties.ClassName.ValueOrDefault
+        && a.Properties.Name.ValueOrDefault == b.Properties.Name.ValueOrDefault;
 
     private static nint Root(nint window) => NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT) is var root && root != 0 ? root : window;
 

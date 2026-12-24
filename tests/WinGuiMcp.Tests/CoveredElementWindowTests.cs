@@ -52,6 +52,8 @@ public sealed class CoveredElementWindowTests
         Assert.NotNull(item);
         Assert.Equal("item", item.Name);
         Assert.Equal(list.Handle, PatternExecutor.ContainingWindow(item));
+        var box = item.BoundingRectangle;
+        Assert.True(PatternExecutor.ShowsElementAt(Entry(target.Handle, item), list.Handle, box.X + box.Width / 2, box.Y + box.Height / 2));
 
         Executor().Click(Entry(target.Handle, item), "right", 1);
         Assert.Equal(3, _sent);
@@ -61,25 +63,11 @@ public sealed class CoveredElementWindowTests
     [Fact]
     public void AnItemOfAnOpenWpfDropDown_IsClicked() => Run(uia =>
     {
-        using var app = new WpfDropDown();
+        using var app = new WpfTestWindow();
         var item = WpfItem(uia, app);
         Assert.Equal(app.Handle, PatternExecutor.ContainingWindow(item)); // why the window alone does not tell
 
-        // TEMPORARY: removed before the review.
-        var b = item.BoundingRectangle;
-        var pt = new System.Drawing.Point(b.X + b.Width / 2, b.Y + b.Height / 2);
-        var topw = NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = pt.X, Y = pt.Y }), NativeMethods.GA_ROOT);
-        NativeMethods.GetWindowRect(topw, out var tr);
-        var trace = new System.Text.StringBuilder($"main={app.Handle} top={topw} {tr.Left},{tr.Top} {tr.Width}x{tr.Height} item={b} pid={item.Properties.ProcessId.ValueOrDefault}/{Environment.ProcessId} rid={string.Join('.', item.Properties.RuntimeId.ValueOrDefault ?? [])}\n");
-        void Chain(string name, AutomationElement? e)
-        {
-            var w = uia.Automation.TreeWalkerFactory.GetRawViewWalker();
-            for (var i = 0; e is not null && i < 15; i++, e = w.GetParent(e))
-                trace.AppendLine($"{name}{i}: {e.Properties.ControlType.ValueOrDefault} '{e.Properties.Name.ValueOrDefault}' cls={e.Properties.ClassName.ValueOrDefault} h={e.Properties.NativeWindowHandle.ValueOrDefault} rid={string.Join('.', e.Properties.RuntimeId.ValueOrDefault ?? [])} box={e.Properties.BoundingRectangle.ValueOrDefault} same={uia.Automation.Compare(e, item)}");
-        }
-        try { Chain("item", item); Chain("point", uia.Automation.FromPoint(pt)); Chain("popup", uia.Automation.FromHandle(topw)); } catch (Exception ex) { trace.AppendLine(ex.ToString()); }
-        try { Executor().Click(Entry(app.Handle, item), "right", 1); }
-        catch (ToolException ex) { Assert.Fail(ex.Message + "\n" + trace); }
+        Executor().Click(Entry(app.Handle, item), "right", 1);
         Assert.Equal(3, _sent);
     });
 
@@ -87,7 +75,7 @@ public sealed class CoveredElementWindowTests
     [Fact]
     public void AWindowUnderItsOwnDropDown_IsNotClicked() => Run(uia =>
     {
-        using var app = new WpfDropDown();
+        using var app = new WpfTestWindow();
         WpfItem(uia, app);
 
         var ex = Assert.Throws<ToolException>(() => Executor().Click(Entry(app.Handle, uia.Automation.FromHandle(app.Handle)), "right", 1));
@@ -96,15 +84,43 @@ public sealed class CoveredElementWindowTests
         Assert.Equal(0, _sent);
     });
 
+    /// <summary>Only a drop-down shows the element a second time. A dialog has a button of its own.</summary>
+    [Fact]
+    public void AButtonUnderADialogWithTheSameButton_IsNotClicked() => Run(uia =>
+    {
+        using var app = new WpfTestWindow(dialog: true);
+        var ok = uia.Automation.ConditionFactory.ByName("OK");
+        AutomationElement? button = null, twin = null;
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            button = uia.Automation.FromHandle(app.Handle).FindFirstChild(ok);
+            twin = uia.Automation.FromHandle(app.Dialog).FindFirstChild(ok);
+            return button is not null && twin is not null && button.BoundingRectangle == twin.BoundingRectangle && TopAt(button) == app.Dialog;
+        }, TimeSpan.FromSeconds(5)), "The dialog did not cover the button.");
+        Assert.Equal(app.Handle, PatternExecutor.ContainingWindow(button!));
+
+        var ex = Assert.Throws<ToolException>(() => Executor().Click(Entry(app.Handle, button!), "right", 1));
+
+        Assert.Equal(ErrorCodes.VisibilityMismatch, ex.Error.Code);
+        Assert.Contains("WinGuiMcp dialog", ex.Message);
+        Assert.Equal(0, _sent);
+    });
+
+    private static nint TopAt(AutomationElement element)
+    {
+        var box = element.BoundingRectangle;
+        return NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = box.X + box.Width / 2, Y = box.Y + box.Height / 2 }), NativeMethods.GA_ROOT);
+    }
+
     /// <summary>An item near the centre of the window, once the list is on the screen.</summary>
-    private static AutomationElement WpfItem(UiaSnapshotBuilder uia, WpfDropDown app)
+    private static AutomationElement WpfItem(UiaSnapshotBuilder uia, WpfTestWindow app)
     {
         for (var i = 0; i < 100; i++)
         {
             var item = uia.Automation.FromHandle(app.Handle).FindFirstDescendant(uia.Automation.ConditionFactory.ByName("item 3"));
-            if (item is not null && item.BoundingRectangle is { IsEmpty: false } box)
+            if (item is not null && item.BoundingRectangle is { IsEmpty: false })
             {
-                var top = NativeMethods.GetAncestor(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = box.X + box.Width / 2, Y = box.Y + box.Height / 2 }), NativeMethods.GA_ROOT);
+                var top = TopAt(item);
                 NativeMethods.GetWindowThreadProcessId(top, out var pid);
                 if (top != app.Handle && pid == Environment.ProcessId)
                     return item;
