@@ -110,11 +110,23 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         foreach (var (xk, yk) in new[] { ("x", "y"), ("startX", "startY"), ("endX", "endY") })
             if (ScenarioExpression.TryNum(a[xk], out var x) && ScenarioExpression.TryNum(a[yk], out var y))
                 owners.Add(OwnerAtPoint((int)x, (int)y));
-        if (owners.Count == 0)
-            owners.Add(ForegroundOwner()); // keyboard input without a target goes to the foreground
+        if (owners.Count == 0 || SendsKeysToForeground(tool, a))
+            owners.Add(ForegroundOwner());
 
         foreach (var owner in owners)
             TargetGuard.EnsureWindowAllowed(step.Target, owner, step.Name);
+    }
+
+    /// <summary>
+    /// Whether a keyboard tool was given none of the window arguments that it reads. The step may still name a window in
+    /// an argument that the tool ignores, and that window does not get the keys.
+    /// </summary>
+    private static bool SendsKeysToForeground(string tool, JsonObject args)
+    {
+        var typesText = tool.Equals("type_text", StringComparison.OrdinalIgnoreCase);
+        if (!typesText && !tool.Equals("hotkey", StringComparison.OrdinalIgnoreCase) && !tool.Equals("press_key", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return !ScenarioExpression.TryNum(args["handle"], out _) && !(typesText && args["ref"]?.ToString() is { Length: > 0 });
     }
 
     private JsonNode CaptureToFile(StepInvocation step, string outputPath)
