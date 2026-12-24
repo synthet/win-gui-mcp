@@ -31,6 +31,11 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
     /// <summary>Absolute scenario screenshot paths must lie inside this folder.</summary>
     public string CaptureRoot { get; init; } = CapturePaths.DefaultRoot;
 
+    // Replaced by tests, which must not depend on the windows of the desktop.
+    internal Func<nint, WindowOwner> OwnerOf { get; init; } = WindowOwnership.Describe;
+    internal Func<int, int, WindowOwner> OwnerAtPoint { get; init; } = WindowOwnership.AtPoint;
+    internal Func<WindowOwner> ForegroundOwner { get; init; } = WindowOwnership.Foreground;
+
     public string Namespace => "";
 
     public StepDescriptor? Describe(string name)
@@ -88,25 +93,25 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
 
     private void Guard(StepInvocation step)
     {
-        var a = step.Args;
-        if (step.Name == "launch_app")
+        // What the dispatcher will act on: any other reading of the step would leave an alias unchecked.
+        var (tool, a) = ToolCatalogRegistry.ResolveToolAndArguments(step.Name, step.Args);
+        if (tool.Equals("launch_app", StringComparison.OrdinalIgnoreCase))
         {
             TargetGuard.EnsureLaunchAllowed(step.Target, a["path"]?.ToString(), a["appUserModelId"]?.ToString(), step.Name);
             return;
         }
 
         var owners = new List<WindowOwner>();
-        foreach (var key in new[] { "handle", "hwnd", "windowHandle" })
-            if (ScenarioExpression.TryNum(a[key], out var h))
-                owners.Add(WindowOwnership.Describe((nint)(long)h));
+        if (ScenarioExpression.TryNum(a["handle"], out var h))
+            owners.Add(OwnerOf((nint)(long)h));
         foreach (var key in new[] { "ref", "sourceRef", "targetRef" })
             if (a[key]?.ToString() is { Length: > 0 } r)
-                owners.Add(WindowOwnership.Describe(_session.GetHandle(RefFormat.Parse(r).WindowIndex)));
+                owners.Add(OwnerOf(_session.GetHandle(RefFormat.Parse(r).WindowIndex)));
         foreach (var (xk, yk) in new[] { ("x", "y"), ("startX", "startY"), ("endX", "endY") })
             if (ScenarioExpression.TryNum(a[xk], out var x) && ScenarioExpression.TryNum(a[yk], out var y))
-                owners.Add(WindowOwnership.AtPoint((int)x, (int)y));
+                owners.Add(OwnerAtPoint((int)x, (int)y));
         if (owners.Count == 0)
-            owners.Add(WindowOwnership.Foreground()); // keyboard input without a target goes to the foreground
+            owners.Add(ForegroundOwner()); // keyboard input without a target goes to the foreground
 
         foreach (var owner in owners)
             TargetGuard.EnsureWindowAllowed(step.Target, owner, step.Name);
