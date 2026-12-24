@@ -131,6 +131,34 @@ public sealed class ErrorAfterActingTests : IDisposable
         Assert.True(ex.Error.Details!["outcomeUnknown"] is true);
     }
 
+    [Theory]
+    [InlineData("press_key")]
+    [InlineData("type_text")]
+    [InlineData("click")]
+    public async Task IncludeSnapshotWithoutARef_ReturnsTheWindowThatGotTheInput(string tool)
+    {
+        using var edit = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, className: "EDIT");
+        using var worker = new UiaDispatcher();
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(_ => 1);
+        var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
+        {
+            Foreground = () => edit.Handle,
+            WindowUnder = (_, _) => edit.Handle
+        };
+
+        var result = Assert.IsType<Dictionary<string, object?>>(await worker.InvokeAsync(() => tool switch
+        {
+            "press_key" => service.PressKey("Tab", null, 1, includeSnapshot: true),
+            "type_text" => service.TypeText("a", null, false, false, includeSnapshot: true),
+            _ => service.Click(null, 5, 5, "left", 1, includeSnapshot: true)
+        }));
+
+        var snapshot = Assert.IsType<SnapshotEnvelope>(result["snapshotDelta"]);
+        Assert.Equal((int)edit.Handle, snapshot.Handle);
+        Assert.Equal("Edit", await worker.InvokeAsync(() => service.GetProperties(snapshot.Tree.Ref).Role)); // the new ref works
+    }
+
     /// <summary>Nothing reaches the desktop: <paramref name="send"/> replaces SendInput, and the window is not brought to the front.</summary>
     private static ToolService CreateForElement(Func<NativeMethods.INPUT[], uint> send, bool hasFocus)
     {
