@@ -316,7 +316,7 @@ public sealed class PatternExecutor
             if (clearFirst)
                 _inputSimulator.SelectAll(front);
             _inputSimulator.TypeUnicode(text, front);
-            var arrived = CheckTyped(field, text);
+            var arrived = CheckTyped(field, text, clearFirst);
             return new ActionResult { Method = "SendInput", Verified = arrived, Submitted = submit ? TrySubmit(entry) : null };
         }
 
@@ -327,7 +327,7 @@ public sealed class PatternExecutor
             _inputSimulator.SelectAll(receiver);
 
         _inputSimulator.TypeUnicode(text, receiver);
-        var verified = CheckTyped(focusedField, text);
+        var verified = CheckTyped(focusedField, text, clearFirst);
         var submitted = submit && _inputSimulator.Foreground() == receiver;
         if (submitted)
             _inputSimulator.SendEnter();
@@ -339,7 +339,7 @@ public sealed class PatternExecutor
 
     /// <summary>
     /// The focused field and its value before typing; null when the text cannot be checked. Never a password field. Reading is
-    /// only a help here, so no failure stops the typing.
+    /// only a help here, so an error does not stop the typing (a call that never returns still runs into its deadline).
     /// </summary>
     private (AutomationElement Element, string Before)? FieldToCheck(nint window, string text)
     {
@@ -365,46 +365,52 @@ public sealed class PatternExecutor
     /// Waits until the field holds the typed text. True when it does, null when the field does not tell. Runs before Enter, so
     /// that a wrong text is not submitted. A UIA timeout is not caught: the application hangs, so nothing may follow.
     /// </summary>
-    private bool? CheckTyped((AutomationElement Element, string Before)? field, string text)
+    private bool? CheckTyped((AutomationElement Element, string Before)? field, string text, bool cleared)
     {
         if (field is not var (element, before))
             return null;
 
-        // A wrong text is final once it has stopped changing. The limits stay well below the 15 s a call may be silent.
-        const int stepMs = 50, unknownQuietMs = 300, mismatchQuietMs = 2000, giveUpMs = 8000;
+        // A result is final once the field has stopped changing. The limits stay well below the 15 s a call may be silent.
+        const int stepMs = 50, unknownQuietMs = 1000, wrongQuietMs = 2000, giveUpMs = 8000;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         string? last = null;
+        var sawWrongText = false;
         for (int waited = 0, quiet = 0; ; waited += stepMs, quiet += stepMs)
         {
-            string after;
-            try
-            {
-                if (!HasFocus(element))
-                    return null; // the text may have moved the focus on
-                after = element.Patterns.Value.Pattern.Value.Value ?? string.Empty;
-            }
-            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
-            {
-                return null;
-            }
-
+            var after = ReadIfFocused(element);
+            if (after is null)
+                return sawWrongText ? throw WrongText(text, last!) : null;
             if (after != last)
                 (last, quiet) = (after, 0);
-            var result = TypedText.Compare(before, after, text);
+
+            var result = TypedText.Compare(before, after, text, cleared);
             if (result == TypedTextResult.Arrived)
                 return true;
-            var final = quiet >= (result == TypedTextResult.Unknown ? unknownQuietMs : mismatchQuietMs);
-            if (final || waited >= giveUpMs || clock.ElapsedMilliseconds >= giveUpMs)
-            {
-                if (result == TypedTextResult.Unknown)
-                    return null;
-                throw new ToolException(ErrorCodes.TextMismatch,
-                    "The field does not hold the text as it was typed. Characters were lost or mixed up, or the application changed them. Enter was not sent.",
-                    new Dictionary<string, object?> { ["typedLength"] = text.Length, ["fieldLength"] = after.Length });
-            }
+            sawWrongText |= result == TypedTextResult.Mismatch;
+            if (quiet >= (result == TypedTextResult.Unknown ? unknownQuietMs : wrongQuietMs) || waited >= giveUpMs || clock.ElapsedMilliseconds >= giveUpMs)
+                return result == TypedTextResult.Unknown && !sawWrongText ? null : throw WrongText(text, after);
             Wait(stepMs);
         }
     }
+
+    /// <summary>Null when the text may have moved the focus on, the field has become a password field or cannot be read.</summary>
+    private string? ReadIfFocused(AutomationElement element)
+    {
+        try
+        {
+            return HasFocus(element) && !Perception.UiaSnapshotBuilder.IsPassword(element)
+                ? element.Patterns.Value.Pattern.Value.Value ?? string.Empty
+                : null;
+        }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
+        {
+            return null;
+        }
+    }
+
+    private static ToolException WrongText(string typed, string field) => new(ErrorCodes.TextMismatch,
+        "The field does not hold the text as it was typed. Characters were lost or mixed up, or the application changed them. Enter was not sent.",
+        new Dictionary<string, object?> { ["typedLength"] = typed.Length, ["fieldLength"] = field.Length });
 
     /// <summary>ValuePattern value for type_text: replace, unless <paramref name="append"/> (and not <paramref name="clearFirst"/>).</summary>
     internal static string ComposeValue(string? current, string text, bool clearFirst, bool append) =>

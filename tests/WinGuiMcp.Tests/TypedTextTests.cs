@@ -49,9 +49,81 @@ public sealed class TypedTextTests
     public void Mismatch(string before, string after) => Assert.Equal(TypedTextResult.Mismatch, TypedText.Compare(before, after, Typed));
 
     [Theory]
+    [InlineData(Typed + "\n", Typed + "\nWinGuiMcp sve gate", Typed)]
+    [InlineData("yes ", "yes ys", "yes")]
+    [InlineData("yes now", "yes ys", "yes")] // "now" was selected
+    [InlineData("git status; ", "git status; git sttus", "git status")]
+    [InlineData("save the file now", "save the file sve", "save")]
+    public void Mismatch_WhenOnlyTheOldCopyIsRight(string before, string after, string typed) =>
+        Assert.Equal(TypedTextResult.Mismatch, TypedText.Compare(before, after, typed));
+
+    [Theory]
+    [InlineData("", "W")]
+    [InlineData("", "WinGuiMcp")]
+    [InlineData(Typed + "\n", Typed + "\nW")] // the old copy does not count
+    [InlineData("WinGuiMcp", "WinG")] // replaced
+    public void Incomplete(string before, string after) => Assert.Equal(TypedTextResult.Incomplete, TypedText.Compare(before, after, Typed));
+
+    [Theory]
+    [InlineData("old", "new", "new", "Arrived")]
+    [InlineData("new", "new", "new", "Arrived")]
+    [InlineData("old", "new.example.com", "new", "Arrived")]
+    [InlineData("n", "new.example.com", "new", "Arrived")]
+    [InlineData("(555) 123-4567", "(555) 999-8888", "5559998888", "Arrived")]
+    [InlineData("old", "oldnew", "new", "Mismatch")] // Ctrl+A was lost
+    [InlineData("old", "oldanew", "new", "Mismatch")] // Ctrl+A arrived as a letter
+    [InlineData("save old", "save old sve", "save", "Mismatch")]
+    [InlineData("old", "nww", "new", "Mismatch")]
+    [InlineData("old", "ne", "new", "Incomplete")]
+    [InlineData("old", "old", "new", "Unknown")]
+    public void Cleared(string before, string after, string typed, string expected) =>
+        Assert.Equal(expected, TypedText.Compare(before, after, typed, cleared: true).ToString());
+
+    [Theory]
+    [InlineData("(555) 123-4567", "(555) 999-8888", "5559998888")] // replaced, with an input mask
+    [InlineData("http://a", "http://b.com", "http://b.c")] // replaced and completed
+    [InlineData("ab", "abcdab", "abc")] // inserted at the start and completed
+    public void Arrived_WhenTheEndsRepeatTheOldText(string before, string after, string typed) =>
+        Assert.Equal(TypedTextResult.Arrived, TypedText.Compare(before, after, typed));
+
+    [Theory]
     [InlineData("old", "old")]
     [InlineData("", "e")] // a hidden input field that holds only the last character
     public void Unknown(string before, string after) => Assert.Equal(TypedTextResult.Unknown, TypedText.Compare(before, after, Typed));
+
+    /// <summary>
+    /// Typing at any caret position or over any selection, often next to a copy of the same text. The right result is never
+    /// called wrong. A text with a lost character is called right only when the field looks exactly as if the whole text had been
+    /// typed over some selection, which nothing can tell apart; that has to be rare.
+    /// </summary>
+    [Fact]
+    public void AnyPlace_TellsARightTextFromOneWithALostCharacter()
+    {
+        var random = new Random(20261225);
+        string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + random.Next(26))));
+        var alike = 0;
+        const int rounds = 20_000;
+        for (var i = 0; i < rounds; i++)
+        {
+            var typed = Letters(random.Next(6, 12));
+            var before = Letters(random.Next(0, 8)) + (random.Next(2) == 0 ? typed + " " : "") + Letters(random.Next(0, 8));
+            var from = random.Next(before.Length + 1);
+            var to = random.Next(2) == 0 ? from : random.Next(from, before.Length + 1);
+            var lost = random.Next(typed.Length);
+
+            var right = before[..from] + typed + before[to..];
+            if (right != before)
+                Assert.True(TypedText.Compare(before, right, typed) == TypedTextResult.Arrived, $"'{before}' -> '{right}', typed '{typed}'");
+            var wrong = before[..from] + typed.Remove(lost, 1) + before[to..];
+            var explained = Enumerable.Range(0, before.Length + 1).Any(a =>
+                Enumerable.Range(a, before.Length + 1 - a).Any(b => before[..a] + typed + before[b..] == wrong));
+            if (explained)
+                alike++;
+            else
+                Assert.True(TypedText.Compare(before, wrong, typed) != TypedTextResult.Arrived, $"'{before}' -> '{wrong}', typed '{typed}', lost {lost}");
+        }
+        Assert.InRange(alike, 0, rounds / 20);
+    }
 
     /// <summary>Runs the real type_text; <paramref name="read"/> gets the characters typed so far and the number of waits.</summary>
     private sealed class Field : IDisposable
@@ -89,8 +161,8 @@ public sealed class TypedTextTests
             };
         }
 
-        public ActionResult Type(string text, bool withRef = false, bool submit = true) =>
-            Executor.TypeText(withRef ? _entry : null, text, clearFirst: false, submit, "keyboard", window: RepeatedInputTests.FakeElement.Window);
+        public ActionResult Type(string text, bool withRef = false, bool submit = true, bool clearFirst = false) =>
+            Executor.TypeText(withRef ? _entry : null, text, clearFirst, submit, "keyboard", window: RepeatedInputTests.FakeElement.Window);
 
         public void Dispose() => _automation.Dispose();
     }
@@ -133,7 +205,7 @@ public sealed class TypedTextTests
     [InlineData(10)] // 3.5 s in all: longer than a wrong text that no longer changes is given
     public void TextThatArrivesLate_IsWaitedFor(int waitsPerCharacter)
     {
-        using var field = new Field((sent, waits) => sent == 0 ? "" : Typed[..Math.Min(12 + waits / waitsPerCharacter, Typed.Length)]);
+        using var field = new Field((sent, waits) => sent == 0 ? "" : Typed[..Math.Min(4 + waits / waitsPerCharacter, Typed.Length)]);
         Assert.True(field.Type(Typed).Verified);
     }
 
@@ -178,7 +250,69 @@ public sealed class TypedTextTests
     public void AnApplicationThatHangsAfterTheText_GetsNoEnter()
     {
         using var field = new Field((sent, _) => sent == 0 ? "" : throw new TimeoutException());
-        Assert.ThrowsAny<Exception>(() => field.Type(Typed));
+        Assert.True(UiaCall.IsTimeout(Record.Exception(() => field.Type(Typed))));
+        Assert.Equal(Typed.Length, field.Sent);
+    }
+
+    [Fact]
+    public void AFieldThatCannotBeReadAfterTyping_IsNotAnError()
+    {
+        using var field = new Field((sent, _) => sent == 0 ? "" : throw new InvalidOperationException("gone"));
+        var result = field.Type(Typed);
+        Assert.Null(result.Verified);
+        Assert.True(result.Submitted);
+    }
+
+    [Theory]
+    [InlineData("focus moved")]
+    [InlineData("unreadable")]
+    [InlineData("emptied")]
+    public void AWrongTextThatWasSeen_StaysAnError(string then)
+    {
+        Field? field = null;
+        using var made = field = new Field((sent, waits) =>
+        {
+            if (waits < 3)
+                return Garbled(sent, waits);
+            if (then == "unreadable")
+                throw new InvalidOperationException("gone");
+            if (then == "focus moved")
+                field!.HasFocus = false;
+            return then == "emptied" ? "" : Garbled(sent, waits);
+        });
+
+        Assert.Equal(ErrorCodes.TextMismatch, Assert.Throws<ToolException>(() => made.Type(Typed)).Error.Code);
+        Assert.Equal(Typed.Length, made.Sent); // no Enter
+    }
+
+    /// <summary>For example a code or date that is entered over several fields.</summary>
+    [Fact]
+    public void TextThatGoesOnInTheNextField_IsNotAnError()
+    {
+        Field? field = null;
+        using var made = field = new Field((sent, waits) =>
+        {
+            field!.HasFocus = waits == 0;
+            return Typed[..Math.Min(sent, 5)];
+        });
+        Assert.Null(made.Type(Typed).Verified);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOldTextThatWasNotCleared_IsAnError(bool withRef)
+    {
+        using var field = new Field((sent, _) => "old" + "new"[..Math.Clamp(sent - 1, 0, 3)]);
+        Assert.Equal(ErrorCodes.TextMismatch, Assert.Throws<ToolException>(() => field.Type("new", withRef, clearFirst: true)).Error.Code);
+        Assert.Equal(4, field.Sent); // Ctrl+A and the text
+    }
+
+    [Fact]
+    public void TextOfWhichOnlyTheBeginningArrives_IsAnError()
+    {
+        using var field = new Field((sent, _) => Typed[..Math.Min(sent, 9)]);
+        Assert.Equal(ErrorCodes.TextMismatch, Assert.Throws<ToolException>(() => field.Type(Typed)).Error.Code);
         Assert.Equal(Typed.Length, field.Sent);
     }
 
