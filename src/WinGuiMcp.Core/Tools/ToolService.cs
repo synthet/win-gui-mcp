@@ -253,9 +253,10 @@ public sealed class ToolService
 
     /// <summary>
     /// Closes through WindowPattern, or with <paramref name="postClose"/> (WM_CLOSE) when the window does not support it or
-    /// refuses. Not after a UIA timeout: the application hangs, and it may still carry out the first call.
+    /// refuses. Not after a UIA timeout, when the application hangs and may still carry out the first call, and not after any
+    /// other error: it may have carried it out, and a second request could reach the question whether to save.
     /// </summary>
-    internal static string CloseWith(nint handle, Func<AutomationElement?> attach, System.Action postClose)
+    internal static string CloseWith(nint handle, Func<AutomationElement?> attach, System.Action postClose, Func<nint, bool>? isOpen = null)
     {
         IWindowPattern? window = null;
         try
@@ -277,7 +278,16 @@ public sealed class ToolService
                 window.Close();
                 return "WindowPattern";
             }
-            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
+            {
+                if (!PatternExecutor.IsRefusal(ex))
+                {
+                    isOpen ??= NativeMethods.IsWindow;
+                    if (SpinWait.SpinUntil(() => !isOpen(handle), TimeSpan.FromMilliseconds(500)))
+                        return "WindowPattern";
+                    throw PatternExecutor.MayHaveActed(handle, ex);
+                }
+            }
         }
 
         UiaCall.ThrowIfAbandoned();

@@ -815,7 +815,7 @@ Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, inclu
 
 ### `close_window` (Implemented)
 
-Input: `{ handle }`. Closes a window cleanly via `WindowPattern.Close()` or, when the window does not support that or refuses it, `WM_CLOSE`. An application that does not answer UI Automation gives [`Timeout`](errors.md), and `WM_CLOSE` is not posted.
+Input: `{ handle }`. Closes a window cleanly via `WindowPattern.Close()` or, when the window does not support that or refuses it, `WM_CLOSE`. An application that does not answer UI Automation gives [`Timeout`](errors.md), and `WM_CLOSE` is not posted. It is not posted after any other error either, because the application may be closing the window already or asking whether to save: when the window is not gone within 0.5 s, the error has `outcomeUnknown: true`.
 
 ### `set_window_state` (Implemented)
 
