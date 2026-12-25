@@ -149,7 +149,7 @@ Each node in a snapshot tree conforms to this shape:
 | Supported patterns | `patterns` | Listed by name |
 | BoundingRectangle | *(server only)* | Never sent to agent |
 
-Values and pattern values are omitted for protected (`IsPassword`) controls, and for controls whose `IsPassword` cannot be read.
+Values and pattern values are omitted for protected (`IsPassword`) controls, and for controls whose `IsPassword` cannot be read. [`get_text`](tools.md#get_text-implemented) and `wait_for` with `value-equals` do not give the content of a password field out either.
 
 ### CV nodes (Phase 3)
 

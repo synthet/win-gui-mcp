@@ -328,12 +328,16 @@ public sealed class UiaSnapshotBuilder : IDisposable
         return WalkElement(element, windowIndex, ref index, snapshotId, handle, "control", true, 0, 0, session);
     }
 
+    /// <summary>Whether the content of the element must not be given out. Throws when the element cannot be read.</summary>
+    internal static bool IsPassword(AutomationElement element) =>
+        element.Properties.IsPassword.TryGetValue(out var protectedContent) && protectedContent;
+
     /// <summary>True as well when the element does not say, for example because it has just vanished: its value is then left out.</summary>
     internal static bool IsProtected(AutomationElement element)
     {
         try
         {
-            return element.Properties.IsPassword.TryGetValue(out var protectedContent) && protectedContent;
+            return IsPassword(element);
         }
         catch
         {
