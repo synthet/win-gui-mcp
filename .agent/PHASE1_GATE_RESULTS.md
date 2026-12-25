@@ -51,26 +51,37 @@ Every test that is not listed under "The seven failures" passed.
 
 | Test | What happened | Cause |
 |---|---|---|
-| `CalculatorGate_ArithmeticFlow2Plus3Equals5` | Early exit, button `2` not found | Open. `launch_app` returns Calculator's frame before the app is inside it, so the snapshot may have been too early |
+| `CalculatorGate_ArithmeticFlow2Plus3Equals5` | Early exit, button `2` not found | Very likely the snapshot is too early: `launch_app` returns Calculator's frame before the app is inside it, and `find_element` keeps searching that first snapshot. See the second session |
 | `OpenCalculator_IsFoundByTheFallbackWithIsNewFalse` | The frame still held no app 1 s after the launch | Open, see above. Related: `wgui-1dtba`, `wgui-rdlye` |
-| `Screenshot_DesktopFallbackFlagsACoveredWindow` | `occluded` was `false` | Probably the environment: `CalculatorApp.exe` 11.2607.0.0 crashed in `Windows.UI.Xaml.dll` (0xc0000005) during this test, and Calculator was the covering window. It is the only Calculator crash in this run |
+| `Screenshot_DesktopFallbackFlagsACoveredWindow` | `occluded` was `false` | Open. Calculator, the covering window, crashed during this test (`CalculatorApp.exe` 11.2607.0.0 in `Windows.UI.Xaml.dll`, 0xc0000005); whether before the check or during cleanup is not known. It is the only Calculator crash in this run |
 | `NotepadGate_SaveToFileOnDisk` | `WindowGone` in `TryClickSaveInDialog` | Most likely the test helper: Enter after the file name had already closed the dialog, and the helper then focuses it again. Known from `wgui-ga4ql` (cancelled). Whether the file was saved is not known |
-| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Open. The test looks for the dialog once, after 800 ms. Its second check looks for `Save` in the Notepad window, not in a dialog |
+| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Partly open. The shortcut can arrive as plain text, see the second session. The test also looks for the dialog only once, after 800 ms, and its second check looks for `Save` in the Notepad window, not in a dialog |
 | `ExplorerGate_RenameFileViaHotkey` | Early exit, file not in the list | Test: it looks for `gate-rename-me.txt`, but Explorer shows names without the extension on this PC |
 | `Screenshot_OutputPathSavesTheWindowImage` | Window rectangle 96, 96, 727 x 487 instead of 120, 120, 909 x 609 | Test: at 125% scale, the capture runs on the server's worker thread, which is not DPI-aware in the test process. The real server is DPI-aware through its manifest |
 
 ### Screen capture
 
-- **`wgc` could not be exercised.** Every capture that reported its method used `printWindow`. The origin, the scale and the file of a `wgc` capture are therefore still unchecked.
-- **Suspected cause, from reading the code only:** `GraphicsCaptureInterop.TryCreateItemForWindow` converts the COM object with `as GraphicsCaptureItem`. On .NET 5 and later that probably gives `null`, and the fallback hides it.
+- **`wgc` was not used.** Every window capture that logged its method used `printWindow`.
+- **Cause, confirmed after the run:** `GraphicsCaptureInterop.TryCreateItemForWindow` converted the COM object with `as GraphicsCaptureItem`. On .NET 5 and later that gives `null` for every window, and the fallback hid it. Fixed together with this note; `WgcCaptureWindowTests` covers it.
 - `printWindow` captures were correct: an element's centre was off by at most 0.5 px at scales 1, 0.5, 0.3 and 0.1.
+
+### Second session, 2026-12-25 02:24 to 02:29 UTC
+
+A diagnosis with scratch tests, not a gate run: Calculator, Notepad and the WinForms sample only, on `dc7c633` with a first version of the `wgc` fix.
+
+- **`type_text` garbles text in Notepad and still returns `ok: true`.** `WinGuiMcp save gate` typed at full speed became `WinGuiMcp eeeeeeeee` in all 7 launches where the text was recorded. With 15 ms between characters it was correct in 2 of 2.
+- **`hotkey` can arrive as plain text.** In the same 7 launches an extra `s` followed the text, most likely from Ctrl+Shift+S, and no Save dialog opened, although `hotkey` returned `ok: true`. This is not the whole cause: in 1 of the 2 slow launches the dialog was also not found.
+- **Calculator:** in 3 launches the frame held the app 0.3 to 1 s after `launch_app` returned. `find_element` alone did not find the button within 9 s, because it searches the last snapshot. With a new snapshot before each search it was found as soon as the app was there.
+- **Covered window:** with Calculator running and in front, `occluded` was correctly `true`.
+- **`wgc`:** captures of the sample, Calculator and a covered Notepad had the size and origin of the visible window frame. The first capture took 7.2 s in one test process and 0.8 s in another, later ones 0.1 to 0.4 s. A minimized window delivered no image, which cost 3 s before the fallback; the fix no longer waits there.
 
 ### Before the next run
 
-1. Find out why Calculator's frame is empty, and whether `launch_app` should wait for the app.
-2. Find out why no capture reported `wgc`.
-3. Repair the tests: Notepad save, Explorer rename, DPI in the `outputPath` test, and early exits that count as passed.
-4. Do the Settings check by hand.
+1. Fix typing and shortcuts in Notepad: `type_text` and `hotkey` report success for input that arrives wrong.
+2. Decide whether `launch_app` should wait until Calculator's frame holds the app.
+3. Repair the tests: Calculator snapshot, Notepad save, Explorer rename, DPI in the `outputPath` test, and early exits that count as passed.
+4. Find out whether Calculator crashed before the check in the covered-window test.
+5. Do the Settings check by hand.
 
 ## Earlier results
 

@@ -77,6 +77,7 @@ and the human reviewer of `wgui-pznrt` may change it.
   protected; list it in `WINGUI_PROTECTED_WINDOWS` if needed.
 - `launch_app` for an app that reuses its window now waits the full `waitForWindowMs` before returning that window.
 - Phase 2 tickets carry the label `phase:2` and, per AGENTS.md, wait for the Phase 1 gate; hardening tickets carry
-  `phase:1-hardening`. The gate itself is `wgui-mkgfd`.
+  `phase:1-hardening`. The gate was last run in `wgui-mkgfd`
+  and does not pass; see `.agent/PHASE1_GATE_RESULTS.md`.
 - `docs/requirements/` still lists the Phase 1 field sets as minimums. Each implementing ticket adds or adjusts the
   matching `TR-*` entry; this ADR only aligns the `region` wording there.
