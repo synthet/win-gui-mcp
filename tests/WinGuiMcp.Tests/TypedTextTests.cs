@@ -182,6 +182,10 @@ public sealed class TypedTextTests
         public void Dispose() => _automation.Dispose();
     }
 
+    /// <summary>Only a simulator whose SendInput is replaced skips the check. The real one refuses, for example, an elevated window.</summary>
+    [Fact]
+    public void TheRealSimulator_ChecksTheWindow() => Assert.Equal(InputBoundary.ThrowIfBlocked, new InputSimulator().CheckTarget);
+
     private static string Garbled(int sent, int waits) => "WinGuiMcp aave gate"[..Math.Min(sent, Typed.Length)];
     private static string Right(int sent, int waits) => Typed[..Math.Min(sent, Typed.Length)];
 
