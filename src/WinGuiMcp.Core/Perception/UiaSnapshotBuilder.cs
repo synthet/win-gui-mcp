@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Conditions;
 using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
 using WinGuiMcp.Common;
@@ -54,12 +55,22 @@ public sealed class UiaSnapshotBuilder : IDisposable
     /// </summary>
     public void ResetAutomation() => _automation = NewAutomation();
 
-    public CacheRequest CreateCacheRequest()
+    /// <summary>Off only in tests that compare both ways.</summary>
+    internal bool UseCache { get; init; } = true;
+
+    /// <summary>
+    /// What the walk reads of each child, fetched together with the list of children instead of one call for each property.
+    /// <c>IsPassword</c> and the text of a field are left out on purpose: the cache may report a failed read as "not
+    /// supported", and a password field would then look like a plain one. Both are read live.
+    /// </summary>
+    private CacheRequest CreateCacheRequest()
     {
         var cr = new CacheRequest
         {
-            AutomationElementMode = AutomationElementMode.Full,
-            TreeScope = TreeScope.Element | TreeScope.Children
+            AutomationElementMode = AutomationElementMode.Full, // actions use the elements later, without the cache
+            TreeScope = TreeScope.Element,
+            // As without a cache. FlaUI's default also returns elements that are not controls.
+            TreeFilter = new PropertyCondition(Automation.PropertyLibrary.Element.IsControlElement, true)
         };
 
         cr.Add(Automation.PropertyLibrary.Element.BoundingRectangle);
@@ -80,6 +91,15 @@ public sealed class UiaSnapshotBuilder : IDisposable
         cr.Add(Automation.PatternLibrary.ScrollPattern);
         cr.Add(Automation.PatternLibrary.RangeValuePattern);
         cr.Add(Automation.PatternLibrary.TextPattern);
+
+        cr.Add(Automation.PropertyLibrary.RangeValue.Value);
+        cr.Add(Automation.PropertyLibrary.RangeValue.Minimum);
+        cr.Add(Automation.PropertyLibrary.RangeValue.Maximum);
+        cr.Add(Automation.PropertyLibrary.RangeValue.SmallChange);
+        cr.Add(Automation.PropertyLibrary.RangeValue.IsReadOnly);
+        cr.Add(Automation.PropertyLibrary.Toggle.ToggleState);
+        cr.Add(Automation.PropertyLibrary.SelectionItem.IsSelected);
+        cr.Add(Automation.PropertyLibrary.ExpandCollapse.ExpandCollapseState);
 
         return cr;
     }
@@ -174,8 +194,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
         string? value = null;
         try
         {
-            if (!IsProtected(element) && element.Patterns.Value.IsSupported)
-                value = element.Patterns.Value.Pattern.Value.Value;
+            value = ReadValue(element);
         }
         catch
         {
@@ -196,6 +215,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
         var children = new List<UemNode>();
         if (depth < maxDepth)
         {
+            // Only below the root: that one may come from an earlier snapshot and would bring its old values along.
+            using var cache = depth == 0 && UseCache ? CreateCacheRequest().Activate() : null;
             var incomplete = false;
             AutomationElement[] rawChildren = [];
             try
@@ -282,6 +303,13 @@ public sealed class UiaSnapshotBuilder : IDisposable
         List<UemNode> children,
         bool includeEnabledWhenFalse)
     {
+        if (string.IsNullOrEmpty(value))
+            value = ReadRangeValue(element);
+        var patternValues = ReadPatternValues(element);
+        // The question costs a call to the application, so it is asked only when there is something to protect.
+        if ((value is not null || patternValues is not null) && IsProtected(element))
+            (value, patternValues) = (null, null);
+
         var node = new UemNode
         {
             Ref = refValue,
@@ -290,8 +318,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
             Name = NullIfEmpty(TryGetName(element)),
             AutomationId = NullIfEmpty(TryGetAutomationId(element)),
             ClassName = NullIfEmpty(TryGetClassName(element)),
-            Value = IsProtected(element) ? null : string.IsNullOrEmpty(value) ? ReadRangeValue(element) : value,
-            PatternValues = ReadPatternValues(element),
+            Value = value,
+            PatternValues = patternValues,
             Enabled = includeEnabledWhenFalse ? false : null,
             States = states.Count > 0 ? states : null,
             Patterns = patterns.Count > 0 ? patterns : null,
@@ -315,8 +343,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
         string? value = null;
         try
         {
-            if (!IsProtected(element) && element.Patterns.Value.IsSupported)
-                value = element.Patterns.Value.Pattern.Value.Value;
+            value = ReadValue(element);
         }
         catch { }
 
@@ -331,9 +358,21 @@ public sealed class UiaSnapshotBuilder : IDisposable
         return WalkElement(element, windowIndex, ref index, snapshotId, handle, "control", true, 0, 0, session, inSnapshot: false);
     }
 
-    /// <summary>Whether the content of the element must not be given out. Throws when the element cannot be read.</summary>
-    internal static bool IsPassword(AutomationElement element) =>
-        element.Properties.IsPassword.TryGetValue(out var protectedContent) && protectedContent;
+    /// <summary>Whether the content of the element must not be given out. Always a live read. Throws when the element cannot be read.</summary>
+    internal static bool IsPassword(AutomationElement element)
+    {
+        using var live = CacheRequest.ForceNoCache();
+        return element.Properties.IsPassword.TryGetValue(out var protectedContent) && protectedContent;
+    }
+
+    /// <summary>The text of a field, read live. Null when it has none or is protected; its text is then not even read.</summary>
+    private static string? ReadValue(AutomationElement element)
+    {
+        if (!element.Patterns.Value.IsSupported || IsProtected(element))
+            return null;
+        using var live = CacheRequest.ForceNoCache();
+        return element.Patterns.Value.Pattern.Value.Value;
+    }
 
     /// <summary>True as well when the element does not say, for example because it has just vanished: its value is then left out.</summary>
     internal static bool IsProtected(AutomationElement element)
@@ -379,7 +418,6 @@ public sealed class UiaSnapshotBuilder : IDisposable
 
     private static Dictionary<string, object?>? ReadPatternValues(AutomationElement element)
     {
-        if (IsProtected(element)) return null;
         var values = new Dictionary<string, object?>();
         try
         {

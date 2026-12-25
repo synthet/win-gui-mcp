@@ -320,7 +320,7 @@ Returns a pruned UIA accessibility tree with stable refs.
 **Execution:**
 
 1. Resolve HWND → FlaUI `AutomationElement`.
-2. Build `CacheRequest` with Name, ControlType, AutomationId, IsEnabled, BoundingRectangle, supported patterns.
+2. Build `CacheRequest` with Name, ControlType, AutomationId, IsEnabled, BoundingRectangle, supported patterns. Whether a field is a password field, and its text, are always read live.
 3. Tree walk with pruning rules; assign refs; populate session table.
 4. Phase 3: if sparse tree or `useVision`, run CV fusion.
 

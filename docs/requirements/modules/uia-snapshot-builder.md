@@ -30,7 +30,7 @@
 **Depends on:** TR-P1-MOD-UiaSnapshotBuilder-001  
 **Spec refs:** [tools.md#snapshot](../../tools.md#snapshot), [architecture.md#uia-path-phase-1](../../architecture.md#uia-path-phase-1)
 
-**Requirement:** Tree walk SHALL use cached requests including: Name, ControlType, AutomationId, ClassName, IsEnabled, IsOffscreen, BoundingRectangle, and supported interaction patterns.
+**Requirement:** Tree walk SHALL use cached requests including: Name, ControlType, AutomationId, ClassName, IsEnabled, IsOffscreen, BoundingRectangle, and supported interaction patterns. It SHALL read `IsPassword` and the text of a field live.
 
 **Acceptance criteria:**
 - [ ] UEM nodes include `patterns[]` when present at snapshot time.

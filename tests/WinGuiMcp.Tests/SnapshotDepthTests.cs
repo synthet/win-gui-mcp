@@ -68,8 +68,8 @@ public sealed class SnapshotDepthTests : IDisposable
         var range = ComStub.Create<IUIAutomationRangeValuePattern>((method, _) => throw new NotSupportedException(method));
         var native = ComStub.Create<IUIAutomationElement>((method, args) => method switch
         {
-            "GetCurrentPattern" => (int)args[0]! == RangeValuePattern ? range : null,
-            "GetCurrentPropertyValue" or "GetCurrentPropertyValueEx" => (int)args[0]! switch
+            "GetCurrentPattern" or "GetCachedPattern" => (int)args[0]! == RangeValuePattern ? range : null,
+            "GetCurrentPropertyValue" or "GetCurrentPropertyValueEx" or "GetCachedPropertyValueEx" => (int)args[0]! switch
             {
                 30003 => 50015, // ControlType: Slider
                 30005 => level.ToString(), // Name

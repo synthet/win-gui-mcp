@@ -162,7 +162,7 @@ Agents must re-snapshot after UI navigation, dialogs, or `ElementNotFound` with 
 ### UIA path (Phase 1+)
 
 1. Attach to HWND via FlaUI.
-2. Configure `CacheRequest`: Name, ControlType, AutomationId, ClassName, IsEnabled, IsOffscreen, BoundingRectangle, all interaction patterns.
+2. Configure `CacheRequest`: Name, ControlType, AutomationId, ClassName, IsEnabled, IsOffscreen, HasKeyboardFocus, BoundingRectangle, all interaction patterns and their states. The children of an element come with these in one call. Read live: the root, `IsPassword` and the text of a field, because the cache may report a failed read as "not supported".
 3. Walk tree with `TreeWalker`; apply pruning ([data-model.md](data-model.md)).
 4. Assign refs depth-first; populate RefTable with bboxes (physical pixels).
 
