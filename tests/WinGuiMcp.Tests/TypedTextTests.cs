@@ -140,7 +140,7 @@ public sealed class TypedTextTests
         Assert.InRange(alike, 0, rounds / 20);
     }
 
-    /// <summary>Runs the real type_text; <paramref name="read"/> gets the characters typed so far and the number of waits.</summary>
+    /// <summary>Runs the real type_text; <paramref name="read"/> gets the characters typed so far and the number of waits since the last one.</summary>
     private sealed class Field : IDisposable
     {
         private readonly UIA3Automation _automation;
@@ -165,7 +165,7 @@ public sealed class TypedTextTests
                 HasValuePattern = valuePattern
             };
             _entry = _fake.Entry(_automation);
-            Input = new InputSimulator(_ => { Sent++; return 1; }) { Foreground = () => RepeatedInputTests.FakeElement.Window, Pause = () => { } };
+            Input = new InputSimulator(_ => { Sent++; _waits = 0; return 1; }) { Foreground = () => RepeatedInputTests.FakeElement.Window, Pause = () => { } };
             Executor = new PatternExecutor(Input, new WindowEnumerator())
             {
                 HasFocus = _ => HasFocus,
@@ -264,7 +264,7 @@ public sealed class TypedTextTests
     [Fact]
     public void AnApplicationThatHangsAfterTheText_GetsNoEnter()
     {
-        using var field = new Field((sent, _) => sent == 0 ? "" : throw new TimeoutException());
+        using var field = new Field((sent, waits) => sent < Typed.Length ? Right(sent, waits) : throw new TimeoutException());
         Assert.True(UiaCall.IsTimeout(Record.Exception(() => field.Type(Typed))));
         Assert.Equal(Typed.Length, field.Sent);
     }

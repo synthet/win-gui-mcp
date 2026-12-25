@@ -54,6 +54,7 @@
 - [ ] Invalid chord → `InvalidArgument`.
 - [ ] `submit: true` sends Enter after text.
 - [ ] At least 15 ms pass after each character, and a long text is not cut off by the call deadline.
+- [ ] Where the focused field can be read, the next character is sent only when the field shows the last one, for at most 0.5 s per character and not after two characters that did not show.
 - [ ] Typing stops with `FocusFailed` when another window takes the foreground, with or without `handle`.
 
 **Verification:** `(manual)` Notepad hotkey Ctrl+S and type_text.
