@@ -55,7 +55,7 @@ Every test that is not listed under "The seven failures" passed.
 | `OpenCalculator_IsFoundByTheFallbackWithIsNewFalse` | The frame still held no app 1 s after the launch | Open, see above. Related: `wgui-1dtba`, `wgui-rdlye` |
 | `Screenshot_DesktopFallbackFlagsACoveredWindow` | `occluded` was `false` | Open. Calculator, the covering window, crashed during this test (`CalculatorApp.exe` 11.2607.0.0 in `Windows.UI.Xaml.dll`, 0xc0000005); whether before the check or during cleanup is not known. It is the only Calculator crash in this run |
 | `NotepadGate_SaveToFileOnDisk` | `WindowGone` in `TryClickSaveInDialog` | Most likely the test helper: Enter after the file name had already closed the dialog, and the helper then focuses it again. Known from `wgui-ga4ql` (cancelled). Whether the file was saved is not known |
-| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Partly open. The shortcut can arrive as plain text, see the second session. The test also looks for the dialog only once, after 800 ms, and its second check looks for `Save` in the Notepad window, not in a dialog |
+| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Most likely the text typed just before the shortcut, see the third session; fixed since, but the gate was not run again. The test also looks for the dialog only once, after 800 ms, and its second check looks for `Save` in the Notepad window, not in a dialog |
 | `ExplorerGate_RenameFileViaHotkey` | Early exit, file not in the list | Test: it looks for `gate-rename-me.txt`, but Explorer shows names without the extension on this PC |
 | `Screenshot_OutputPathSavesTheWindowImage` | Window rectangle 96, 96, 727 x 487 instead of 120, 120, 909 x 609 | Test: at 125% scale, the capture runs on the server's worker thread, which is not DPI-aware in the test process. The real server is DPI-aware through its manifest |
 
@@ -69,15 +69,28 @@ Every test that is not listed under "The seven failures" passed.
 
 A diagnosis with scratch tests, not a gate run: Calculator, Notepad and the WinForms sample only, on `dc7c633` with a first version of the `wgc` fix.
 
-- **`type_text` garbles text in Notepad and still returns `ok: true`.** `WinGuiMcp save gate` typed at full speed became `WinGuiMcp eeeeeeeee` in all 7 launches where the text was recorded. With 15 ms between characters it was correct in 2 of 2.
-- **`hotkey` can arrive as plain text.** In the same 7 launches an extra `s` followed the text, most likely from Ctrl+Shift+S, and no Save dialog opened, although `hotkey` returned `ok: true`. This is not the whole cause: in 1 of the 2 slow launches the dialog was also not found.
+- **`type_text` garbled text in Notepad and still returned `ok: true`.** `WinGuiMcp save gate` typed at full speed became `WinGuiMcp eeeeeeeee` in all 7 launches where the text was recorded. With a pause of about 30 ms after each character it was correct in 2 of 2. In an eighth full-speed launch the text was not recorded.
+- **A shortcut after such text arrived as plain text.** In the same 7 launches an extra `s` followed the text, most likely from Ctrl+Shift+S, and no Save dialog opened, although `hotkey` returned `ok: true`. In the eighth the dialog opened. In 1 of the 2 slow launches the dialog was not found either; why is not known.
 - **Calculator:** in 3 launches the frame held the app 0.3 to 1 s after `launch_app` returned. `find_element` alone did not find the button within 9 s, because it searches the last snapshot. With a new snapshot before each search it was found as soon as the app was there.
 - **Covered window:** with Calculator running and in front, `occluded` was correctly `true`.
 - **`wgc`:** captures of the sample, Calculator and a covered Notepad had the size and origin of the visible window frame. The first capture took 7.2 s in one test process and 0.8 s in another, later ones 0.1 to 0.4 s. A minimized window delivered no image, which cost 3 s before the fallback; the fix no longer waits there.
 
+### Third session, 2026-12-25 02:53 to 03:03 UTC
+
+Scratch tests in Notepad only, to find a safe typing speed. A 38-character text with Latin and Cyrillic letters, 4 launches:
+
+| Pause after each character | Correct |
+|---|---|
+| none, 2 ms, 5 ms | 0 of 4 each |
+| 10, 15, 20, 30 ms | 4 of 4 each |
+
+- **The shortcut itself works.** After slowly typed text, Ctrl+Shift+S opened the dialog in 20 of 20 tries.
+- **With the fix** (`type_text` pauses after each character, commit `71ea9a2`): 29 of 30 checks correct in 5 launches, and Ctrl+Shift+S straight after the text opened the dialog in 5 of 5.
+- **Still open:** in 1 of the 2 launches where typing began as soon as `launch_app` returned, the first letter was lost.
+
 ### Before the next run
 
-1. Fix typing and shortcuts in Notepad: `type_text` and `hotkey` report success for input that arrives wrong.
+1. Decide whether `launch_app` or `focus_window` should wait until a new Notepad window takes keys; the first letter can be lost.
 2. Decide whether `launch_app` should wait until Calculator's frame holds the app.
 3. Repair the tests: Calculator snapshot, Notepad save, Explorer rename, DPI in the `outputPath` test, and early exits that count as passed.
 4. Find out whether Calculator crashed before the check in the covered-window test.

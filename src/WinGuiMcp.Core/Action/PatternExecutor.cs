@@ -289,6 +289,8 @@ public sealed class PatternExecutor
             BringToFront(entry.Hwnd);
 
             TryFocus(entry.Element);
+            // Read before the focus check, so a window that comes up after the check is noticed.
+            var front = _inputSimulator.Foreground();
             var focused = HasFocus(entry.Element);
 
             // Some controls take focus only when clicked; click once, then check again.
@@ -299,6 +301,7 @@ public sealed class PatternExecutor
                 EnsureOnTop(entry, cx, cy);
                 _inputSimulator.ClickAt(cx, cy, "left", 1);
                 Thread.Sleep(50);
+                front = _inputSimulator.Foreground();
                 focused = HasFocus(entry.Element);
             }
 
@@ -306,17 +309,18 @@ public sealed class PatternExecutor
                 throw NotFocused(entry, "did not take keyboard focus");
 
             if (clearFirst)
-                _inputSimulator.SelectAll();
-            _inputSimulator.TypeUnicode(text);
+                _inputSimulator.SelectAll(front);
+            _inputSimulator.TypeUnicode(text, front);
             return new ActionResult { Method = "SendInput", Submitted = submit ? TrySubmit(entry) : null };
         }
 
         // No ref: input goes to the foreground window. The caller guards it, and focuses it when it named a window.
+        var receiver = window ?? _inputSimulator.Foreground();
         if (clearFirst)
-            _inputSimulator.SelectAll();
+            _inputSimulator.SelectAll(receiver);
 
-        _inputSimulator.TypeUnicode(text, window);
-        var submitted = submit && (window is null || NativeMethods.GetForegroundWindow() == window.Value);
+        _inputSimulator.TypeUnicode(text, receiver);
+        var submitted = submit && _inputSimulator.Foreground() == receiver;
         if (submitted)
             _inputSimulator.SendEnter();
 
