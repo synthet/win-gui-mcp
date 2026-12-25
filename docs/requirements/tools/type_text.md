@@ -20,7 +20,7 @@ Schema: [tools.md#type_text](../../tools.md#type_text).
 
 **Verification:** `(manual)` Notepad type_text without ref (foreground).
 
-**Out of scope:** A configurable or human-like typing speed. The fixed pause is TR-P1-MOD-InputSimulator-003.
+**Out of scope:** A configurable or human-like typing speed. The pace is TR-P1-MOD-InputSimulator-003.
 
 ---
 
@@ -73,4 +73,4 @@ Schema: [tools.md#type_text](../../tools.md#type_text).
 
 **Verification:** `TypedTextTests` (headless); `(manual)` Notepad without a pause between the characters.
 
-**Out of scope:** Preventing the loss; a pace that follows the application.
+**Out of scope:** Preventing the loss: that is the pace in TR-P1-MOD-InputSimulator-003.

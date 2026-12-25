@@ -54,6 +54,7 @@
 - [ ] Invalid chord → `InvalidArgument`.
 - [ ] `submit: true` sends Enter after text.
 - [ ] At least 15 ms pass after each character, and a long text is not cut off by the call deadline.
+- [ ] Where the focused field can be read, the server waits after each character until the field has changed, for 0.5 s per character and 30 s per call at most, and no longer after two characters in a row without a change.
 - [ ] Typing stops with `FocusFailed` when another window takes the foreground, with or without `handle`.
 
 **Verification:** `(manual)` Notepad hotkey Ctrl+S and type_text.
