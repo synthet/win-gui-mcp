@@ -3,6 +3,7 @@ using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX.Direct3D11;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
+using WinRT;
 
 namespace WinGuiMcp.Capture;
 
@@ -26,6 +27,23 @@ internal static class GraphicsCaptureInterop
     {
         [PreserveSig]
         int GetInterface(ref Guid iid, out IntPtr p);
+    }
+
+    /// <summary>The first three methods are those of IInspectable, which .NET no longer supports as a base.</summary>
+    [ComImport]
+    [Guid("2C39AE40-7D2E-5044-804E-8B6799D4CF9E")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IGraphicsCaptureSession2
+    {
+        void GetIids(out int count, out IntPtr ids);
+        void GetRuntimeClassName(out IntPtr name);
+        void GetTrustLevel(out int level);
+
+        [PreserveSig]
+        int get_IsCursorCaptureEnabled(out byte value);
+
+        [PreserveSig]
+        int put_IsCursorCaptureEnabled(byte value);
     }
 
     [DllImport("combase.dll", PreserveSig = true)]
@@ -70,7 +88,8 @@ internal static class GraphicsCaptureInterop
 
                 try
                 {
-                    return Marshal.GetObjectForIUnknown(itemPointer) as GraphicsCaptureItem;
+                    // Marshal.GetObjectForIUnknown returns a plain COM object that no WinRT class or interface cast accepts.
+                    return GraphicsCaptureItem.FromAbi(itemPointer);
                 }
                 finally
                 {
@@ -97,7 +116,7 @@ internal static class GraphicsCaptureInterop
 
         try
         {
-            return (IDirect3DDevice)Marshal.GetObjectForIUnknown(inspectable);
+            return MarshalInterface<IDirect3DDevice>.FromAbi(inspectable);
         }
         finally
         {
@@ -105,9 +124,25 @@ internal static class GraphicsCaptureInterop
         }
     }
 
+    /// <summary>
+    /// Keeps the mouse pointer out of the image, as PrintWindow does. The property needs Windows 10 version 2004, which is
+    /// newer than the SDK version this project targets; false when Windows does not have it.
+    /// </summary>
+    public static bool HideCursor(GraphicsCaptureSession session)
+    {
+        try
+        {
+            return session.As<IGraphicsCaptureSession2>().put_IsCursorCaptureEnabled(0) >= 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public static ID3D11Texture2D GetTextureFromSurface(IDirect3DSurface surface)
     {
-        var access = (IDirect3DDxgiInterfaceAccess)(object)surface;
+        var access = surface.As<IDirect3DDxgiInterfaceAccess>();
         var iid = typeof(ID3D11Texture2D).GUID;
         access.GetInterface(ref iid, out var texturePointer);
         if (texturePointer == IntPtr.Zero)
