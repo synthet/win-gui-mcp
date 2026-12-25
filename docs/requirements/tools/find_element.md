@@ -52,7 +52,7 @@ Schema: [tools.md#find_element](../../tools.md#find_element).
 **Requirement:** `by: text` SHALL match against node `name` or `value` fields in UEM index.
 
 **Acceptance criteria:**
-- [ ] Save dialog title find works in Notepad gate.
+- [ ] The file name field of the Save dialog is found in the Notepad gate.
 
 **Verification:** `/phase-gate` Notepad save dialog step.
 

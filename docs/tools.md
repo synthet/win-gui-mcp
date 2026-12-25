@@ -848,7 +848,7 @@ list_windows → focus_window → snapshot → find_element / traverse tree
 → click | set_value | type_text | hotkey → wait_for → snapshot (verify)
 ```
 
-Example (Notepad save): `type_text` → `hotkey { keys: "ctrl+shift+s" }` → `wait_for` dialog → `type_text` the file name with `method: "keyboard"` → `click` Save. The dialog ignores a name written with `set_value`.
+Example (Notepad save): `type_text` → `hotkey { keys: "ctrl+shift+s" }` → `wait_for` dialog → `type_text` the full path with `method: "keyboard"` → `click` Save. The dialog ignores a name written with `set_value`.
 
 Re-snapshot after navigation or when receiving `ElementNotFound` with `stale: true`.
 

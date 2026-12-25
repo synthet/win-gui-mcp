@@ -66,7 +66,7 @@ Source: [phases.md#notepad](../../phases.md#notepad).
 **Depends on:** TR-P1-TOOL-FindElement-001, TR-P1-TOOL-TypeText-001, TR-P1-TOOL-Click-001  
 **Spec refs:** [phases.md#notepad](../../phases.md#notepad)
 
-**Requirement:** `find_element` the file name field, `type_text` the name with `method: "keyboard"`, `click` the Save button via ref. Not `set_value`: the dialog shows a name that was set, but saves under the one it suggested.
+**Requirement:** `find_element` the file name field, `type_text` the full path of a file in a temporary folder with `method: "keyboard"`, `click` the Save button via ref. Not `set_value`: the dialog shows a name that was set, but saves under the one it suggested, in the folder it shows. That can be a folder of the user, so first go to the temporary folder and wait until the dialog shows it.
 
 **Verification:** Gate step 5.
 

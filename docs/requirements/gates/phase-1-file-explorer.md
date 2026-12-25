@@ -45,7 +45,7 @@ Source: [phases.md#file-explorer](../../phases.md#file-explorer).
 ### TR-P1-GATE-FileExplorer-004 - Rename file
 
 **Priority:** Must  
-**Depends on:** TR-P1-TOOL-Hotkey-001, TR-P1-TOOL-TypeText-001, and [`select`](../../tools.md#select-implemented)  
+**Depends on:** TR-P1-TOOL-Hotkey-001, TR-P1-TOOL-TypeText-001, TR-P2-TOOL-Select-001  
 **Spec refs:** [phases.md#file-explorer](../../phases.md#file-explorer)
 
 **Requirement:** `select` file via ref; `hotkey` F2 or menu Rename; `type_text` or `set_value` new name; confirm.

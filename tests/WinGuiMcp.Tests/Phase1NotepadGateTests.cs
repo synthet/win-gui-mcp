@@ -47,7 +47,7 @@ public class Phase1NotepadGateTests
     }
 
     [Fact]
-    public void NotepadGate_SaveDialogOpensOnCtrlS()
+    public void NotepadGate_SaveDialogOpensOnCtrlShiftS()
     {
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
