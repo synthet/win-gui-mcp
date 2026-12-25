@@ -1183,7 +1183,7 @@
       "name": "click",
       "plugin": "action",
       "readOnly": false,
-      "description": "Clicks an element by ref (InvokePattern/Point) or physical screen coordinates. With x, y and handle, that window is focused and verified first.",
+      "description": "Clicks an element by ref (InvokePattern/Point) or physical screen coordinates. With x, y and handle, that window is focused and verified first; if another window holds the foreground or is at the point, nothing is sent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1278,7 +1278,7 @@
       "name": "drag",
       "plugin": "action",
       "readOnly": false,
-      "description": "Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first.",
+      "description": "Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first; if another window holds the foreground or is at the start point, nothing is sent.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1612,7 +1612,7 @@
       "name": "scroll",
       "plugin": "action",
       "readOnly": false,
-      "description": "Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first.",
+      "description": "Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first; if another window holds the foreground or is at the point, nothing is sent.",
       "inputSchema": {
         "type": "object",
         "properties": {

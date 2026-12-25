@@ -217,6 +217,16 @@ public sealed class RepeatedInputTests : IDisposable
         Assert.Equal(0, posted);
     }
 
+    [Fact]
+    public void CloseWindow_AfterAnotherError_WaitsForTheWindowToGo()
+    {
+        var looks = 0;
+        var element = new FakeElement { OnClose = () => throw new System.Runtime.InteropServices.COMException("", unchecked((int)0x80004005)) };
+
+        Assert.Equal("WindowPattern", ToolService.CloseWith(0, () => element.Entry(_automation).Element, () => Assert.Fail("posted"), _ => ++looks < 4));
+        Assert.Equal(4, looks);
+    }
+
     /// <summary>What the runtime makes of UIA_E_TIMEOUT when a COM call returns it.</summary>
     internal static Exception UiaTimeout() => System.Runtime.InteropServices.Marshal.GetExceptionForHR(unchecked((int)0x80131505))!;
 

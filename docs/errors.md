@@ -101,7 +101,7 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 | Tool | Common codes |
 |------|----------------|
 | `snapshot` | `WindowGone`, `Timeout`, `CaptureFailed`, `UIPIBlocked` |
-| `find_element` | `ElementNotFound`, `Ambiguous`, `Timeout` |
+| `find_element` | `ElementNotFound`, `Ambiguous`, `WindowGone`, `Timeout` |
 | `get_properties` | `ElementNotFound` |
 | `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `InvalidState`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `type_text` also `TextMismatch`; `InternalError` with `outcomeUnknown` when the application answered with another error; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument`; `WindowGone` also with `includeSnapshot` when the action closed the window |
 | `expand`, `collapse`, `toggle`, `select` | `ElementNotFound`, `PatternNotSupported`, `InvalidState`, `Timeout`, `TargetNotAllowed`; `InternalError` with `outcomeUnknown` as for `click` |

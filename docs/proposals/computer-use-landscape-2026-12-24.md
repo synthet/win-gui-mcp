@@ -26,17 +26,23 @@ The table describes `main` before the linked fixes.
 | Refs replaced by a newer snapshot were "not found" without `stale` | [agent-browser](https://github.com/vercel-labs/agent-browser/blob/335ab46ba904ae5f899f7024edbcd93d2464e705/skill-data/core/references/snapshot-refs.md#L104) never reuses an old ref and names the removed ones | [#66](https://github.com/synthet/win-gui-mcp/pull/66), `wgui-9c1tl` |
 | `get_text` gave out the content of a password field, and `wait_for` with `value-equals` confirmed a guess | Our own rule for snapshots | [#68](https://github.com/synthet/win-gui-mcp/pull/68) |
 
-Still open, and each needs a decision:
+Found at the same time, decided and fixed on 2026-12-25:
+
+| Gap | Now | Pull request |
+|---|---|---|
+| Snapshots read the tree without a cache | The children of an element come with their properties in one call. Measured on a taskbar with 40 elements: 92 ms instead of 319 ms. Windows with one element take as long as before | [#93](https://github.com/synthet/win-gui-mcp/pull/93) |
+| A coordinate click with `handle` did not check which window lies under the point | `VisibilityMismatch`, and nothing is sent. Popups of the window are allowed | [#89](https://github.com/synthet/win-gui-mcp/pull/89) |
+| `find_element` returned the first of several matches without saying so | The result has `matchCount` | [#90](https://github.com/synthet/win-gui-mcp/pull/90) |
+| Refs of a closed window were not dropped | Dropped at the start of the next call | [#91](https://github.com/synthet/win-gui-mcp/pull/91) |
+| `close_window` could ask twice after an unclear error | It asks once | [#92](https://github.com/synthet/win-gui-mcp/pull/92), `wgui-4sbj9` |
+
+Still open:
 
 | Gap | What to decide |
 |---|---|
-| Snapshots read the tree without a cache. `CreateCacheRequest` in `UiaSnapshotBuilder.cs` has no caller | Measure first, see below |
-| A coordinate click with `handle` does not check which window lies under the point ([tools.md](../tools.md#click)) | Refuse it, as [#61](https://github.com/synthet/win-gui-mcp/pull/61) does for refs. Popups of the window must stay allowed |
-| `find_element` returns the first of several matches without saying so | Add a match count to the result |
 | `element-gone` needs the exact name, while `element-exists` accepts a part of it. So `Loading` is "gone" while `Loading 45%` is on screen | The owner kept exact names on 2026-12-24, because partial ones cause false timeouts. An explicit match option could serve both |
-| Refs of a closed window are not dropped: `SnapshotSession.RemoveWindow` has no caller | Where to call it |
 
-**About the cache.** [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L108) measured 2.69x for one Explorer window, but a slowdown for [classic Notepad](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L109). [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/UiaSnapshotCache.cs#L98) reads node by node, because one request for a whole subtree kept LibreOffice Calc busy for a long time. So benchmark small and large windows before and after. `IsPassword` and the pattern states must be part of the cache request before it is used.
+**About the cache.** [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L108) measured 2.69x for one Explorer window, but a slowdown for [classic Notepad](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/probes/windows/FINDINGS.md#L109). [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/UiaSnapshotCache.cs#L98) reads node by node, because one request for a whole subtree kept LibreOffice Calc busy for a long time. So #93 also asks node by node. `IsPassword` and the text of a field are not cached, because a failed read could make a password field look like a plain one. A large window has not been measured yet.
 
 ## 3. Adopt after the gate
 
