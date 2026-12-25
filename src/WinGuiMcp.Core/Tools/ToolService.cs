@@ -253,9 +253,10 @@ public sealed class ToolService
 
     /// <summary>
     /// Closes through WindowPattern, or with <paramref name="postClose"/> (WM_CLOSE) when the window does not support it or
-    /// refuses. Not after a UIA timeout: the application hangs, and it may still carry out the first call.
+    /// refuses. Not after a UIA timeout, when the application hangs and may still carry out the first call, and not after any
+    /// other error: it may have carried it out, and a second request could reach the question whether to save.
     /// </summary>
-    internal static string CloseWith(nint handle, Func<AutomationElement?> attach, System.Action postClose)
+    internal static string CloseWith(nint handle, Func<AutomationElement?> attach, System.Action postClose, Func<nint, bool>? isOpen = null)
     {
         IWindowPattern? window = null;
         try
@@ -277,7 +278,16 @@ public sealed class ToolService
                 window.Close();
                 return "WindowPattern";
             }
-            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
+            {
+                if (!PatternExecutor.IsRefusal(ex))
+                {
+                    isOpen ??= NativeMethods.IsWindow;
+                    if (SpinWait.SpinUntil(() => !isOpen(handle), TimeSpan.FromMilliseconds(500)))
+                        return "WindowPattern";
+                    throw PatternExecutor.MayHaveActed(handle, ex);
+                }
+            }
         }
 
         UiaCall.ThrowIfAbandoned();
@@ -385,15 +395,15 @@ public sealed class ToolService
         _windowEnumerator.ValidateHandle(handle);
 
         var windowIndex = _session.TryGetWindowIndex(handle);
-        if (windowIndex is null || _session.GetCurrentSnapshotId(windowIndex.Value) is null)
+        if (windowIndex is null || _session.GetCurrentSnapshotId(windowIndex.Value) is not { } current || !_session.RefTable.HasSnapshot(current))
             WholeSnapshot(handle, "window", "control", includeOffscreen: false);
 
         var registeredIndex = _session.RegisterWindow(handle);
         var snapshotId = _session.GetCurrentSnapshotId(registeredIndex)
             ?? throw new ToolException(ErrorCodes.WindowGone, "The window closed during the search.");
 
-        var entry = _session.RefTable.FindElement(registeredIndex, snapshotId, by, value, match, nth);
-        return new { ok = true, entry.Ref, role = entry.Node.Role, name = entry.Node.Name };
+        var entry = _session.RefTable.FindElement(registeredIndex, snapshotId, by, value, match, nth, out var matchCount);
+        return new { ok = true, entry.Ref, role = entry.Node.Role, name = entry.Node.Name, matchCount };
     }
 
     public GetPropertiesEnvelope GetProperties(string refValue)
@@ -949,7 +959,7 @@ public sealed class ToolService
         var snapGuid = Guid.Parse(envelope.SnapshotId);
         try
         {
-            var freshEntry = _session.RefTable.FindElement(registeredWinIdx.Value, snapGuid, "name", target, "contains", 0);
+            var freshEntry = _session.RefTable.FindElement(registeredWinIdx.Value, snapGuid, "name", target, "contains", 0, out _);
             return (freshEntry.Ref, freshEntry.Node.Role, freshEntry.Node.Name);
         }
         catch

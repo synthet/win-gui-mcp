@@ -30,6 +30,7 @@ public sealed class SnapshotDepthTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("wingui-depth-").FullName;
     private readonly SnapshotSession _session = new(new SystemClock());
     private readonly ToolService _tools;
+    private readonly UiaSnapshotBuilder _snapshots;
     private int _sent;
 
     public SnapshotDepthTests()
@@ -37,7 +38,7 @@ public sealed class SnapshotDepthTests : IDisposable
         UiaWarmUp.Once();
         var windows = new WindowEnumerator();
         var input = new InputSimulator(_ => { _sent++; return 1; }) { Foreground = () => Window };
-        var snapshots = new UiaSnapshotBuilder
+        var snapshots = _snapshots = new UiaSnapshotBuilder
         {
             Attach = (_, _) => Level(0),
             ReadChildren = e => int.Parse(e.Name) is var level && level + 1 < Levels ? [Level(level + 1)] : []
@@ -207,5 +208,35 @@ public sealed class SnapshotDepthTests : IDisposable
         var found = JsonSerializer.SerializeToNode(_tools.FindElement(Window, "name", (ToolService.MaxReturnedDepth + 5).ToString(), 0, "exact"))!;
 
         Assert.Equal("32", (string)found["name"]!);
+        Assert.Equal(1, (int)found["matchCount"]!);
+    }
+
+    /// <summary>As wait_for does with the element it found: that must neither count twice nor stand in for a snapshot.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FindElement_CountsWhatTheSnapshotHolds_AfterAWait(bool afterSnapshot)
+    {
+        if (afterSnapshot)
+            _tools.Snapshot(Window, "window", "control", includeOffscreen: false);
+        var waited = _snapshots.RegisterElement(_session, Window, Level(5)).Ref;
+
+        var found = JsonNode.Parse(ToolResponse.Serialize(_tools.FindElement(Window, "role", "Slider", 0, "exact")))!;
+        Assert.Equal(33, (int)found["matchCount"]!); // the root and 32 levels below it, the default depth
+        Assert.NotEqual(waited, (string)found["ref"]!);
+    }
+
+    /// <summary>The default is the first match, so the result says that there are more. nth goes up to that number.</summary>
+    [Fact]
+    public void FindElement_SaysHowManyMatched()
+    {
+        JsonNode Find(int nth) => JsonNode.Parse(ToolResponse.Serialize(_tools.FindElement(Window, "name", "1", nth, "contains")))!;
+
+        var count = (int)Find(0)["matchCount"]!;
+
+        Assert.True(count > 1);
+        Assert.Equal(count, (int)Find(count - 1)["matchCount"]!);
+        Assert.NotEqual((string)Find(0)["ref"]!, (string)Find(count - 1)["ref"]!);
+        Assert.Equal(ErrorCodes.Ambiguous, Assert.Throws<ToolException>(() => Find(count)).Error.Code);
     }
 }

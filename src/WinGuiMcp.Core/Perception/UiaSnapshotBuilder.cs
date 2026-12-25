@@ -163,7 +163,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
         bool includeOffscreen,
         int depth,
         int maxDepth,
-        SnapshotSession session)
+        SnapshotSession session,
+        bool inSnapshot = true)
     {
         elementIndex++;
         var refValue = session.AllocateElementRef(windowIndex);
@@ -265,7 +266,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
             Source = "uia",
             Patterns = patterns,
             SnapshotId = snapshotId,
-            Node = node
+            Node = node,
+            InSnapshot = inSnapshot
         });
 
         return node;
@@ -326,7 +328,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
         var windowIndex = session.RegisterWindow(handle);
         var snapshotId = session.GetCurrentSnapshotId(windowIndex) ?? session.SetSnapshotId(windowIndex, Guid.NewGuid());
         var index = 0;
-        return WalkElement(element, windowIndex, ref index, snapshotId, handle, "control", true, 0, 0, session);
+        return WalkElement(element, windowIndex, ref index, snapshotId, handle, "control", true, 0, 0, session, inSnapshot: false);
     }
 
     /// <summary>Whether the content of the element must not be given out. Throws when the element cannot be read.</summary>

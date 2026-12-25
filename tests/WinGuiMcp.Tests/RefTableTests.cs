@@ -61,8 +61,35 @@ public class RefTableTests
             });
         }
 
-        var second = table.FindElement(1, snapshotId, "name", "Save", "exact", 1);
+        var second = table.FindElement(1, snapshotId, "name", "Save", "exact", 1, out var matchCount);
+        Assert.Equal(2, matchCount);
         Assert.Equal("w1e2", second.Ref);
+    }
+}
+
+/// <summary>wait_for gives the element it found a ref of its own, also when the snapshot holds that element already.</summary>
+public class RefOutsideTheSnapshotTests
+{
+    [Fact]
+    public void FindElement_CountsNoElementTwice()
+    {
+        var table = new RefTable();
+        var snapshotId = Guid.NewGuid();
+        Assert.False(table.HasSnapshot(snapshotId));
+        foreach (var (number, inSnapshot) in new[] { (2, false), (1, true) })
+        {
+            var node = new UemNode { Ref = $"w1e{number}", Source = "uia", Role = "Button", Name = "Save" };
+            table.Add(new RefEntry
+            {
+                Ref = node.Ref, Hwnd = 1, Element = null!, Bbox = new Bbox(0, 0, 10, 10), Source = "uia", Patterns = [],
+                SnapshotId = snapshotId, Node = node, InSnapshot = inSnapshot
+            });
+            Assert.Equal(inSnapshot, table.HasSnapshot(snapshotId));
+        }
+
+        Assert.Equal("w1e1", table.FindElement(1, snapshotId, "name", "Save", "exact", 0, out var matchCount).Ref);
+        Assert.Equal(1, matchCount);
+        Assert.Equal("w1e2", table.Resolve("w1e2", snapshotId).Ref); // its ref still works
     }
 }
 
@@ -72,7 +99,7 @@ public class SnapshotSessionTests
     public void IdleTimeout_ClearsSession()
     {
         var clock = new FakeClock(DateTimeOffset.UtcNow);
-        var session = new SnapshotSession(clock, TimeSpan.FromMinutes(1));
+        var session = new SnapshotSession(clock, TimeSpan.FromMinutes(1)) { IsOpen = _ => true }; // the window is made up
         session.RegisterWindow(100);
         session.SetSnapshotId(1, Guid.NewGuid());
 

@@ -107,7 +107,7 @@ public sealed class ScenarioTargetAliasTests
             AssertRefused(await Run(tool, new JsonObject { [alias] = RefIn(window) }), process);
     }
 
-    /// <summary>Whether or not the server has noticed that the window closed: the step stops the run and is not retried.</summary>
+    /// <summary>Also after the server has forgotten the window: the step stops the run and is not retried.</summary>
     [Theory]
     [InlineData("click", "ref")]
     [InlineData("drag", "sourceRef")]
