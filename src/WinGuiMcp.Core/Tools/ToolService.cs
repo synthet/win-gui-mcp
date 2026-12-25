@@ -385,7 +385,7 @@ public sealed class ToolService
         _windowEnumerator.ValidateHandle(handle);
 
         var windowIndex = _session.TryGetWindowIndex(handle);
-        if (windowIndex is null || _session.GetCurrentSnapshotId(windowIndex.Value) is null)
+        if (windowIndex is null || _session.GetCurrentSnapshotId(windowIndex.Value) is not { } current || !_session.RefTable.HasSnapshot(current))
             WholeSnapshot(handle, "window", "control", includeOffscreen: false);
 
         var registeredIndex = _session.RegisterWindow(handle);

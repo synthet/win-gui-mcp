@@ -115,6 +115,13 @@ public sealed class RefTable
         return entry.Node.CloneWithoutChildren();
     }
 
+    /// <summary>False as well when only single elements have a ref with this id, as after <c>wait_for</c>.</summary>
+    public bool HasSnapshot(Guid snapshotId)
+    {
+        lock (_gate)
+            return _orderedEntries.Exists(e => e.InSnapshot && e.SnapshotId == snapshotId);
+    }
+
     public RefEntry FindElement(
         int windowIndex,
         Guid snapshotId,
@@ -128,7 +135,7 @@ public sealed class RefTable
         RefEntry[] entries;
         lock (_gate) entries = [.. _orderedEntries];
         var all = entries
-            .Where(e => e.SnapshotId == snapshotId && RefFormat.Parse(e.Ref).WindowIndex == windowIndex)
+            .Where(e => e.InSnapshot && e.SnapshotId == snapshotId && RefFormat.Parse(e.Ref).WindowIndex == windowIndex)
             .Where(e => Matches(e.Node, by, value, match))
             .ToList();
         matchCount = all.Count;
