@@ -60,7 +60,7 @@ With `windows: "unknown"` the other fields are left out, except an optional `rea
 - **Opened** means that a top-level window became visible. **Closed** means that it was destroyed or hidden, also by switching to another virtual desktop. Many menus are hidden, not destroyed.
 - **First against last.** The result compares the first read with the last one. A window that opened and closed in between is not listed.
 - **Not listed:** the server's own cursor overlay, classic tooltips and menu shadows (known by their window class), windows without an area and cloaked windows. Tooltips of WPF and WinUI apps look like any other popup window, so they are listed. A window that was only minimised or restored is neither opened nor closed.
-- **Expected foreground:** the window that the server brought to the front during the call, also by setting the keyboard focus, else the window that had the foreground before the call. For `click` and `drag` at a point, the window under the (start) point is expected too, because Windows activates it. The server's own switch and a plain click are therefore never reported as an effect.
+- **Expected foreground:** the window that the server brought to the front during the call, else the window that had the foreground before the call. The window the action was for is expected too: UI Automation sets the focus to the element before it calls a pattern (`AutoSetFocus`, on by default). For `click` and `drag` at a point without `handle` that is the window under the (start) point, because Windows activates it. With `handle`, another window that covered the point and came to the front is reported. The server's own switch and a plain click are therefore never reported as an effect.
 
 ### 4.3 When the server looks
 
@@ -74,7 +74,7 @@ This only catches quick reactions. Waiting until the UI is quiet is a separate f
 ### 4.4 Errors
 
 - **Only a successful action has an effect.** An error of the action itself, such as `TextMismatch` or `Timeout`, comes without `effect`, also when the application hangs during the action. The error says what is known.
-- **The wait has its own time.** The 15 s limit of a call starts again once the action has been carried out, so the wait cannot turn a slow action into a `Timeout`.
+- **The wait has its own time.** The 15 s limit of a call starts again once the action has been carried out, so the wait cannot turn a slow action into a `Timeout`. A snapshot after the action counts against the new limit too.
 - **An unknown effect is not an error.** When a read fails, or the secure desktop is up after the action, the result is `ok: true` with `windows: "unknown"`. An error would invite the agent to repeat an action that already happened.
 - **`unchanged` is not a failure.** Many actions open no window, and an application can take longer than the wait.
 - **`includeSnapshot` keeps its contract.** When the action closes the window, the call still fails with `WindowGone` and `outcomeUnknown: true`. `details.effect` then shows the closed window. The snapshot is taken after the wait in 4.3, so it shows quick reactions more often than today.
@@ -95,7 +95,7 @@ This only catches quick reactions. Waiting until the UI is quiet is a separate f
 | AC-2 | WHEN an action closes or hides a top-level window THEN `closed` contains the handle, title and process name it had before |
 | AC-3 | WHEN no window opens or closes THEN the call returns `ok: true`, `windows: "unchanged"` and two empty lists |
 | AC-4 | WHEN any of the eleven tools in 4.1 succeeds, by `ref`, coordinates or foreground, directly or through `execute_tool`, THEN the result has `effect` |
-| AC-5 | WHEN the server itself brings the target to the front, or a click at a point activates the window under it, THEN `foreground.changed` is `false`; WHEN a different window has the foreground afterwards THEN it is `true` and that window is named |
+| AC-5 | WHEN the server, UI Automation or a click at a point brings the target to the front THEN `foreground.changed` is `false`; WHEN a different window has the foreground afterwards THEN it is `true` and that window is named |
 | AC-6 | WHEN nothing changes THEN watching ends at the first read at or after 300 ms; WHEN a menu closes at 20 ms and a dialog opens at 180 ms THEN both are reported; WHEN something changes less than 100 ms before the end THEN watching goes on until 100 ms have passed without a change, at most until the first read at or after 600 ms. Tested with a fake clock |
 | AC-7 | WHEN the check after the action throws, or the secure desktop is up, THEN the result is `ok: true` with `windows: "unknown"`, and a scenario with `retry` runs the action once |
 | AC-8 | WHEN the target hangs after the input THEN the check still ends as in AC-6 and makes no UIA call |
@@ -109,8 +109,8 @@ This only catches quick reactions. Waiting until the UI is quiet is a separate f
 
 - Results are built in one place, `ToolService.BuildActionResponse`. The first read must happen earlier, before the input is sent.
 - Reuse the cloaking and overlay checks of `WindowEnumerator` and `CursorOverlay`. `RelatedWindows.IsOnScreen` does not fit, because it leaves out minimised windows; that rule and the filter for tooltips are new.
-- `PatternExecutor` and `WindowEnumerator` have to note which window they brought to the front. Today nobody records it.
-- The first read needs titles and process names, because a closed window cannot be asked any more. The reads every 25 ms need handles only.
+- `WindowEnumerator` has to note which window it brought to the front. Today nobody records it.
+- The first read needs titles and process names, because a closed window cannot be asked any more. The reads every 25 ms need no titles or process names, only handles and the checks of 4.2.
 - Put the comparison into a function without window calls, with the reads and the clock passed in. AC-3, AC-5 to AC-7, AC-9 and AC-11 can then be tested without a desktop. The cases with real windows run in CI.
 
 ## 8. Decisions of the owner, 2026-12-25

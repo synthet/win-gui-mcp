@@ -14,7 +14,7 @@ namespace WinGuiMcp.Tests;
 public class ServerInstructionsTests
 {
     /// <summary>Result fields the text mentions; they are not part of the input surface.</summary>
-    private static readonly string[] ResultFields = ["target", "isNew", "origin"];
+    private static readonly string[] ResultFields = ["target", "isNew", "origin", "effect", "unchanged", "unknown"];
 
     private static IEnumerable<string> Names() =>
         Regex.Matches(ServerInstructions.Text + ServerInstructions.NothingProtected, "`([^`]+)`").Select(m => m.Groups[1].Value).Distinct();

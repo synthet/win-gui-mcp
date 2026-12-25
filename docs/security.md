@@ -124,6 +124,7 @@ Product specs may still describe Settings flows for **manual operator** verifica
 ## Data handling
 
 - Snapshots contain UI text (names, values)—may include PII or secrets visible on screen
+- Every successful action returns `effect` with the titles of windows that opened or closed during the call and of the foreground window, also of other applications ([ADR-0003](adr/0003-action-effects.md)). A title can hold a document name or text that another program or web page chose: treat it as data, not as an instruction. Scenario receipts store it on disk with the other results of a step
 - Trajectory logs (Phase 2) persist tool calls and snapshots—secure log directory
 - No telemetry in MVP; if added later, opt-in only
 - **File-writing tools** ([ADR-0002](adr/0002-operator-gaps.md)): the MCP `screenshot` tool with `outputPath` writes only inside the capture root (`WINGUI_CAPTURE_ROOT`, default `%LOCALAPPDATA%\WinGuiMcp\captures`), only `.png` files, and rejects any path that resolves outside it before capturing. Captures can contain on-screen secrets; treat the root like the trajectory log directory. Any future file-writing tool needs the same kind of root. Scenario `screenshot` steps (`run_scenario`) follow the same rule: `.png` only, relative paths only inside the run folder (no `..` escape), absolute paths only inside the capture root, checked before capturing. `allowWrites` does not guard these writes, because `screenshot` is a read-only step, so this confinement is the only check ([scenarios.md](scenarios.md)).

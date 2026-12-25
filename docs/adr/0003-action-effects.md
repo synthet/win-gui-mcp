@@ -31,7 +31,7 @@ it, and the owner may change it.
 | How long to watch | 300 ms to start with | Catches quick reactions; to be tuned with measurements | owner |
 | After a late change | Until 100 ms pass without a change, at most 600 ms | A dialog often follows a menu that closes | author |
 | Windows of other applications | Listed, with `processName` | A crash report belongs to another process | owner |
-| Click at a point in a background window | Not a foreground change | Windows activates the clicked window; that is expected | author |
+| The target of the action comes to the front | Not a foreground change | Windows activates a clicked window, and UI Automation sets the focus before it calls a pattern | author |
 | State of the target (value, toggle, focus) | Not now | Decide after the first stage has been used | owner |
 | When the first read happens | At the start of the call, before the server changes the foreground | Otherwise a window that closes during that switch is missed | author |
 | Tooltips | Only classic ones and menu shadows are left out | WPF and WinUI tooltips cannot be told from other popups | author |
