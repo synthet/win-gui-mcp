@@ -131,7 +131,8 @@ public sealed class InputSimulator
 
     /// <summary>Types with a pause after each character, also after the last one, because Enter or a shortcut may follow.</summary>
     /// <param name="window">The window to type into; by default the one in the foreground now. It is checked before every character: typing stops with <c>FocusFailed</c> once it loses the foreground.</param>
-    public void TypeUnicode(string text, nint? window = null)
+    /// <param name="waitForCharacter">Runs after each character and its pause, to wait until the application has taken it.</param>
+    public void TypeUnicode(string text, nint? window = null, Action<char>? waitForCharacter = null)
     {
         InputBoundary.ThrowIfBlocked(NativeMethods.GetForegroundWindow());
 
@@ -153,6 +154,7 @@ public sealed class InputSimulator
             up.U.Keyboard.dwFlags = NativeMethods.KEYEVENTF_UNICODE | NativeMethods.KEYEVENTF_KEYUP;
             SendInputs([down, up]);
             Pause();
+            waitForCharacter?.Invoke(ch);
         });
     }
 
