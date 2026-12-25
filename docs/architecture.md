@@ -150,7 +150,7 @@ Each MCP connection maintains one **SnapshotSession**:
 ### Invalidation rules
 
 1. **`snapshot(handle)`** — New `snapshotId` for that window's `windowIndex`; all prior refs for that index are stale. Other windows' refs remain valid until their own snapshot or session reset.
-2. **Window closed** — Purge refs; subsequent lookups return `WindowGone`.
+2. **Window closed** — Purge refs at the start of the next tool call; the refs are then stale, and a `handle` of the window gives `WindowGone`.
 3. **Idle timeout** — Default 30 min; entire session cleared.
 4. **New MCP connection** — Fresh session.
 5. **UIA call timed out while running** — All refs of all windows are stale; window indices stay.

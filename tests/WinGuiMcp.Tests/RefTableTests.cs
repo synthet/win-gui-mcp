@@ -99,7 +99,7 @@ public class SnapshotSessionTests
     public void IdleTimeout_ClearsSession()
     {
         var clock = new FakeClock(DateTimeOffset.UtcNow);
-        var session = new SnapshotSession(clock, TimeSpan.FromMinutes(1));
+        var session = new SnapshotSession(clock, TimeSpan.FromMinutes(1)) { IsOpen = _ => true }; // the window is made up
         session.RegisterWindow(100);
         session.SetSnapshotId(1, Guid.NewGuid());
 
@@ -181,5 +181,43 @@ public class SnapshotSessionTests
         private DateTimeOffset _now = start;
         public DateTimeOffset UtcNow => _now;
         public void Advance(TimeSpan delta) => _now = _now.Add(delta);
+    }
+
+    /// <summary>Every tool starts with EnsureNotExpired. Before, the refs of a closed window stayed until the session ended.</summary>
+    [Fact]
+    public void RefsOfAClosedWindow_AreStale()
+    {
+        var open = new HashSet<nint> { 100, 200 };
+        var session = new SnapshotSession(new SystemClock()) { IsOpen = open.Contains };
+        var snapshot = Guid.NewGuid();
+        string Ref(nint handle)
+        {
+            var window = session.RegisterWindow(handle);
+            session.SetSnapshotId(window, snapshot);
+            var value = session.AllocateElementRef(window);
+            session.RefTable.Add(new RefEntry
+            {
+                Ref = value, Hwnd = handle, Element = null!, Bbox = new Bbox(0, 0, 10, 10), Source = "uia", Patterns = [],
+                SnapshotId = snapshot, Node = new UemNode { Ref = value, Source = "uia", Role = "Button", Name = "OK" }
+            });
+            return value;
+        }
+        var (closed, other) = (Ref(100), Ref(200));
+
+        session.EnsureNotExpired();
+        Assert.Equal(100, session.RefTable.Resolve(closed, snapshot).Hwnd); // still open
+
+        open.Remove(100);
+        session.EnsureNotExpired();
+
+        var error = Assert.Throws<ToolException>(() => session.RefTable.Resolve(closed, null)).Error;
+        Assert.Equal(ErrorCodes.ElementNotFound, error.Code);
+        Assert.True(error.Details!["stale"] is true);
+        Assert.Null(session.TryGetWindowIndex(100));
+        Assert.Equal(200, session.RefTable.Resolve(other, snapshot).Hwnd);
+
+        // Windows can give the handle to a new window. Its refs must not look like the old ones.
+        open.Add(100);
+        Assert.NotEqual(RefFormat.Parse(closed).WindowIndex, session.RegisterWindow(100));
     }
 }

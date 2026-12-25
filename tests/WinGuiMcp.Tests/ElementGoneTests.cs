@@ -14,11 +14,25 @@ public sealed class ElementGoneTests
 {
     public ElementGoneTests() => UiaWarmUp.Once();
 
-    private static async Task<JsonElement> Wait(int handle, string condition, string target, int timeoutMs)
+    private readonly Phase1Tools _tools = new(TestServiceFactory.Create());
+
+    private async Task<JsonElement> Wait(int handle, string condition, string target, int timeoutMs)
     {
-        var result = await new Phase1Tools(TestServiceFactory.Create()).WaitFor(handle, condition, target, timeoutMs: timeoutMs);
+        var result = await _tools.WaitFor(handle, condition, target, timeoutMs: timeoutMs);
         return Assert.IsType<JsonElement>(result.StructuredContent);
     }
+
+    /// <summary>Starts once the server has seen the element. On a busy PC it could otherwise begin after the change it waits for.</summary>
+    private async Task<Task<JsonElement>> StartWaitingForGone(int handle, string target)
+    {
+        AssertOk(await Wait(handle, "element-exists", target, 15000));
+        var wait = Wait(handle, "element-gone", target, 15000);
+        await Task.Delay(1500);
+        Assert.False(wait.IsCompleted);
+        return wait;
+    }
+
+    private static void AssertOk(JsonElement answer) => Assert.True(answer.GetProperty("ok").GetBoolean(), answer.GetRawText());
 
     /// <summary>A short name is part of many others, so only the exact one counts.</summary>
     [Fact]
@@ -26,12 +40,10 @@ public sealed class ElementGoneTests
     {
         using var window = new LabelWindow("OK", "Book");
 
-        var wait = Wait(window.Handle, "element-gone", "OK", 15000);
-        await Task.Delay(1500);
-        Assert.False(wait.IsCompleted);
+        var wait = await StartWaitingForGone(window.Handle, "OK");
         window.Hide(0);
 
-        Assert.True((await wait).GetProperty("ok").GetBoolean());
+        AssertOk(await wait);
     }
 
     [Fact]
@@ -40,12 +52,10 @@ public sealed class ElementGoneTests
         var window = new LabelWindow("Saving");
         try
         {
-            var wait = Wait(window.Handle, "element-gone", "Saving", 15000);
-            await Task.Delay(1500);
-            Assert.False(wait.IsCompleted);
+            var wait = await StartWaitingForGone(window.Handle, "Saving");
             window.Dispose();
 
-            Assert.True((await wait).GetProperty("ok").GetBoolean());
+            AssertOk(await wait);
         }
         finally
         {

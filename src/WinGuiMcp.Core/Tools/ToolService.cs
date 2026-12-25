@@ -430,9 +430,10 @@ public sealed class ToolService
             WholeSnapshot(handle, "window", "control", includeOffscreen: false);
 
         var registeredIndex = _session.RegisterWindow(handle);
-        var snapshotId = _session.GetCurrentSnapshotId(registeredIndex)!;
+        var snapshotId = _session.GetCurrentSnapshotId(registeredIndex)
+            ?? throw new ToolException(ErrorCodes.WindowGone, "The window closed during the search.");
 
-        var entry = _session.RefTable.FindElement(registeredIndex, snapshotId.Value, by, value, match, nth, out var matchCount);
+        var entry = _session.RefTable.FindElement(registeredIndex, snapshotId, by, value, match, nth, out var matchCount);
         return new { ok = true, entry.Ref, role = entry.Node.Role, name = entry.Node.Name, matchCount };
     }
 
@@ -915,10 +916,11 @@ public sealed class ToolService
             }
             else
             {
-                if (condition is "element-gone" or "element-hidden" && !NativeMethods.IsWindow(handle))
-                    return new { ok = true, condition, target, elapsedMs = (int)stopwatch.ElapsedMilliseconds };
+                // Asked once: it could close between two questions, and a closed window would be an error instead of "gone".
                 if (condition != "window-closed" && !NativeMethods.IsWindow(handle))
-                    throw new ToolException(ErrorCodes.WindowGone, "Window closed while waiting.");
+                    return condition is "element-gone" or "element-hidden"
+                        ? new { ok = true, condition, target, elapsedMs = (int)stopwatch.ElapsedMilliseconds }
+                        : throw new ToolException(ErrorCodes.WindowGone, "Window closed while waiting.");
                 try
                 {
                     var outcome = await Dispatcher.InvokeAsync(() => EvaluateWaitCondition(handle, condition, target), cancellationToken);

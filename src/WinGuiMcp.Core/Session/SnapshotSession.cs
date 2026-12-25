@@ -45,12 +45,18 @@ public sealed class SnapshotSession
         }
     }
 
+    /// <summary>Whether a window still exists. Replaced in tests.</summary>
+    internal Func<nint, bool> IsOpen { get; init; } = NativeMethods.IsWindow;
+
+    /// <summary>Runs before every tool: forgets everything after a long pause, and the refs of windows that have closed.</summary>
     public void EnsureNotExpired()
     {
         lock (_gate)
         {
             if (LastActivity != default && _clock.UtcNow - LastActivity > _idleTimeout)
                 Clear();
+            foreach (var closed in _handleToIndex.Keys.Where(handle => !IsOpen(handle)).ToList())
+                RemoveWindow(closed);
         }
     }
 
@@ -92,14 +98,11 @@ public sealed class SnapshotSession
         }
     }
 
-    public nint GetHandle(int windowIndex)
+    /// <summary>Null for a window that has closed, or that was never registered.</summary>
+    public nint? TryGetHandle(int windowIndex)
     {
         lock (_gate)
-        {
-            if (!_windowRegistry.TryGetValue(windowIndex, out var handle))
-                throw new Common.ToolException(Common.ErrorCodes.WindowGone, $"Window index {windowIndex} is not registered.");
-            return handle;
-        }
+            return _windowRegistry.TryGetValue(windowIndex, out var handle) ? handle : null;
     }
 
     public int? TryGetWindowIndex(nint handle)
