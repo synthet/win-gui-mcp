@@ -490,7 +490,7 @@ public sealed class ScenarioEngineTests : IDisposable
         var paused = await Run(doc, p: new() { ["token"] = "s3cr3t-value" });
         var runDir = Path.GetDirectoryName(paused.ReceiptPath)!;
         Assert.DoesNotContain("s3cr3t-value", File.ReadAllText(paused.ReceiptPath!));
-        Assert.DoesNotContain("s3cr3t-value", File.ReadAllText(Path.Combine(runDir, "state.json")));
+        Assert.DoesNotContain("s3cr3t-value", PausedState(paused).ToJsonString());
 
         var noSecret = await Assert.ThrowsAsync<ScenarioException>(() => _engine.ResumeAsync(paused.ResumeToken!, true, null, CancellationToken.None));
         Assert.Contains("Secret param 'token'", noSecret.Message);
@@ -633,6 +633,180 @@ public sealed class ScenarioEngineTests : IDisposable
         var receipt = JsonNode.Parse(File.ReadAllText(stopped.ReceiptPath!))!;
         Assert.Equal("https://host/?key=***", (string)receipt["params"]!["url"]!);
         Assert.DoesNotContain("s3cr3t-value", receipt.ToJsonString());
+    }
+
+    private static string StatePath(RunOutcome paused) => Path.Combine(Path.GetDirectoryName(paused.ReceiptPath)!, "state.json");
+
+    /// <summary>What is in the encrypted file.</summary>
+    private static JsonObject PausedState(RunOutcome paused)
+    {
+        var content = (string)JsonNode.Parse(File.ReadAllText(StatePath(paused)))!["protected"]!;
+        return JsonNode.Parse(WinGuiMcp.Platform.UserDataProtection.Unprotect(Convert.FromBase64String(content)))!.AsObject();
+    }
+
+    [Fact]
+    public async Task ThePausedState_IsNotReadableInTheFile()
+    {
+        var doc = Write("readable", """
+            scenario: readable
+            params:
+              token: { type: string, secret: true, required: true }
+            steps:
+              - fake.echo: { auth: "Bearer ${params.token}" }
+                id: echo
+                save: { sent: $.auth }
+              - set: { plain: some-value }
+              - checkpoint: go?
+            """);
+
+        var paused = await Run(doc, p: new() { ["token"] = "s3cr3t-value" });
+
+        // Both are in the state, because the run needs them, but not to be read in the file.
+        Assert.Equal("Bearer s3cr3t-value", (string)PausedState(paused)["vars"]!["sent"]!);
+        Assert.Equal("some-value", (string)PausedState(paused)["vars"]!["plain"]!);
+        Assert.Equal(["protected"], JsonNode.Parse(File.ReadAllText(StatePath(paused)))!.AsObject().Select(field => field.Key));
+        foreach (var file in Directory.GetFiles(Path.GetDirectoryName(StatePath(paused))!))
+            Assert.DoesNotContain("s3cr3t-value", File.ReadAllText(file));
+        Assert.DoesNotContain("some-value", File.ReadAllText(StatePath(paused)));
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("cut")]
+    [InlineData("no base64")]
+    [InlineData("no json")]
+    [InlineData("a list")]
+    public async Task ADamagedState_IsRefusedAndKept(string damage)
+    {
+        var paused = await Run(Write("damaged", "scenario: damaged\nsteps:\n  - checkpoint: go?\n  - fake.read: {}\n"));
+        var content = Convert.FromBase64String((string)JsonNode.Parse(File.ReadAllText(StatePath(paused)))!["protected"]!);
+        content[^1] ^= 1;
+        File.WriteAllText(StatePath(paused), damage switch
+        {
+            "changed" => new JsonObject { ["protected"] = Convert.ToBase64String(content) }.ToJsonString(),
+            "cut" => new JsonObject { ["protected"] = Convert.ToBase64String(content[..20]) }.ToJsonString(),
+            "no base64" => """{"protected":"?"}""",
+            "a list" => "[]",
+            _ => "{"
+        });
+
+        var ex = await Assert.ThrowsAsync<ScenarioException>(() => _engine.ResumeAsync(paused.ResumeToken!, true, null, CancellationToken.None));
+
+        Assert.Equal(ScenarioErrorCodes.ResumeTokenInvalid, ex.Code);
+        Assert.Contains("cannot be read", ex.Message);
+        Assert.True(File.Exists(StatePath(paused)));
+        Assert.Empty(_fake.Calls);
+    }
+
+    /// <summary>The steps before it have been carried out, so there must be a receipt. The state must not be saved readable instead.</summary>
+    [Fact]
+    public async Task AStateThatCannotBeEncrypted_EndsTheRunWithAReceipt()
+    {
+        var options = new ScenarioEngineOptions
+        {
+            RunsDir = Path.Combine(_dir, "runs"),
+            Protect = _ => throw new System.Security.Cryptography.CryptographicException("no profile")
+        };
+        var doc = Write("no-profile", "scenario: no-profile\nsteps:\n  - fake.read: {}\n  - checkpoint: go?\n  - fake.read: {}\n");
+
+        var outcome = await new ScenarioEngine([_fake], options).RunAsync(doc, new ScenarioRunOptions(), CancellationToken.None);
+
+        Assert.Equal(ScenarioStatus.Failed, outcome.Status);
+        Assert.Equal(ScenarioErrorCodes.StepFailed, outcome.ErrorCode);
+        Assert.Contains("no profile", outcome.ErrorMessage);
+        Assert.Null(outcome.ResumeToken);
+        Assert.Single(_fake.Calls);
+        Assert.Equal(["ok", "failed"], JsonNode.Parse(File.ReadAllText(outcome.ReceiptPath!))!["steps"]!.AsArray().Select(step => (string)step!["status"]!));
+        Assert.False(File.Exists(StatePath(outcome)));
+    }
+
+    /// <summary>Servers of different versions can use the same folder.</summary>
+    [Fact]
+    public async Task AStateOfAnOlderVersion_CanStillBeResumed()
+    {
+        var paused = await Run(Write("older", "scenario: older\nsteps:\n  - set: { x: 5 }\n  - checkpoint: go?\n  - fake.read: {}\n"));
+        var state = PausedState(paused);
+        state.Remove("calledSecrets");
+        File.WriteAllText(StatePath(paused), state.ToJsonString());
+
+        var resumed = await _engine.ResumeAsync(paused.ResumeToken!, true, null, CancellationToken.None);
+
+        Assert.Equal(ScenarioStatus.Passed, resumed.Status);
+        Assert.Equal(5, (double)resumed.Vars["x"]!);
+    }
+
+    /// <summary>A called scenario's secret cannot be passed again, so it has to be known after a pause, and after the next one.</summary>
+    [Fact]
+    public async Task TheSecretOfACalledScenario_StaysHiddenAfterEachPause()
+    {
+        Write("child", """
+            scenario: child
+            params:
+              own: { type: string, secret: true, default: child-secret }
+              given: { type: string, secret: true }
+            steps:
+              - set: { fromChild: "${params.own}", again: "${params.given}" }
+            """);
+        var doc = Write("pauses", """
+            scenario: pauses
+            params:
+              token: { type: string, secret: true, required: true }
+            steps:
+              - call: { scenario: child, params: { given: "${params.token}" } }
+                save: { got: $.fromChild, top: $.again }
+              - checkpoint: go?
+              - fake.echo: { first: "${got}" }
+              - checkpoint: "Send ${got}?"
+              - fake.echo: { second: "${got}" }
+            """);
+        var secret = new Dictionary<string, JsonNode?> { ["token"] = "s3cr3t-value" };
+
+        var outcome = await Run(doc, p: new(secret));
+        for (var pause = 1; pause <= 2; pause++)
+        {
+            Assert.Equal(ScenarioStatus.Paused, outcome.Status);
+            // The scenario's own secret is passed again, so it is not saved as one. It is there as the value of a variable.
+            Assert.Equal(["child-secret"], PausedState(outcome)["calledSecrets"]!.AsArray().Select(s => (string)s!));
+            outcome = await _engine.ResumeAsync(outcome.ResumeToken!, true, secret, CancellationToken.None);
+            Assert.DoesNotContain("child-secret", outcome.CheckpointMessage ?? "");
+            foreach (var shown in new[] { File.ReadAllText(outcome.ReceiptPath!), outcome.Vars.ToJsonString() })
+            {
+                Assert.DoesNotContain("child-secret", shown);
+                Assert.DoesNotContain("s3cr3t-value", shown);
+            }
+        }
+
+        Assert.True(outcome.Status == ScenarioStatus.Passed, outcome.ErrorMessage);
+        Assert.Equal("child-secret", (string)_fake.Calls[^1].Args["second"]!); // the run itself has the value
+    }
+
+    /// <summary>With the result of the real tool, and with a secret that is part of the base64 text by chance.</summary>
+    [Fact]
+    public async Task AnInlineImage_IsLeftOutOfTheReceiptButNotOfTheVariable()
+    {
+        var image = Convert.ToBase64String(Enumerable.Range(0, 3000).Select(i => (byte)(i * 7 + i / 256)).ToArray());
+        Assert.Contains('+', image);
+        var result = JsonNode.Parse(WinGuiMcp.Common.ToolResponse.Serialize(new WinGuiMcp.Capture.ScreenshotResponse
+        {
+            ImageBase64 = image, MimeType = "image/png", Width = 40, Height = 30, Origin = new(0, 0), Scale = 1, CaptureMethod = "test", Occluded = false
+        }))!;
+        var doc = Write("image", """
+            scenario: image
+            params:
+              pin: { type: string, secret: true, required: true }
+              shot: { type: object }
+            steps:
+              - fake.echo: "${params.shot}"
+                save: { size: "$.imageBase64" }
+              - assert: "len(size) == LENGTH"
+            """.Replace("LENGTH", image.Length.ToString()));
+
+        var outcome = await Run(doc, p: new() { ["pin"] = image.Substring(40, 4), ["shot"] = result });
+
+        Assert.True(outcome.Status == ScenarioStatus.Passed, outcome.ErrorMessage);
+        var output = JsonNode.Parse(File.ReadAllText(outcome.ReceiptPath!))!["steps"]![0]!["output"]!;
+        Assert.Equal("(stripped)", (string)output["imageBase64"]!);
+        Assert.Equal((int)result["width"]!, (int)output["width"]!);
     }
 
     /// <summary>The scenarios of one run share a receipt, and values go from one to the other.</summary>
