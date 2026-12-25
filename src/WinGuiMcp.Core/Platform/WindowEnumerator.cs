@@ -566,7 +566,7 @@ public sealed class WindowEnumerator
 
     private static bool IsCalculatorPath(string? path) =>
         !string.IsNullOrWhiteSpace(path) &&
-        Path.GetFileNameWithoutExtension(path).Equals("calc", StringComparison.OrdinalIgnoreCase);
+        Path.GetFileName(path).ToLowerInvariant() is "calc" or "calc.exe"; // not calc.xlsx
 
     /// <summary>The app is a guest in an app frame window, which the launched process does not own.</summary>
     internal static bool RunsInFrame(string? path) => IsCalculatorPath(path) || IsSettingsPath(path);

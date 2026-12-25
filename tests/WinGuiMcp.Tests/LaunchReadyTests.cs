@@ -71,6 +71,7 @@ public sealed class LaunchReadyTests
     [InlineData("ms-settings:display", true)]
     [InlineData("notepad.exe", false)]
     [InlineData("calculator-tool.exe", false)]
+    [InlineData("calc.xlsx", false)]
     [InlineData(null, false)]
     public void OnlyCalculatorAndSettings_RunInAFrame(string? path, bool expected) => Assert.Equal(expected, RunsInFrame(path));
 
