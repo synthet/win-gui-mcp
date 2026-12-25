@@ -123,7 +123,8 @@ public static class TargetGuard
 
     /// <summary>
     /// For a window that may be inside another one, even of another process: one of the two must be allowed, as for the check
-    /// of a named window and of a point, and neither may be a restricted system app.
+    /// of a named window and of a point, and neither may be a restricted system app. Many inner windows have no title, and
+    /// one without a title passes every titlePattern, so then only the outer window counts.
     /// </summary>
     internal static void EnsureWindowAllowed(ScenarioTarget? target, WindowOwner owner, WindowOwner topLevel, string step)
     {
@@ -135,7 +136,7 @@ public static class TargetGuard
         {
             EnsureWindowAllowed(target, topLevel, step);
         }
-        if (IsRestricted(topLevel))
+        if (IsRestricted(topLevel) || owner.Title.Length == 0 && target?.Processes.Count == 0)
             EnsureWindowAllowed(target, topLevel, step);
     }
 

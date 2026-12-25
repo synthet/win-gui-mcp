@@ -113,6 +113,24 @@ public sealed class ScenarioTargetAtInputTests
         if (!allowed) Assert.Equal(ScenarioErrorCodes.TargetNotAllowed, result.ErrorCode);
     }
 
+    /// <summary>A control often has no title, and then says nothing about whether the window around it is the right one.</summary>
+    [Theory]
+    [InlineData("", "Invoice 5", true)]
+    [InlineData("", "Bank", false)]
+    [InlineData("Invoice 5", "Bank", true)]
+    [InlineData("Bank", "Invoice 5", true)]
+    [InlineData("Bank", "Bank", false)]
+    public async Task ATargetWithOnlyATitle_IsComparedWithTheOuterWindowWhenTheInnerOneHasNone(string inner, string outer, bool allowed)
+    {
+        const int child = 0x7FFFFF03;
+        var result = await Run("click", """{"x":5,"y":5}""", () => child, window => Owner(window, "any.exe", window == child ? inner : outer),
+            window => window == child ? Other : window, new ScenarioTarget([], "^(Invoice|Test)"));
+
+        Assert.True(result.Ok == allowed, $"{result.ErrorCode}: {result.ErrorMessage}");
+        Assert.Equal(allowed, _sent > 0);
+        if (!allowed) Assert.Equal(ScenarioErrorCodes.TargetNotAllowed, result.ErrorCode);
+    }
+
     [Fact]
     public async Task ATitleThatTheFirstPressChanges_DoesNotStopTheRest()
     {

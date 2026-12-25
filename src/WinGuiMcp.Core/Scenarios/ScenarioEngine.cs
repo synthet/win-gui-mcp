@@ -229,8 +229,11 @@ public sealed class ScenarioEngine
         if (!approve)
         {
             receipt.Add(new JsonObject { ["index"] = state.NextIndex, ["action"] = "checkpoint", ["status"] = "rejected" });
-            // The secrets are not known here, so the variables come from the receipt, where they have been replaced.
+            // The secrets are not known here, so params and variables come from the receipt, where they have been replaced.
             state.Vars = saved?["vars"]?.DeepClone() as JsonObject ?? [];
+            state.Params.Clear();
+            foreach (var (name, value) in saved?["params"] as JsonObject ?? [])
+                state.Params[name] = value?.DeepClone();
             return Finish(doc, state, receipt, ScenarioStatus.Aborted, state.NextIndex, ScenarioErrorCodes.GuardFailed, "Checkpoint rejected; run stopped.", null);
         }
         foreach (var name in state.SecretNames)
@@ -605,7 +608,8 @@ public sealed class ScenarioEngine
             case JsonValue v when v.TryGetValue(out string? text):
                 return [text, JsonValue.Create(text).ToJsonString()[1..^1]];
             case JsonValue v when v.GetValueKind() == JsonValueKind.Number:
-                return [ScenarioExpression.Text(v), v.ToJsonString()];
+                // A long number is written as 4.1E+16 in one form and with all its digits in another.
+                return [ScenarioExpression.Text(v), v.ToJsonString(), ScenarioExpression.TryNum(v, out var d) && d == Math.Floor(d) ? d.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) : ""];
             default:
                 return [];
         }

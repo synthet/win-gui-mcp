@@ -588,8 +588,11 @@ public sealed class ScenarioEngineTests : IDisposable
         var outcome = await Run(doc, p: new() { ["creds"] = JsonNode.Parse(value) });
 
         Assert.True(outcome.Status == ScenarioStatus.Passed, outcome.ErrorMessage);
-        foreach (var shown in new[] { File.ReadAllText(outcome.ReceiptPath!), outcome.Vars.ToJsonString() })
+        // Not the whole receipt: its times and paths may contain these digits by chance.
+        var step = JsonNode.Parse(File.ReadAllText(outcome.ReceiptPath!))!["steps"]![0]!;
+        foreach (var part in new[] { step["args"]!, step["output"]!, outcome.Vars })
         {
+            var shown = string.Join(' ', Texts(part));
             Assert.DoesNotContain("pa+ss", shown);
             Assert.DoesNotContain("4711", shown);
         }
@@ -599,6 +602,13 @@ public sealed class ScenarioEngineTests : IDisposable
         Assert.DoesNotContain(JsonValue.Create("pa+ss").ToJsonString()[1..^1], (string)outcome.Vars["all"]!["text"]!);
     }
 
+    private static IEnumerable<string> Texts(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(field => Texts(field.Value)),
+        JsonArray a => a.SelectMany(Texts),
+        _ => [node?.ToString() ?? ""]
+    };
+
     [Fact]
     public async Task ARejectedCheckpoint_DoesNotShowASavedSecret()
     {
@@ -606,12 +616,13 @@ public sealed class ScenarioEngineTests : IDisposable
             scenario: reject-secret
             params:
               token: { type: string, secret: true, required: true }
+              url: { type: string }
             steps:
               - fake.echo: { auth: "Bearer ${params.token}", n: 5 }
                 save: { sent: $.auth, n: $.n }
               - checkpoint: "Send ${params.token}?"
             """);
-        var paused = await Run(doc, p: new() { ["token"] = "s3cr3t-value" });
+        var paused = await Run(doc, p: new() { ["token"] = "s3cr3t-value", ["url"] = "https://host/?key=s3cr3t-value" });
         Assert.Equal("Send ***?", paused.CheckpointMessage);
 
         var stopped = await _engine.ResumeAsync(paused.ResumeToken!, approve: false, null, CancellationToken.None);
@@ -619,7 +630,9 @@ public sealed class ScenarioEngineTests : IDisposable
         Assert.Equal(ScenarioStatus.Aborted, stopped.Status);
         Assert.Equal("Bearer ***", (string)stopped.Vars["sent"]!);
         Assert.Equal(5, (double)stopped.Vars["n"]!);
-        Assert.DoesNotContain("s3cr3t-value", File.ReadAllText(stopped.ReceiptPath!));
+        var receipt = JsonNode.Parse(File.ReadAllText(stopped.ReceiptPath!))!;
+        Assert.Equal("https://host/?key=***", (string)receipt["params"]!["url"]!);
+        Assert.DoesNotContain("s3cr3t-value", receipt.ToJsonString());
     }
 
     /// <summary>The scenarios of one run share a receipt, and values go from one to the other.</summary>
@@ -685,6 +698,16 @@ public sealed class ScenarioEngineTests : IDisposable
         var outcome = await Run(doc, p: new() { ["card"] = "12345678123456789", ["n"] = JsonNode.Parse("12345678123456789") });
         Assert.Equal("***", (string)outcome.Vars["n"]!);
         Assert.DoesNotContain("12345678123456789", File.ReadAllText(outcome.ReceiptPath!));
+    }
+
+    [Theory]
+    [InlineData("number")]
+    [InlineData("integer")]
+    [InlineData("string")]
+    public async Task ALongSecretNumber_IsRedactedInAText(string type)
+    {
+        var doc = Write("card-text", $"scenario: card-text\nparams:\n  card: {{ type: {type}, secret: true, required: true }}\nsteps:\n  - set: {{ shown: 'Card 41111111111111112 ok' }}\n");
+        Assert.Equal("Card *** ok", (string)(await Run(doc, p: new() { ["card"] = JsonNode.Parse("41111111111111112") })).Vars["shown"]!);
     }
 
     [Fact]
