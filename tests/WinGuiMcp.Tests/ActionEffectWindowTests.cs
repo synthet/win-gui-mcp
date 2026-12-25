@@ -43,7 +43,11 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
                 {
                     var list = new ListBox { Height = 60 };
                     for (var i = 1; i <= 40; i++)
-                        list.Items.Add(new ListBoxItem { Content = $"item {i}" });
+                    {
+                        var item = new ListBoxItem { Content = $"item {i}" };
+                        AutomationProperties.SetAutomationId(item, $"item{i}"); // the text in it has the same name
+                        list.Items.Add(item);
+                    }
                     var panel = new StackPanel();
                     var window = Open("WinGuiMcp effect main", panel);
                     Add("nothing", new Button { Content = "nothing" });
@@ -110,10 +114,10 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
         };
     }
 
-    /// <summary>Runs a tool on the element with this automation id, or this name when it has none, through execute_tool.</summary>
+    /// <summary>Runs a tool on the element with this automation id, through execute_tool.</summary>
     private static async Task<JsonNode> Act(ToolService service, nint window, string tool, string element, JsonObject? args = null)
     {
-        var find = new JsonObject { ["handle"] = (int)window, ["by"] = element.Contains(' ') ? "name" : "automationId", ["value"] = element, ["match"] = "exact" };
+        var find = new JsonObject { ["handle"] = (int)window, ["by"] = "automationId", ["value"] = element, ["match"] = "exact" };
         args ??= [];
         args["ref"] = Result(await ToolCatalogRegistry.ExecuteToolAsync(service, "find_element", find))["ref"]!.DeepClone();
         return Result(await ToolCatalogRegistry.ExecuteToolAsync(service, tool, args));
@@ -175,7 +179,7 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
     [Theory]
     [InlineData("click", "nothing", null)]
     [InlineData("toggle", "box", null)]
-    [InlineData("select", "item 1", null)]
+    [InlineData("select", "item1", null)]
     [InlineData("expand", "closed", null)]
     [InlineData("collapse", "opened", null)]
     [InlineData("set_value", "text", """{ "value": "new" }""")]

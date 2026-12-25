@@ -13,13 +13,13 @@ internal sealed class OtherProcess : IDisposable
         1..COUNT | ForEach-Object { [Console]::Out.WriteLine([W.U]::CreateWindowExW(0x08000000, 'STATIC', "WinGuiMcp modal test $_", 2415919104, 60, 300, 120, 60, 0, 0, 0, 0)) }
         [void][Console]::In.Read()
         """;
-    /// <summary>The button "hang" blocks the application for a minute, after the click has been accepted.</summary>
+    /// <summary>The button "hang" blocks the application for a minute, after the click has been accepted. Start-Sleep would go on handling messages.</summary>
     private const string HangsOnClick = """
         Add-Type -AssemblyName PresentationFramework
         $window = New-Object Windows.Window -Property @{ Title = 'WinGuiMcp effect hang'; Width = 200; Height = 120; Left = 100; Top = 100; ShowActivated = $false; ShowInTaskbar = $false }
         $window.Content = New-Object Windows.Controls.Button -Property @{ Content = 'hang' }
         [Windows.Automation.AutomationProperties]::SetAutomationId($window.Content, 'hang')
-        $window.Content.Add_Click({ Start-Sleep 60 })
+        $window.Content.Add_Click({ [Threading.Thread]::Sleep(60000) })
         $window.Add_ContentRendered({ [Console]::Out.WriteLine((New-Object Windows.Interop.WindowInteropHelper $window).Handle) })
         [void]$window.ShowDialog()
         """;

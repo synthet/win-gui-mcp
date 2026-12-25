@@ -261,6 +261,28 @@ public sealed class ActionEffectsTests : IDisposable
         Assert.Contains($"\"changed\":{(changed ? "true" : "false")}", result.ToJsonString());
     }
 
+    /// <summary>The button goes down in one window, and the element to drag to is in another one.</summary>
+    [Fact]
+    public void ADragFromAPointToAnotherWindow_ExpectsTheWindowItStartsIn()
+    {
+        var end = NativeMethods.GetDesktopWindow(); // stands for the window of the element; it always exists and has an area
+        var session = new SnapshotSession(new SystemClock());
+        session.RefTable.Add(new RefEntry { Ref = "w1e1", Hwnd = end, Element = null!, Bbox = new Bbox(2, 2, 4, 4), Source = "uia", Patterns = [], SnapshotId = Guid.Empty, Node = null! });
+        var windows = new WindowEnumerator();
+        var front = Other;
+        var input = new InputSimulator(_ => { front = Main; return 1; });
+        var service = new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { TopWindowAt = (_, _) => end }, input, new WindowCapture())
+        {
+            WindowUnder = (_, _) => Main,
+            Effects = new Desktop(_ => ([Main, Other], front)).Effects
+        };
+
+        var result = Json(service.Drag(null, 5, 5, "w1e1", null, null, "left", includeSnapshot: false));
+
+        Assert.Equal((int)Main, (int)result["effect"]!["foreground"]!["handle"]!);
+        Assert.False((bool)result["effect"]!["foreground"]!["changed"]!);
+    }
+
     /// <summary>The action takes most of the limit, and the watch would go past it.</summary>
     [Fact]
     public async Task TheWatch_DoesNotTurnASlowActionIntoATimeout()

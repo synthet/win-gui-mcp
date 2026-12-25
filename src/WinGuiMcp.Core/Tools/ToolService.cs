@@ -479,7 +479,8 @@ public sealed class ToolService
                 result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
             });
         _session.TouchActivity();
-        return BuildActionResponse(before, result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot);
+        return BuildActionResponse(before, result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot,
+            pressed: sourceEntry?.Hwnd ?? handle ?? under);
     }
 
     public object Scroll(
@@ -1003,9 +1004,10 @@ public sealed class ToolService
     }
 
     /// <param name="window">The window of the ref, else the one that got the input. <c>snapshotDelta</c> shows it.</param>
+    /// <param name="pressed">The window that Windows activated, when it is not <paramref name="window"/>: a drag can end in another one.</param>
     /// <param name="before">From <see cref="ActionEffects.Start"/> at the start of the call.</param>
     private object BuildActionResponse(EffectBaseline? before, string method, nint window, bool includeSnapshot, bool includeMethod = true,
-        object? target = null, bool? submitted = null, bool? verified = null)
+        object? target = null, bool? submitted = null, bool? verified = null, nint? pressed = null)
     {
         var response = new Dictionary<string, object?> { ["ok"] = true };
         if (includeMethod)
@@ -1019,7 +1021,7 @@ public sealed class ToolService
 
         // The action has been carried out. What follows gets its own time, so that a slow action is not reported as a timeout.
         UiaCall.ReportProgress();
-        var effect = Effects.Finish(before, window);
+        var effect = Effects.Finish(before, pressed ?? window);
         response["effect"] = effect;
         if (!includeSnapshot)
             return response;
