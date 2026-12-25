@@ -15,7 +15,7 @@ WinGuiMcp is an MCP server for **Playwright-style Windows desktop automation**:
 
 ## Status
 
-The Phase 1 tools and many later ones are implemented; gate coverage is partial. [docs/tools.md](../../docs/tools.md)
+The Phase 1 tools and many later ones are implemented; the Phase 1 gate passed on 2026-12-25. [docs/tools.md](../../docs/tools.md)
 marks what exists, [docs/phases.md](../../docs/phases.md) holds the gates. Agents never run the Windows Settings
 gate: it is a manual check by the operator.
 

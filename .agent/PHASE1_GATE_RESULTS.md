@@ -1,6 +1,6 @@
 # Phase 1 gate results
 
-**Latest full run:** 2026-12-25 16:27 to 16:29 UTC, commit `1e05ed5`: **all 50 desktop tests passed**, see [Full run after the fixes](#full-run-after-the-fixes-2026-12-25-1627-to-1629-utc). **The gate is still open:** the Settings check by hand and the owner's decision are missing. New Phase 2 features keep waiting.
+**Latest full run:** 2026-12-25 16:27 to 16:29 UTC, commit `1e05ed5`: **all 50 desktop tests passed**, see [Full run after the fixes](#full-run-after-the-fixes-2026-12-25-1627-to-1629-utc). **The gate has passed:** the owner did the [Settings check by hand](#settings-check-by-hand-2026-12-25-1758-to-1802-utc) and decided this on 2026-12-25. New Phase 2 features may start.
 
 ## Run of 2026-12-25 (`wgui-mkgfd`)
 
@@ -119,7 +119,7 @@ All desktop tests (`*GateTests`), once, on `1e05ed5`, the same PC and command as
 | Notepad | **Pass**, 4 of 4. The file was in the folder of the test, with the right text |
 | File Explorer | **Pass**, 2 of 2. The folder is opened with `click`, the file is selected with `select` |
 | WinForms and WPF samples | **Pass**, 2 of 2 |
-| Settings | **Not run**, manual check by the operator |
+| Settings | **Not part of this run**, checked by hand afterwards, see below |
 
 The other 39 desktop tests passed too. `WtLaunch_ReturnsTheNewWindowsTerminalWindow` ran this time.
 
@@ -131,15 +131,31 @@ Three scratch checks ran just before, because the gate tests wait for the editor
 | Typing into Notepad straight after `launch_app` | `d8d29d3` | 10 of 10 launches right, with the first letter. A first round of 10 launches was logged as failed and is not counted: the scratch test read only `Edit` fields, and the editor of Notepad is a `Document` |
 | First snapshot of Calculator straight after `launch_app` | `d8d29d3` | The buttons were there in 10 of 10 launches |
 
-### Before the gate can pass
+### Settings check by hand, 2026-12-25 17:58 to 18:02 UTC
+
+The owner did this check on the same PC with the installed build of `a8ecb3a`. The owner typed every step in a small console that calls the server's tools and asks before each click. No agent opened or operated Settings. [SAFETY.md](SAFETY.md#restricted-targets--agents-must-not-open-or-actuate) expects a VM for this; there is none on this PC, so the owner made an exception for this check.
+
+**Passed.** Every click went by ref, none by coordinates.
+
+| Requirement | Result |
+|---|---|
+| `TR-P1-GATE-Settings-001` open and snapshot | **Pass.** First snapshot 559 ms, 124 elements. The next five took 309 to 463 ms; the target is under 2 s. All with `includeOffscreen` |
+| `TR-P1-GATE-Settings-002` navigate to a page | **Pass.** Personalization with `SelectionItemPattern`, then Colors with `InvokePattern` |
+| `TR-P1-GATE-Settings-003` toggle a control | **Pass.** Transparency effects, with `TogglePattern` |
+| `TR-P1-GATE-Settings-004` see the new state | **Pass.** `On` became `Off` in the next snapshot, and `On` again after switching it back |
+
+- One click was refused with `ElementNotEnabled` (from the console output; the log only has `ok: false`), 30 s after the first switch: Windows reported that element as disabled, so nothing was clicked. Why is not known; Settings may have rebuilt the page after the snapshot. With a new snapshot the same step worked.
+- `launch_app` took 10.3 s, most likely because Settings was already running. The server first waits the full `waitForWindowMs` for a new window and only then returns one that was already open. This is the documented behaviour.
+
+### What the gate still needed
 
 1. Done: where the field can be read, `type_text` waits up to half a second for each character to show (#76), and reports `TextMismatch` if the text is still wrong (#73). An application that is busy for more than half a second can still garble text.
 2. Done: `launch_app` returns a new window once it is ready (#78). This covers the first letter in Notepad.
 3. Done: the same change waits until Calculator's frame holds the app (#78).
 4. Done: all the gate tests ran again, see above. For another run: do not use the PC meanwhile, save and close everything in Notepad, Calculator and Explorer, and turn off session restore in Notepad ([LESSONS_LEARNED.md](../docs/LESSONS_LEARNED.md)); other desktop tests also open Notepad without checking for text in it, and `ProtectedWindowsGateTests` replaces all the text in its editor. Run them from a session on the visible desktop: in Windows session 0 Notepad crashes on start.
 5. Done: the requirements and the tests ask for the same steps. The file in Explorer is selected with `select`, because `click` opens it; the Save dialog of the Windows 11 Notepad is opened with Ctrl+Shift+S and recognised by its file name field; the full path in a temporary folder is typed, because the dialog ignored `set_value`. Confirmed by the owner on 2026-12-25. The Explorer test now also opens a folder with `click`, as `TR-P1-GATE-FileExplorer-002` asks; no test did that before.
-6. **Open:** do the Settings check by hand.
-7. **Open:** the owner decides whether the gate has passed.
+6. Done: the Settings check by hand, see above.
+7. Done: the owner decided on 2026-12-25 that the gate has passed.
 
 ### Test repairs after these sessions
 
