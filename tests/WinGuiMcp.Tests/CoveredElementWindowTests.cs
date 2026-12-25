@@ -89,7 +89,8 @@ public sealed class CoveredElementWindowTests
     public void AButtonUnderADialogWithTheSameButton_IsNotClicked() => Run(uia =>
     {
         using var app = new WpfTestWindow(dialog: true);
-        var ok = uia.Automation.ConditionFactory.ByName("OK");
+        // Not by name alone: WPF names a window after its content, and the dialog is a child of the main window.
+        var ok = uia.Automation.ConditionFactory.ByControlType(FlaUI.Core.Definitions.ControlType.Button).And(uia.Automation.ConditionFactory.ByName("OK"));
         AutomationElement? button = null;
         var seen = "";
         Assert.True(SpinWait.SpinUntil(() =>
