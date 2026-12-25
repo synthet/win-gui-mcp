@@ -39,6 +39,7 @@ public sealed class ToolService
     {
         _session = session;
         _windowEnumerator = windowEnumerator;
+        Focus = h => _windowEnumerator.FocusWindow(h);
         _snapshotBuilder = snapshotBuilder;
         _patternExecutor = patternExecutor;
         _patternExecutor.FocusedElement ??= () => _snapshotBuilder.Automation.FocusedElement();
@@ -82,6 +83,7 @@ public sealed class ToolService
     internal Func<nint> Foreground { get; init; } = NativeMethods.GetForegroundWindow;
 
     internal Func<int, int, nint> WindowUnder { get; init; } = WindowAt;
+    internal Action<nint> Focus { get; init; }
 
     internal ActionEffects Effects { get; init; } = new();
 
@@ -158,6 +160,34 @@ public sealed class ToolService
         GuardTarget(hit, allowSelf, tool);
         var root = NativeMethods.GetAncestor(hit, NativeMethods.GA_ROOT);
         return root != 0 ? root : hit;
+    }
+
+    /// <summary>
+    /// Refuses input at a point that is not in the window given by <paramref name="handle"/> or in one of its popups, because
+    /// another window would get it. Runs after the focus change, which can change the order of the windows.
+    /// </summary>
+    private void EnsurePointInWindow(int? handle, int x, int y)
+    {
+        if (handle is null)
+            return;
+        var root = NativeMethods.GetAncestor(handle.Value, NativeMethods.GA_ROOT);
+        var window = root != 0 ? root : handle.Value;
+        nint top;
+        for (var waited = 0; ; waited += 50)
+        {
+            top = _patternExecutor.TopWindowAt(x, y);
+            if (top != 0 && (top == window || RelatedWindows.IsPopupOf(top, window)))
+                return;
+            if (waited >= 200)
+                break;
+            Thread.Sleep(50); // the order may still be settling after the focus change
+        }
+        NativeMethods.GetWindowThreadProcessId(top, out var pid);
+        throw new ToolException(ErrorCodes.VisibilityMismatch,
+            top == 0
+                ? $"No window is at ({x}, {y}), so no mouse input was sent."
+                : $"Window {top} '{WindowEnumerator.GetWindowTitle(top)}' ({WindowEnumerator.GetProcessName((int)pid)}) is at ({x}, {y}), not window {window}, so no mouse input was sent. If you mean that window, pass its handle.",
+            RelatedWindows.Explain(window));
     }
 
     /// <summary>A pointer action's optional <c>handle</c> must be a live, allowed window, also when a ref is given.</summary>
@@ -427,8 +457,12 @@ public sealed class ToolService
         }
         else if (pointX.HasValue && pointY.HasValue)
         {
-            SendToFocusedWindow(handle, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
-                () => window = GuardPoint(pointX.Value, pointY.Value, allowSelf, "click"),
+            SendToFocusedWindow(handle, Focus, Foreground,
+                () =>
+                {
+                    EnsurePointInWindow(handle, pointX.Value, pointY.Value);
+                    window = GuardPoint(pointX.Value, pointY.Value, allowSelf, "click");
+                },
                 () =>
                 {
                     Indicate(pointX.Value, pointY.Value);
@@ -482,13 +516,17 @@ public sealed class ToolService
                        (targetEntry is not null || (endX.HasValue && endY.HasValue));
         nint under = 0;
         ActionResult result = null!;
-        SendToFocusedWindow(complete ? handle : null, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
+        SendToFocusedWindow(complete ? handle : null, Focus, Foreground,
             () =>
             {
                 if (sourceEntry is not null)
                     GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
                 else if (startX.HasValue && startY.HasValue)
+                {
+                    if (complete)
+                        EnsurePointInWindow(handle, startX.Value, startY.Value); // not the end: a drag may lead out of the window
                     under = GuardPoint(startX.Value, startY.Value, allowSelf, "drag");
+                }
                 if (targetEntry is not null)
                     GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
                 else if (endX.HasValue && endY.HasValue)
@@ -539,13 +577,16 @@ public sealed class ToolService
         var byPoint = entry is null && pointX.HasValue && pointY.HasValue;
         nint under = 0;
         ActionResult result = null!;
-        SendToFocusedWindow(byPoint ? handle : null, h => _windowEnumerator.FocusWindow(h), NativeMethods.GetForegroundWindow,
+        SendToFocusedWindow(byPoint ? handle : null, Focus, Foreground,
             () =>
             {
                 if (entry is not null)
                     GuardTarget(entry.Hwnd, allowSelf, "scroll");
                 else if (byPoint)
-                    under = GuardPoint(pointX!.Value, pointY!.Value, allowSelf, "scroll");
+                {
+                    EnsurePointInWindow(handle, pointX!.Value, pointY!.Value);
+                    under = GuardPoint(pointX.Value, pointY.Value, allowSelf, "scroll");
+                }
             },
             () =>
             {

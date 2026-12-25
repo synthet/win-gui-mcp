@@ -461,7 +461,7 @@ Clicks an element by ref or physical point.
 
 **Point path:** SendInput only (escape hatch for debugging). With `handle` *(ADR-0002)*: focus that window and verify it holds the foreground (as `hotkey`), else fail with `FocusFailed` and send nothing. The foreground is checked again right before the input. `handle` with `ref` must name the ref's window, else `InvalidArgument`. `0` is `InvalidArgument` and a stale handle is `WindowGone`.
 
-`handle` verifies which window is in front, not what lies under the point: a point outside that window, or under an always-on-top window, still reaches whatever is there. Both the `handle` window and the window under the point are checked for protection.
+With `handle`, the point must also be in that window: when another window is there, or none, the call fails with `VisibilityMismatch` and sends nothing. The error names the window that is there. A window without a title bar that belongs to the `handle` window or to the same application counts as part of it, such as a menu, a drop-down list or a tooltip; one that belongs to another window with a title bar does not. Dialogs and other windows of the application need their own `handle`. Both the `handle` window and the window under the point are checked for protection. Without `handle` the input goes to whatever is at the point.
 
 Never use deprecated `mouse_event`.
 
@@ -811,7 +811,7 @@ ADR-0002 additions: `handle` on the `x,y` form, as for [`click`](#click). Units 
 
 ### `drag` (Implemented)
 
-Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, includeSnapshot?, handle? }`. SendInput drag sequence. With refs, both ends are checked before the button goes down: when another window covers one, `VisibilityMismatch` and nothing is dragged. Only the source window is brought forward, so place the windows so that the target stays visible. `handle` *(ADR-0002)* works as for [`click`](#click): the window is focused and verified before the button goes down, and any `sourceRef` or `targetRef` must belong to it.
+Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, includeSnapshot?, handle? }`. SendInput drag sequence. With refs, both ends are checked before the button goes down: when another window covers one, `VisibilityMismatch` and nothing is dragged. Only the source window is brought forward, so place the windows so that the target stays visible. `handle` *(ADR-0002)* works as for [`click`](#click): the window is focused and verified before the button goes down, and any `sourceRef` or `targetRef` must belong to it. Of two points only the start must be in that window; the end is not checked, because moving a window or dropping into another one ends outside it.
 
 ### `close_window` (Implemented)
 
