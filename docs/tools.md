@@ -410,7 +410,7 @@ Clicks an element by ref or physical point.
 
 1. Resolve ref → element + bbox.
 2. UIA-sourced: try `InvokePattern` (or `TogglePattern` for checkboxes).
-3. Fallback: `focus_window` → `SendInput` click at bbox center (physical px).
+3. Fallback: `focus_window` → check that the element's window is on top at the bbox center → `SendInput` click there (physical px). When another window covers that point, fail with `VisibilityMismatch` and click nothing. A popup counts as the element's window only when the element is in it (an item of an open drop-down list), not when it covers the element (a dialog of the same application). `type_text`, `scroll` and `drag` make the same check before mouse input for a `ref`.
 4. CV-sourced (Phase 3): always SendInput at bbox center.
 5. Optional post-action delta + `_warning` if state unchanged.
 
@@ -475,7 +475,7 @@ Types text into a specific ref, into the window given by `handle`, or into the f
 **Execution:**
 
 1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A.
-2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
+2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once (`VisibilityMismatch` when another window covers it, as for [`click`](#click)) and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
 3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. The foreground is checked again before every character; if it changes, typing stops with `FocusFailed` and `details.sentCount` is the number of characters sent. On every path, an error after the call has written the value or sent any input (the focus click, Ctrl+A, a character) also has `outcomeUnknown: true`, because sending the call again would repeat that. A `ref` from another window than `handle` is `InvalidArgument`.
    **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks.
 4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; with `handle` and no `ref`, only while that window still holds the foreground; without either, Enter goes to the foreground window.
@@ -745,13 +745,13 @@ Input: `{ x, y }`. Uses `AutomationElement.FromPoint` for interactive element de
 
 ### `scroll` (Implemented)
 
-Input: `{ ref?, x?, y?, direction: "up"|"down"|"left"|"right", amount: number, includeSnapshot?, handle? }`. Uses `ScrollPattern` or mouse wheel SendInput. When the pattern fails partway, the wheel sends only the steps that are left; after a UIA timeout nothing more is sent.
+Input: `{ ref?, x?, y?, direction: "up"|"down"|"left"|"right", amount: number, includeSnapshot?, handle? }`. Uses `ScrollPattern` or mouse wheel SendInput. The wheel is not used for a `ref` that another window covers (`VisibilityMismatch`). When the pattern fails partway, the wheel sends only the steps that are left; after a UIA timeout nothing more is sent.
 
 ADR-0002 additions: `handle` on the `x,y` form, as for [`click`](#click). Units *(ADR-0002; not yet implemented — `wgui-xm3lj`)*: on the `ScrollPattern` path one unit of `amount` is one `SmallIncrement` / `SmallDecrement` step; on the wheel path it is one notch, sent as a separate 120-unit wheel input. The result adds `changed`: whether the target window's `frameHash` differs before and after (`null` when it could not be captured).
 
 ### `drag` (Implemented)
 
-Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, includeSnapshot?, handle? }`. SendInput drag sequence. `handle` *(ADR-0002)* works as for [`click`](#click): the window is focused and verified before the button goes down, and any `sourceRef` or `targetRef` must belong to it.
+Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, includeSnapshot?, handle? }`. SendInput drag sequence. With refs, both ends are checked before the button goes down: when another window covers one, `VisibilityMismatch` and nothing is dragged. Only the source window is brought forward, so place the windows so that the target stays visible. `handle` *(ADR-0002)* works as for [`click`](#click): the window is focused and verified before the button goes down, and any `sourceRef` or `targetRef` must belong to it.
 
 ### `close_window` (Implemented)
 

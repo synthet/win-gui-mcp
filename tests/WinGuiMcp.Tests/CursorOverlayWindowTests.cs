@@ -178,14 +178,15 @@ public sealed class CursorOverlayWindowTests
         Assert.Fail($"Not within 10 s: {what}.");
     }
 
-    private sealed class TargetWindow : IDisposable
+    /// <summary>A topmost window at a fixed place that never takes the focus.</summary>
+    internal sealed class TargetWindow : IDisposable
     {
         private readonly Thread _thread;
         private uint _threadId;
 
         public nint Handle { get; private set; }
 
-        public TargetWindow()
+        public TargetWindow(string className = "STATIC", string title = "WinGuiMcp cursor test", nint owner = 0)
         {
             using var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
@@ -193,7 +194,7 @@ public sealed class CursorOverlayWindowTests
                 SetThreadDpiAwarenessContext(-4);
                 _threadId = NativeMethods.GetCurrentThreadId();
                 // Topmost, tool window, no activation; popup, visible, SS_WHITERECT and SS_NOTIFY (without it a static is not hit).
-                Handle = CreateWindowExW(0x08000088, "STATIC", "WinGuiMcp cursor test", 0x90000106, X, Y, Width, Height, 0, 0, 0, 0);
+                Handle = CreateWindowExW(0x08000088, className, title, className == "STATIC" ? 0x90000106 : 0x90000000, X, Y, Width, Height, owner, 0, 0, 0);
                 ready.Set();
                 while (GetMessageW(out var message, 0, 0, 0) > 0)
                     DispatchMessageW(ref message);

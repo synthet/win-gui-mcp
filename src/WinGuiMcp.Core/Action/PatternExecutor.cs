@@ -20,6 +20,9 @@ public sealed class PatternExecutor
     internal Func<AutomationElement, bool> HasFocus { get; init; } = IsFocusWithin;
     internal Action<nint> BringToFront { get; init; }
     internal Action<int, int, string, int> Wheel { get; init; }
+    internal Func<int, int, nint> TopWindowAt { get; init; } = (x, y) => Root(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y }));
+    internal Func<AutomationElement, nint> WindowOf { get; init; } = ContainingWindow;
+    internal Func<RefEntry, nint, int, int, bool> IsInPopup { get; init; } = ShowsElementAt;
 
     public PatternExecutor(
         InputSimulator inputSimulator,
@@ -76,9 +79,10 @@ public sealed class PatternExecutor
             }
         }
 
-        _windowEnumerator.FocusWindow(entry.Hwnd);
+        BringToFront(entry.Hwnd);
         EnsureBboxInCapturedFrame(entry);
         var (x, y) = entry.Bbox.Center;
+        EnsureOnTop(entry, x, y);
         _inputSimulator.ClickAt(x, y, button, clickCount);
         return new ActionResult { Method = "SendInput" };
     }
@@ -292,6 +296,7 @@ public sealed class PatternExecutor
             {
                 EnsureBboxInCapturedFrame(entry);
                 var (cx, cy) = entry.Bbox.Center;
+                EnsureOnTop(entry, cx, cy);
                 _inputSimulator.ClickAt(cx, cy, "left", 1);
                 Thread.Sleep(50);
                 focused = HasFocus(entry.Element);
@@ -427,6 +432,7 @@ public sealed class PatternExecutor
             BringToFront(entry.Hwnd);
             EnsureBboxInCapturedFrame(entry);
             (x, y) = entry.Bbox.Center;
+            EnsureOnTop(entry, x, y);
         }
         else if (pointX.HasValue && pointY.HasValue)
         {
@@ -454,7 +460,7 @@ public sealed class PatternExecutor
         int sx, sy, ex, ey;
         if (sourceEntry is not null)
         {
-            _windowEnumerator.FocusWindow(sourceEntry.Hwnd);
+            BringToFront(sourceEntry.Hwnd);
             EnsureBboxInCapturedFrame(sourceEntry);
             (sx, sy) = sourceEntry.Bbox.Center;
         }
@@ -483,9 +489,110 @@ public sealed class PatternExecutor
             throw new ToolException(ErrorCodes.InvalidArgument, "Target ref or (endX, endY) is required for drag.");
         }
 
+        // Both ends before the button goes down: a drag cannot be stopped halfway.
+        if (sourceEntry is not null)
+            EnsureOnTop(sourceEntry, sx, sy);
+        if (targetEntry is not null)
+            EnsureOnTop(targetEntry, ex, ey);
         _inputSimulator.Drag(sx, sy, ex, ey, button);
         return new ActionResult { Method = "SendInput" };
     }
+
+    /// <summary>
+    /// Refuses mouse input for an element when another window is on top at that point, because that window would get it.
+    /// An element can also live in a window of its own, such as an open drop-down list. A dialog that the application
+    /// put over the element is another window. Call it right before the input: bringing a window forward changes the order.
+    /// </summary>
+    private void EnsureOnTop(RefEntry entry, int x, int y)
+    {
+        var window = Root(entry.Hwnd);
+        nint? own = null;
+        nint top, asked = 0;
+        for (var waited = 0; ; waited += 50)
+        {
+            top = TopWindowAt(x, y);
+            if (top != 0 && (top == window || top == (own ??= WindowOf(entry.Element))))
+                return;
+            if (top != 0 && top != asked && IsInPopup(entry, asked = top, x, y) && TopWindowAt(x, y) == top)
+                return; // still on top after the question, which takes a while
+            if (waited >= 200)
+                break;
+            Thread.Sleep(50); // the order may still be settling after the focus change
+        }
+
+        NativeMethods.GetWindowThreadProcessId(top, out var pid);
+        throw new ToolException(ErrorCodes.VisibilityMismatch,
+            top == 0
+                ? $"No window is at the center of element {entry.Ref}, so no mouse input was sent."
+                : $"Window {top} '{WindowEnumerator.GetWindowTitle(top)}' ({WindowEnumerator.GetProcessName((int)pid)}) covers the center of element {entry.Ref}, so no mouse input was sent.",
+            RelatedWindows.Explain(entry.Hwnd));
+    }
+
+    /// <summary>The top-level window that an element is really in; 0 when that cannot be read. A UIA timeout is not caught.</summary>
+    internal static nint ContainingWindow(AutomationElement element)
+    {
+        try
+        {
+            var walker = element.Automation.TreeWalkerFactory.GetRawViewWalker();
+            var current = element;
+            for (var depth = 0; current is not null && depth < 64; depth++)
+            {
+                if (current.Properties.NativeWindowHandle.TryGetValue(out var hwnd) && hwnd != 0)
+                    return Root(hwnd);
+                current = walker.GetParent(current);
+            }
+        }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+        return 0;
+    }
+
+    /// <summary>
+    /// True when a popup of the application shows the element itself at that point. WPF lists the items of an open
+    /// drop-down under the main window, so <see cref="ContainingWindow"/> does not find the popup. In the popup's own tree
+    /// each item is there a second time, with another id. A UIA timeout is not caught.
+    /// </summary>
+    internal static bool ShowsElementAt(RefEntry entry, nint popup, int x, int y)
+    {
+        try
+        {
+            // Do not ask another application, which may hang. What sticks out of the popup is under it, not in it.
+            NativeMethods.GetWindowThreadProcessId(popup, out var pid);
+            if (pid == 0 || !entry.Element.Properties.ProcessId.TryGetValue(out var elementPid) || elementPid != (int)pid
+                || !NativeMethods.GetWindowRect(popup, out var frame) || !entry.Element.Properties.BoundingRectangle.TryGetValue(out var box)
+                || box.Left < frame.Left - 2 || box.Top < frame.Top - 2 || box.Right > frame.Right + 2 || box.Bottom > frame.Bottom + 2) // 2 px for rounding
+                return false;
+
+            var automation = entry.Element.Automation;
+            var walker = automation.TreeWalkerFactory.GetRawViewWalker();
+            var current = automation.FromPoint(new System.Drawing.Point(x, y));
+            var twin = false;
+            for (var depth = 0; current is not null && depth < 64; depth++)
+            {
+                // An item can lead out of the popup to its combo box and what is around that. The popup only covers those.
+                if (current.Properties.ControlType.ValueOrDefault == ControlType.ComboBox)
+                    return false;
+                if (automation.Compare(current, entry.Element))
+                    return true;
+                // The edge of a window. Go no further: UIA lists a dialog under its owner, but the dialog does not show
+                // the owner. A twin counts only in a WPF popup, because a dialog can have the same button at the same place.
+                if (current.Properties.NativeWindowHandle.TryGetValue(out var hwnd) && hwnd != 0)
+                    return twin && hwnd == popup
+                        && current.Properties.FrameworkId.ValueOrDefault == "WPF" && current.Properties.ClassName.ValueOrDefault == "Popup";
+                twin |= IsTwin(current, entry.Element);
+                current = walker.GetParent(current);
+            }
+        }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex)) { }
+        return false;
+    }
+
+    private static bool IsTwin(AutomationElement a, AutomationElement b) =>
+        a.Properties.BoundingRectangle.TryGetValue(out var box) && !box.IsEmpty && b.Properties.BoundingRectangle.TryGetValue(out var other) && box == other
+        && a.Properties.ControlType.ValueOrDefault == b.Properties.ControlType.ValueOrDefault
+        && a.Properties.ClassName.ValueOrDefault == b.Properties.ClassName.ValueOrDefault
+        && a.Properties.Name.ValueOrDefault == b.Properties.Name.ValueOrDefault;
+
+    private static nint Root(nint window) => NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT) is var root && root != 0 ? root : window;
 
     private void EnsureBboxInCapturedFrame(RefEntry entry)
     {
