@@ -38,6 +38,9 @@ internal sealed class LaunchedAppScope : IDisposable
             _handles.Add(handle);
     }
 
+    /// <summary>Leaves a window open that turned out to hold something of the user.</summary>
+    public void Release(int handle) => _handles.Remove(handle);
+
     public void TrackPid(int pid)
     {
         if (pid > 0)

@@ -1,6 +1,11 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using FlaUI.Core.Definitions;
+using FlaUI.UIA3;
 using WinGuiMcp.Common;
+using WinGuiMcp.Platform;
 using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
@@ -32,6 +37,179 @@ internal static class GateTestHelpers
         var json = ToolResponse.Serialize(response);
         using var doc = JsonDocument.Parse(json);
         Assert.True(doc.RootElement.GetProperty("ok").GetBoolean(), json);
+    }
+
+    /// <summary>An element as find_element reports it.</summary>
+    public sealed record Found(string Ref, string Role, string Name);
+
+    public static bool WaitUntil(Func<bool> ready, int timeoutMs = 10_000)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!ready())
+        {
+            if (watch.ElapsedMilliseconds >= timeoutMs)
+                return false;
+            Thread.Sleep(150);
+        }
+
+        return true;
+    }
+
+    /// <summary>Fails the test and keeps a screenshot. A step that cannot be done is a failure, never a silent pass.</summary>
+    [DoesNotReturn]
+    public static void Fail(ToolService tools, int handle, string step, string message)
+    {
+        var shot = TrySaveDebugScreenshot(tools, handle, step);
+        Assert.Fail(shot is null ? message : $"{message} Screenshot: {shot}");
+        throw new InvalidOperationException(); // not reached
+    }
+
+    /// <summary>Takes a new snapshot, because find_element searches the last one, and an application may still be loading in that.</summary>
+    public static Found? FindNow(ToolService tools, int handle, string by, string value, string match = "exact", string? role = null)
+    {
+        try
+        {
+            tools.Snapshot(handle, "window", "control", includeOffscreen: false);
+            for (var nth = 0; ; nth++)
+            {
+                using var doc = JsonDocument.Parse(ToolResponse.Serialize(tools.FindElement(handle, by, value, nth, match)));
+                var root = doc.RootElement;
+                var found = new Found(root.GetProperty("ref").GetString()!, root.GetProperty("role").GetString() ?? "",
+                    root.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "");
+                if (role is null || found.Role == role)
+                    return found;
+            }
+        }
+        catch (ToolException ex) when (ex.Error.Code is ErrorCodes.ElementNotFound or ErrorCodes.Ambiguous)
+        {
+            // Ambiguous: nth went past the last match, and none had the role.
+            return null;
+        }
+    }
+
+    public static Found WaitFor(ToolService tools, int handle, string by, string value, string match = "exact", string? role = null, int timeoutMs = 10_000)
+    {
+        Found? found = null;
+        if (!WaitUntil(() => (found = FindNow(tools, handle, by, value, match, role)) is not null, timeoutMs))
+            Fail(tools, handle, "not-found-" + value, $"No {role ?? "element"} with {by} '{value}' within {timeoutMs} ms.");
+        return found!;
+    }
+
+    public static string ReadText(ToolService tools, string @ref)
+    {
+        using var doc = JsonDocument.Parse(ToolResponse.Serialize(tools.GetText(@ref)));
+        return doc.RootElement.GetProperty("text").GetString() ?? "";
+    }
+
+    /// <summary>Launches an application and fails if launch_app returns a window that was already open: it may hold someone's work.</summary>
+    public static int LaunchNew(ToolService tools, LaunchedAppScope scope, string path)
+    {
+        var launch = tools.LaunchApp(path, null, null, 15000);
+        using var doc = JsonDocument.Parse(ToolResponse.Serialize(launch));
+        Assert.True(doc.RootElement.GetProperty("isNew").GetBoolean(), $"{path} was already open. Close it before the gate run.");
+        var handle = ReadHandle(launch);
+        scope.TrackHandle(handle); // not its process: that ends only if the window does not close
+        return handle;
+    }
+
+    /// <summary>
+    /// launch_app can return Calculator's frame before the app is inside it. Returns the frame once the app shows its buttons;
+    /// Calculator's own window can start as a top-level window and then move into the frame.
+    /// </summary>
+    public static int LaunchCalculator(ToolService tools, LaunchedAppScope scope)
+    {
+        var handle = LaunchNew(tools, scope, "calc.exe");
+        var frame = handle;
+        var ready = WaitUntil(() => (frame = (int)NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT)) != 0 &&
+            FindNow(tools, frame, "automationId", "num2Button") is not null, 15_000);
+        scope.TrackHandle(frame);
+        if (!ready)
+            Fail(tools, frame, "calculator-not-ready", "Calculator showed no digit buttons within 15 s. Is it in a mode without them, such as date calculation?");
+        return frame;
+    }
+
+    /// <summary>Opens a folder in Explorer. Fails, and leaves the window open, if Explorer shows it in a window that was already there.</summary>
+    public static int OpenFolder(ToolService tools, LaunchedAppScope scope, string folder)
+    {
+        var before = WindowEnumerator.TopLevelHandles();
+        tools.LaunchApp("explorer.exe", null, $"\"{folder}\"", 15000);
+        var handle = WaitForWindow(tools, Path.GetFileName(folder), TimeSpan.FromSeconds(10));
+        Assert.False(before.Contains(handle), "Explorer opened the folder in a window that was already open. Close it before the gate run.");
+        scope.TrackHandle(handle);
+        return handle;
+    }
+
+    /// <summary>The display's name is a sentence in the language of the user, such as "Display is 5".</summary>
+    public static bool ShowsNumber(string displayName, string number) =>
+        Regex.Matches(displayName, @"\d+(?:[.,]\d+)*").Select(m => m.Value).SequenceEqual([number]);
+
+    /// <summary>
+    /// The editor of a Notepad window that was just opened. Notepad can restore text of the user a moment later, so it must stay
+    /// empty for a second. A window with text in it is left open.
+    /// </summary>
+    public static string WaitForEmptyEditor(ToolService tools, LaunchedAppScope scope, int handle)
+    {
+        Found? editor = null;
+        if (!WaitUntil(() => (editor = FindEditor(tools, handle)) is not null))
+            Fail(tools, handle, "notepad-no-editor", "Notepad showed no text editor within 10 s.");
+        // Look for the editor again each time: a restored tab can bring its own.
+        var hasText = WaitUntil(() => (editor = FindEditor(tools, handle)) is not null && ReadText(tools, editor.Ref).Trim('\r', '\n').Length > 0, 1000);
+        if (hasText || editor is null)
+        {
+            scope.Release(handle);
+            Assert.Fail("Notepad opened with text in it, or its editor changed. Save your text and close its tabs before the gate run.");
+        }
+
+        return editor!.Ref;
+    }
+
+    public static void AssertEditorText(ToolService tools, int handle, string expected)
+    {
+        var text = "";
+        if (!WaitUntil(() => (text = FindEditor(tools, handle) is { } editor ? ReadText(tools, editor.Ref).TrimEnd('\r', '\n') : "") == expected, 3000))
+            Fail(tools, handle, "notepad-wrong-text", $"Expected '{expected}' in Notepad, found '{text}'.");
+    }
+
+    private static Found? FindEditor(ToolService tools, int handle) =>
+        FindNow(tools, handle, "role", "Document") ?? FindNow(tools, handle, "role", "Edit");
+
+    /// <summary>
+    /// Presses the shortcut and waits for a new dialog of the same process, whatever its title is in the user's language,
+    /// and for its file name field.
+    /// </summary>
+    public static int OpenSaveDialog(ToolService tools, LaunchedAppScope scope, int handle)
+    {
+        var windows = new WindowEnumerator();
+        var pid = windows.ListWindows(null, includeMinimized: true).Single(w => w.Handle == handle).Pid;
+        var before = WindowEnumerator.TopLevelHandles();
+        AssertResponseOk(tools.Hotkey("ctrl+shift+s", handle, includeSnapshot: false));
+
+        var dialog = 0;
+        if (!WaitUntil(() => (dialog = windows.ListWindows(null, includeMinimized: false)
+                .FirstOrDefault(w => w.Pid == pid && !before.Contains(w.Handle) && WindowEnumerator.GetWindowClassName(w.Handle) == "#32770")?.Handle ?? 0) != 0))
+            Fail(tools, handle, "notepad-no-save-dialog", "No Save dialog within 10 s.");
+        scope.TrackHandle(dialog);
+        FileNameField(tools, dialog);
+        return dialog;
+    }
+
+    /// <summary>The text field itself, not the box around it (FileNameControlHost). The address bar has the same id.</summary>
+    public static Found FileNameField(ToolService tools, int dialog) => WaitFor(tools, dialog, "automationId", FileNameFieldId, role: "Edit");
+
+    public const string FileNameFieldId = "1001";
+
+    /// <summary>What to type for <paramref name="newName"/>: without the extension when Explorer hides it, or the file would get it twice.</summary>
+    public static string NameToType(string shownName, string originalName, string newName) =>
+        shownName.EndsWith(Path.GetExtension(originalName), StringComparison.OrdinalIgnoreCase) ? newName : Path.GetFileNameWithoutExtension(newName);
+
+    /// <summary>The text field that has the keyboard, such as the name of a file being renamed; null when it is another element.</summary>
+    public static (string Id, string Text)? FocusedField()
+    {
+        using var automation = new UIA3Automation();
+        var focused = automation.FocusedElement();
+        return focused?.Properties.ControlType.ValueOrDefault == ControlType.Edit
+            ? (focused.Properties.AutomationId.ValueOrDefault ?? "", focused.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault ?? "")
+            : null;
     }
 
     public static void TryFocus(ToolService tools, int handle)
@@ -86,43 +264,6 @@ internal static class GateTestHelpers
         }
     }
 
-    public static bool TryClickButton(ToolService tools, int handle, params string[] names)
-    {
-        foreach (var name in names)
-        {
-            if (TryClickByLocator(tools, handle, "name", name, "exact"))
-                return true;
-        }
-
-        return false;
-    }
-
-    public static bool TryClickByLocator(
-        ToolService tools,
-        int handle,
-        string by,
-        string value,
-        string match = "contains")
-    {
-        try
-        {
-            var @ref = ReadRef(tools.FindElement(handle, by, value, nth: 0, match: match));
-            var click = tools.Click(@ref, null, null, "left", 1, includeSnapshot: false);
-            var clickJson = ToolResponse.Serialize(click);
-            return clickJson.Contains("InvokePattern", StringComparison.OrdinalIgnoreCase) ||
-                   clickJson.Contains("SendInput", StringComparison.OrdinalIgnoreCase) ||
-                   clickJson.Contains("TogglePattern", StringComparison.OrdinalIgnoreCase);
-        }
-        catch (ToolException)
-        {
-            return false;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
     public static bool TryFindElementRef(
         ToolService tools,
         int handle,
@@ -143,131 +284,6 @@ internal static class GateTestHelpers
         }
     }
 
-    public static bool TrySetValueByLocator(
-        ToolService tools,
-        int handle,
-        string by,
-        string value,
-        string text,
-        string match = "contains")
-    {
-        if (!TryFindElementRef(tools, handle, by, value, match, out var @ref))
-            return false;
-
-        try
-        {
-            AssertResponseOk(tools.SetValue(@ref, text, includeSnapshot: false));
-            return true;
-        }
-        catch (ToolException)
-        {
-            return false;
-        }
-    }
-
-    public static bool TryClickSaveInDialog(ToolService tools, int dialogHandle)
-    {
-        TryFocus(tools, dialogHandle);
-        Thread.Sleep(200);
-
-        if (TryClickButton(tools, dialogHandle, "Сохранить", "Save"))
-        {
-            Thread.Sleep(1000);
-            return true;
-        }
-
-        try
-        {
-            AssertResponseOk(tools.Hotkey("enter", dialogHandle, includeSnapshot: false));
-        }
-        catch (ToolException)
-        {
-            // Enter may not submit on all dialog variants.
-        }
-
-        Thread.Sleep(1000);
-        return TryFindSaveDialogHandle(tools) == 0;
-    }
-
-    public static bool TrySetFilenameInSaveDialog(ToolService tools, int dialogHandle, string filePath)
-    {
-        TryFocus(tools, dialogHandle);
-        Thread.Sleep(400);
-
-        var folder = Path.GetDirectoryName(filePath);
-        var fileName = Path.GetFileName(filePath);
-
-        if (!string.IsNullOrEmpty(folder))
-        {
-            TryNavigateSaveDialogToFolder(tools, dialogHandle, folder);
-            Thread.Sleep(600);
-            TrySaveDebugScreenshot(tools, dialogHandle, "save-after-folder-nav");
-        }
-
-        if (TrySetFilenameField(tools, dialogHandle, fileName, filePath))
-            return true;
-
-        return TrySetFilenameField(tools, dialogHandle, filePath);
-    }
-
-    private static bool TrySetFilenameField(
-        ToolService tools,
-        int dialogHandle,
-        string value,
-        string? fullPathFallback = null)
-    {
-        tools.Snapshot(dialogHandle, "window", "control", includeOffscreen: true);
-
-        foreach (var (by, locatorValue, match) in new (string, string, string)[]
-                 {
-                     ("automationId", "FileNameControlHost", "exact"),
-                     ("automationId", "1001", "exact"),
-                     ("automationId", "1148", "exact"),
-                     ("name", "File name:", "contains"),
-                     ("name", "Имя файла:", "contains"),
-                 })
-        {
-            for (var nth = 0; nth < 4; nth++)
-            {
-                string @ref;
-                try
-                {
-                    @ref = ReadRef(tools.FindElement(dialogHandle, by, locatorValue, nth: nth, match: match));
-                }
-                catch (ToolException)
-                {
-                    break;
-                }
-
-                foreach (var candidate in new[] { value, fullPathFallback }.Where(v => !string.IsNullOrEmpty(v)))
-                {
-                    try
-                    {
-                        TryFocus(tools, dialogHandle);
-                        AssertResponseOk(tools.SetValue(@ref, candidate!, includeSnapshot: false));
-                        Thread.Sleep(200);
-                        try
-                        {
-                            AssertResponseOk(tools.Hotkey("enter", dialogHandle, includeSnapshot: false));
-                        }
-                        catch (ToolException)
-                        {
-                            // Save may require an explicit button click on some builds.
-                        }
-
-                        return true;
-                    }
-                    catch (ToolException)
-                    {
-                        // Try next value, nth, or locator.
-                    }
-                }
-            }
-        }
-
-        return false;
-    }
-
     public static void TryDismissSaveDialog(ToolService tools, int dialogHandle)
     {
         TryFocus(tools, dialogHandle);
@@ -281,170 +297,11 @@ internal static class GateTestHelpers
         }
     }
 
-    private static void TryNavigateSaveDialogToFolder(ToolService tools, int dialogHandle, string folderPath)
-    {
-        TryFocus(tools, dialogHandle);
-        try
-        {
-            foreach (var keys in new[] { "ctrl+l", "alt+d" })
-            {
-                AssertResponseOk(tools.Hotkey(keys, dialogHandle, includeSnapshot: false));
-                Thread.Sleep(350);
-                AssertResponseOk(tools.TypeText(folderPath, null, clearFirst: true, submit: true, includeSnapshot: false));
-                Thread.Sleep(900);
-                if (GateTreeContains(tools, dialogHandle, Path.GetFileName(folderPath.TrimEnd('\\'))))
-                    return;
-            }
-        }
-        catch (ToolException)
-        {
-            // Address bar navigation is best-effort; filename field may still accept a full path.
-        }
-    }
-
-    private static bool GateTreeContains(ToolService tools, int handle, string text)
-    {
-        try
-        {
-            var snapshot = tools.Snapshot(handle, "window", "control", includeOffscreen: true);
-            return ToolResponse.Serialize(snapshot.Tree).Contains(text, StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    public static bool TryTypeInTextEditor(ToolService tools, int handle, string text)
-    {
-        foreach (var (by, value, match) in new (string, string, string)[]
-                 {
-                     ("role", "Document", "exact"),
-                     ("role", "Edit", "exact"),
-                     ("role", "Text", "exact"),
-                 })
-        {
-            if (!TryFindElementRef(tools, handle, by, value, match, out var @ref))
-                continue;
-
-            try
-            {
-                AssertResponseOk(tools.TypeText(text, @ref, clearFirst: true, submit: false, includeSnapshot: false));
-                return true;
-            }
-            catch (ToolException)
-            {
-                // Try next editor locator.
-            }
-        }
-
-        return false;
-    }
-
-    public static bool TryRenameSelectedExplorerItem(ToolService tools, int handle, string newName)
-    {
-        TryFocus(tools, handle);
-
-        if (TryClickButton(tools, handle, "Rename", "Переименовать"))
-        {
-            Thread.Sleep(500);
-        }
-        else
-        {
-            AssertResponseOk(tools.Hotkey("f2", handle, includeSnapshot: false));
-            Thread.Sleep(700);
-        }
-
-        tools.Snapshot(handle, "window", "control", includeOffscreen: true);
-
-        foreach (var (by, value, match) in new (string, string, string)[]
-                 {
-                     ("automationId", "System.ItemNameDisplay", "exact"),
-                     ("role", "Edit", "exact"),
-                 })
-        {
-            if (!TryFindElementRef(tools, handle, by, value, match, out var nameEdit))
-                continue;
-
-            try
-            {
-                AssertResponseOk(tools.SetValue(nameEdit, newName, includeSnapshot: false));
-                AssertResponseOk(tools.Hotkey("enter", handle, includeSnapshot: false));
-                return true;
-            }
-            catch (ToolException)
-            {
-                try
-                {
-                    AssertResponseOk(tools.TypeText(newName, nameEdit, clearFirst: true, submit: true, includeSnapshot: false));
-                    return true;
-                }
-                catch (ToolException)
-                {
-                    // Try next locator.
-                }
-            }
-        }
-
-        try
-        {
-            AssertResponseOk(tools.TypeText(newName, null, clearFirst: true, submit: true, includeSnapshot: false));
-            return true;
-        }
-        catch (ToolException)
-        {
-            return false;
-        }
-    }
-
     public static string CreateTempGateDirectoryWithFile(string fileName = "gate-rename-me.txt")
     {
         var path = CreateTempGateDirectory();
         File.WriteAllText(Path.Combine(path, fileName), "WinGuiMcp rename gate");
         return path;
-    }
-
-    public static int TryFindWindowHandleAny(ToolService tools, params string[] titleFragments)
-    {
-        foreach (var fragment in titleFragments)
-        {
-            var handle = TryFindWindowHandle(tools, fragment);
-            if (handle != 0)
-                return handle;
-        }
-
-        return 0;
-    }
-
-    public static int TryFindSaveDialogHandle(ToolService tools, int excludeHandle = 0)
-    {
-        foreach (var fragment in new[]
-                 {
-                     "Save As",
-                     "Сохранить как",
-                     "Сохранение",
-                 })
-        {
-            var handle = TryFindWindowHandle(tools, fragment);
-            if (handle != 0 && handle != excludeHandle)
-                return handle;
-        }
-
-        return 0;
-    }
-
-    public static bool TreeContainsText(ToolService tools, int handle, string text)
-    {
-        try
-        {
-            var snapshot = tools.Snapshot(handle, "window", "control", includeOffscreen: true);
-            var treeJson = ToolResponse.Serialize(snapshot.Tree);
-            return treeJson.Contains(text, StringComparison.Ordinal);
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     public static int WaitForWindow(ToolService tools, string titleFragment, TimeSpan timeout)
