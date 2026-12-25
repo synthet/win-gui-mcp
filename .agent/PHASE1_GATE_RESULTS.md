@@ -92,8 +92,8 @@ Scratch tests in Notepad only, to find a safe typing speed. A 38-character text 
 
 1. Decide whether `launch_app` or `focus_window` should wait until a new Notepad window takes keys; the first letter can be lost.
 2. Decide whether `launch_app` should wait until Calculator's frame holds the app.
-3. Run the repaired tests, see below. They were only compiled so far, not run on a desktop.
-4. Decide how a file is selected in Explorer. [phases.md](../docs/phases.md) and `TR-P1-GATE-FileExplorer-004` ask for a `click`, but `click` invokes a file, which opens it. The repaired test uses `select`; either the requirement or `click` has to change before the Explorer gate can count as passed.
+3. Run the repaired tests, see below. They were only compiled so far, not run on a desktop. First save and close everything in Notepad, Calculator and Explorer, and turn off session restore in Notepad ([LESSONS_LEARNED.md](../docs/LESSONS_LEARNED.md)); other desktop tests also open Notepad and do not check for text in it.
+4. Decide how a file is selected in Explorer. [phases.md](../docs/phases.md) and `TR-P1-GATE-FileExplorer-004` ask for a `click`, but `click` invokes a file, which opens it. The repaired test uses `select`; either the requirement or `click` has to change before the Explorer gate can count as passed. In the same way, the requirement says Ctrl+S and the tests use Ctrl+Shift+S, because earlier runs found that Ctrl+S opens no separate dialog in the Windows 11 Notepad.
 5. Do the Settings check by hand.
 
 ### Test repairs after these sessions
@@ -111,7 +111,7 @@ Scratch tests in Notepad only, to find a safe typing speed. A 38-character text 
 | `WtLaunch_ReturnsTheNewWindowsTerminalWindow` | Reported as skipped, not passed, when Windows Terminal is open or missing |
 | `SecondNotepadLaunch_ReturnsAWindowNotInThePreLaunchSet` | Unchanged: it still passes on `Timeout`, which `wgui-tjexv` AC-4 allows |
 
-The Calculator and Notepad gate tests stop if `launch_app` returns a window that was already open, or if Notepad opens with text in it.
+The tests of the Calculator, Notepad and Explorer gates stop if they get a window that was already open, and the Notepad ones also if Notepad opens with text in it. They leave such a window open.
 
 ## Earlier results
 

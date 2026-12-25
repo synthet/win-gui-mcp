@@ -123,7 +123,7 @@ public class CaptureMetadataGateTests(ITestOutputHelper output)
             Assert.True(covered.Occluded);
 
             var top = capture.Capture(cover.Handle, null, 1.0, forceMethod: WindowCapture.MethodDesktop);
-            Assert.False(top.Occluded);
+            Assert.False(top.Occluded, "Another always-on-top window covers the test window.");
 
             var normal = capture.Capture(target.Handle, null, 1.0);
             Assert.NotEqual(WindowCapture.MethodDesktop, normal.CaptureMethod);

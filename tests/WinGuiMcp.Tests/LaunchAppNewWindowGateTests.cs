@@ -18,8 +18,9 @@ public class LaunchAppNewWindowGateTests(ITestOutputHelper output)
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
 
-        var first = Json(tools.Service.LaunchApp("notepad.exe", null, null, 15000));
-        launchedApp.TrackHandle(first.GetProperty("handle").GetInt32());
+        var firstLaunch = tools.Service.LaunchApp("notepad.exe", null, null, 15000);
+        launchedApp.Track(firstLaunch);
+        var first = Json(firstLaunch);
         var firstHandle = first.GetProperty("handle").GetInt32();
 
         var before = WindowEnumerator.TopLevelHandles();

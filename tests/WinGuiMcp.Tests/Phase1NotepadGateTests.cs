@@ -16,7 +16,7 @@ public class Phase1NotepadGateTests
         var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
         GateTestHelpers.TryFocus(tools.Service, handle);
 
-        var editor = GateTestHelpers.WaitForEmptyEditor(tools.Service, handle);
+        var editor = GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
         GateTestHelpers.AssertResponseOk(
             tools.Service.TypeText("Hello WinGuiMcp", editor, clearFirst: false, submit: false, includeSnapshot: false));
 
@@ -31,6 +31,7 @@ public class Phase1NotepadGateTests
 
         var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
         GateTestHelpers.TryFocus(tools.Service, handle);
+        GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
         var screenshot = tools.Service.Screenshot(handle, null, scale: 1.0);
         var json = ToolResponse.Serialize(screenshot);
 
@@ -54,7 +55,7 @@ public class Phase1NotepadGateTests
         var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
         GateTestHelpers.TryFocus(tools.Service, handle);
 
-        GateTestHelpers.WaitForEmptyEditor(tools.Service, handle);
+        GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
         GateTestHelpers.AssertResponseOk(
             tools.Service.TypeText("WinGuiMcp save gate", null, clearFirst: false, submit: false, includeSnapshot: false, handle: handle));
         var dialog = GateTestHelpers.OpenSaveDialog(tools.Service, launchedApp, handle); // straight after the text
@@ -85,7 +86,7 @@ public class Phase1NotepadGateTests
             var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe", $"\"{openedPath}\"");
             GateTestHelpers.TryFocus(tools.Service, handle);
 
-            var editor = GateTestHelpers.WaitForEmptyEditor(tools.Service, handle);
+            var editor = GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
             GateTestHelpers.AssertResponseOk(tools.Service.TypeText(content, editor, clearFirst: false, submit: false, includeSnapshot: false));
             var dialog = GateTestHelpers.OpenSaveDialog(tools.Service, launchedApp, handle);
 

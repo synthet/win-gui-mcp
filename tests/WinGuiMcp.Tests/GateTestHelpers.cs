@@ -80,8 +80,9 @@ internal static class GateTestHelpers
                     return found;
             }
         }
-        catch (ToolException ex) when (ex.Error.Code == ErrorCodes.ElementNotFound)
+        catch (ToolException ex) when (ex.Error.Code is ErrorCodes.ElementNotFound or ErrorCodes.Ambiguous)
         {
+            // Ambiguous: nth went past the last match, and none had the role.
             return null;
         }
     }
@@ -104,10 +105,11 @@ internal static class GateTestHelpers
     public static int LaunchNew(ToolService tools, LaunchedAppScope scope, string path, string? arguments = null)
     {
         var launch = tools.LaunchApp(path, null, arguments, 15000);
-        scope.Track(launch);
         using var doc = JsonDocument.Parse(ToolResponse.Serialize(launch));
         Assert.True(doc.RootElement.GetProperty("isNew").GetBoolean(), $"{path} was already open. Close it before the gate run.");
-        return ReadHandle(launch);
+        var handle = ReadHandle(launch);
+        scope.TrackHandle(handle); // not its process: that ends only if the window does not close
+        return handle;
     }
 
     /// <summary>
@@ -118,24 +120,45 @@ internal static class GateTestHelpers
     {
         var handle = LaunchNew(tools, scope, "calc.exe");
         var frame = handle;
-        if (!WaitUntil(() => FindNow(tools, frame = (int)NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT), "automationId", "num2Button") is not null, 15_000))
-            Fail(tools, frame, "calculator-not-ready", "Calculator showed no digit buttons within 15 s. Is it in a mode without them, such as date calculation?");
+        var ready = WaitUntil(() => (frame = (int)NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT)) != 0 &&
+            FindNow(tools, frame, "automationId", "num2Button") is not null, 15_000);
         scope.TrackHandle(frame);
+        if (!ready)
+            Fail(tools, frame, "calculator-not-ready", "Calculator showed no digit buttons within 15 s. Is it in a mode without them, such as date calculation?");
         return frame;
+    }
+
+    /// <summary>Opens a folder in Explorer. Fails, and leaves the window open, if Explorer shows it in a window that was already there.</summary>
+    public static int OpenFolder(ToolService tools, LaunchedAppScope scope, string folder)
+    {
+        var before = WindowEnumerator.TopLevelHandles();
+        tools.LaunchApp("explorer.exe", null, $"\"{folder}\"", 15000);
+        var handle = WaitForWindow(tools, Path.GetFileName(folder), TimeSpan.FromSeconds(10));
+        Assert.False(before.Contains(handle), "Explorer opened the folder in a window that was already open. Close it before the gate run.");
+        scope.TrackHandle(handle);
+        return handle;
     }
 
     /// <summary>The display's name is a sentence in the language of the user, such as "Display is 5".</summary>
     public static bool ShowsNumber(string displayName, string number) =>
         Regex.Matches(displayName, @"\d+(?:[.,]\d+)*").Select(m => m.Value).SequenceEqual([number]);
 
-    /// <summary>The editor of a Notepad window that was just opened. Text in it would be a restored file of the user: it is left alone.</summary>
-    public static string WaitForEmptyEditor(ToolService tools, int handle)
+    /// <summary>
+    /// The editor of a Notepad window that was just opened. Notepad can restore text of the user a moment later, so it must stay
+    /// empty for a second. A window with text in it is left open.
+    /// </summary>
+    public static string WaitForEmptyEditor(ToolService tools, LaunchedAppScope scope, int handle)
     {
         Found? editor = null;
         if (!WaitUntil(() => (editor = FindEditor(tools, handle)) is not null))
             Fail(tools, handle, "notepad-no-editor", "Notepad showed no text editor within 10 s.");
-        Assert.True(ReadText(tools, editor!.Ref).Trim('\r', '\n').Length == 0, "Notepad opened with text in it. Close its tabs before the gate run.");
-        return editor.Ref;
+        if (WaitUntil(() => ReadText(tools, editor!.Ref).Trim('\r', '\n').Length > 0, 1000))
+        {
+            scope.Release(handle);
+            Assert.Fail("Notepad opened with text in it. Save it and close its tabs before the gate run.");
+        }
+
+        return editor!.Ref;
     }
 
     public static void AssertEditorText(ToolService tools, int handle, string expected)

@@ -20,7 +20,7 @@ Stack rationale and alternatives: [`docs/stack.md`](docs/stack.md).
 
 **Phase 1 MVP is implemented** in [`src/WinGuiMcp/`](src/WinGuiMcp/): MCP host, all Phase 1 tools, UIA snapshot/refs, pattern actuation, WGC capture (BitBlt fallback), and gate tests under [`tests/WinGuiMcp.Tests/`](tests/WinGuiMcp.Tests/).
 
-Gate status: [`.agent/PHASE1_GATE_RESULTS.md`](.agent/PHASE1_GATE_RESULTS.md) — the gate does not pass yet. A step that cannot be done fails its test; the Settings check is manual.
+Gate status: [`.agent/PHASE1_GATE_RESULTS.md`](.agent/PHASE1_GATE_RESULTS.md) — the gate does not pass yet. The Settings check is manual.
 
 ```bash
 dotnet build WinGuiMcp.sln

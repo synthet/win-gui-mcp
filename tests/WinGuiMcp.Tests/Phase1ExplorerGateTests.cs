@@ -9,17 +9,12 @@ public class Phase1ExplorerGateTests
     public void ExplorerGate_LaunchFolderAndSnapshot()
     {
         var folder = GateTestHelpers.CreateTempGateDirectory();
-        var folderName = Path.GetFileName(folder);
         try
         {
             using var tools = TestServiceFactoryExtensions.CreateDisposable();
             using var launchedApp = new LaunchedAppScope();
 
-            var launch = tools.Service.LaunchApp("explorer.exe", null, $"\"{folder}\"", 15000);
-            launchedApp.Track(launch);
-
-            var handle = GateTestHelpers.WaitForWindow(tools.Service, folderName, TimeSpan.FromSeconds(10));
-            launchedApp.TrackHandle(handle);
+            var handle = GateTestHelpers.OpenFolder(tools.Service, launchedApp, folder);
 
             GateTestHelpers.TryFocus(tools.Service, handle);
             GateTestHelpers.WaitFor(tools.Service, handle, "name", "gate-marker", "contains", "ListItem");
@@ -43,15 +38,12 @@ public class Phase1ExplorerGateTests
         const string originalName = "gate-rename-me.txt";
         const string renamedName = "gate-renamed.txt";
         var folder = GateTestHelpers.CreateTempGateDirectoryWithFile(originalName);
-        var folderName = Path.GetFileName(folder);
         try
         {
             using var tools = TestServiceFactoryExtensions.CreateDisposable();
             using var launchedApp = new LaunchedAppScope();
 
-            tools.Service.LaunchApp("explorer.exe", null, $"\"{folder}\"", 15000);
-            var handle = GateTestHelpers.WaitForWindow(tools.Service, folderName, TimeSpan.FromSeconds(10));
-            launchedApp.TrackHandle(handle);
+            var handle = GateTestHelpers.OpenFolder(tools.Service, launchedApp, folder);
 
             GateTestHelpers.TryFocus(tools.Service, handle);
             var originalBase = Path.GetFileNameWithoutExtension(originalName);
