@@ -18,10 +18,10 @@ public class LaunchAppNewWindowGateTests(ITestOutputHelper output)
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
 
-        var firstLaunch = tools.Service.LaunchApp("notepad.exe", null, null, 15000);
-        launchedApp.Track(firstLaunch);
-        var first = Json(firstLaunch);
+        var first = Json(tools.Service.LaunchApp("notepad.exe", null, null, 15000));
         var firstHandle = first.GetProperty("handle").GetInt32();
+        if (first.GetProperty("isNew").GetBoolean())
+            launchedApp.TrackHandle(firstHandle);
 
         var before = WindowEnumerator.TopLevelHandles();
         Assert.Contains(firstHandle, before);

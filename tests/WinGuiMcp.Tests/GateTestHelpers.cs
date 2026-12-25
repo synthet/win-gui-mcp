@@ -152,7 +152,8 @@ internal static class GateTestHelpers
         Found? editor = null;
         if (!WaitUntil(() => (editor = FindEditor(tools, handle)) is not null))
             Fail(tools, handle, "notepad-no-editor", "Notepad showed no text editor within 10 s.");
-        if (WaitUntil(() => ReadText(tools, editor!.Ref).Trim('\r', '\n').Length > 0, 1000))
+        // Look for the editor again each time: a restored tab can bring its own.
+        if (WaitUntil(() => (editor = FindEditor(tools, handle) ?? editor) is { } now && ReadText(tools, now.Ref).Trim('\r', '\n').Length > 0, 1000))
         {
             scope.Release(handle);
             Assert.Fail("Notepad opened with text in it. Save it and close its tabs before the gate run.");
