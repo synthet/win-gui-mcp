@@ -171,6 +171,7 @@ public sealed class WindowEnumerator
     /// waiting, so the result is a new window with <c>IsNew = true</c>. If none appears within
     /// <paramref name="waitForWindowMs"/>, an existing window of the expected process is returned with
     /// <c>IsNew = false</c>, else <c>Timeout</c>. A window <paramref name="isProtected"/> reports is never returned.
+    /// A new window is returned once it is ready, see <see cref="WaitForLaunchedWindow"/>.
     /// </summary>
     public LaunchResult LaunchApp(string? path, string? appUserModelId, string? args, int waitForWindowMs, Func<nint, bool>? isProtected = null)
     {
@@ -223,8 +224,7 @@ public sealed class WindowEnumerator
         var processId = process?.Id ?? -1;
         var processNameHint = process is null ? string.Empty : SafeProcessName(process);
 
-        var deadline = DateTime.UtcNow.AddMilliseconds(waitForWindowMs);
-        while (DateTime.UtcNow < deadline)
+        LaunchResult? FindNew()
         {
             UiaCall.ThrowIfAbandoned();
             var windows = ListWindows(null, includeMinimized: true);
@@ -235,7 +235,7 @@ public sealed class WindowEnumerator
             try
             {
                 if (processId > 0 &&
-                    !PreferProcessDiscovery(path) &&
+                    !RunsInFrame(path) &&
                     process is not null &&
                     !process.HasExited &&
                     process.MainWindowHandle != IntPtr.Zero &&
@@ -257,8 +257,14 @@ public sealed class WindowEnumerator
                 // Launcher process may exit before the real app window appears.
             }
 
-            Thread.Sleep(200);
+            return null;
         }
+
+        var clock = Stopwatch.StartNew();
+        var launched = WaitForLaunchedWindow(FindNew, handle => DescribeLaunch(handle), () => clock.ElapsedMilliseconds, Thread.Sleep, waitForWindowMs,
+            expectFrame: RunsInFrame(path));
+        if (launched is not null)
+            return launched;
 
         var existing = ChooseLaunchWindow(ListWindows(null, includeMinimized: true), before, isProtected, DescribeWindow, allowExisting: true,
             path, appUserModelId, processId, processNameHint);
@@ -266,6 +272,84 @@ public sealed class WindowEnumerator
             return existing;
 
         throw new ToolException(ErrorCodes.Timeout, "Application launched but no new window appeared within waitForWindowMs, and no existing window of the expected process was found.").AfterActing();
+    }
+
+    private const int ReadyWaitMs = 3000;
+    private const int BackgroundWaitMs = 500;
+
+    /// <param name="Focus">The control of this window that has the keyboard focus, or 0.</param>
+    internal readonly record struct LaunchState(bool IsRoot, bool IsCloaked, bool IsFrame, bool HoldsApp, bool IsForeground, nint Focus);
+
+    /// <summary>
+    /// Waits for a new window and then until it is ready: an app frame has to hold its app, and a window in the
+    /// foreground needs the focus on the same control in two checks in a row. A window in the background gets
+    /// <see cref="BackgroundWaitMs"/> to come to the front. The window is looked up again each time, because Calculator's
+    /// own window moves into a frame. After <see cref="ReadyWaitMs"/>, or at the end of <paramref name="waitMs"/>, the
+    /// window is returned as it is: some never take the focus.
+    /// </summary>
+    /// <param name="expectFrame">The app is known to run inside an app frame, so its own window is not ready.</param>
+    internal static LaunchResult? WaitForLaunchedWindow(Func<LaunchResult?> find, Func<int, LaunchState> describe, Func<long> elapsedMs,
+        Action<int> sleep, int waitMs, bool expectFrame = false)
+    {
+        LaunchResult? found = null;
+        (int Handle, bool IsForeground, nint Focus)? previous = null;
+        long sameSince = 0, readyBy = 0;
+        var window = 0;
+        while (elapsedMs() < waitMs)
+        {
+            found = find();
+            if (found is null)
+            {
+                previous = null;
+                sleep(200);
+                continue;
+            }
+
+            var now = elapsedMs();
+            if (found.Handle != window)
+                (window, readyBy) = (found.Handle, now + ReadyWaitMs);
+            if (now >= readyBy)
+                return found;
+
+            var state = describe(found.Handle);
+            (int, bool, nint)? current = null;
+            if (state is { IsRoot: true, IsCloaked: false })
+            {
+                if (state is { IsFrame: true, HoldsApp: true })
+                    return found;
+                if (!state.IsFrame && !expectFrame && (!state.IsForeground || state.Focus != 0))
+                    current = (found.Handle, state.IsForeground, state.Focus);
+            }
+
+            if (current != previous)
+                sameSince = now;
+            else if (current is not null && (state.IsForeground || now - sameSince >= BackgroundWaitMs))
+                return found;
+            previous = current;
+            sleep(100);
+        }
+
+        return found;
+    }
+
+    private static LaunchState DescribeLaunch(nint hwnd)
+    {
+        NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        var frame = GetProcessName((int)pid).Equals(FrameHostProcess, StringComparison.OrdinalIgnoreCase);
+        var foreground = NativeMethods.GetForegroundWindow() == hwnd;
+
+        // Thread 0 is the one that gets the keys. The owner thread of a console window is not the one Windows reports.
+        nint focus = 0;
+        if (foreground)
+        {
+            var info = new NativeMethods.GUITHREADINFO { cbSize = Marshal.SizeOf<NativeMethods.GUITHREADINFO>() };
+            if (NativeMethods.GetGUIThreadInfo(0, ref info) && info.hwndFocus != 0 &&
+                NativeMethods.GetAncestor(info.hwndFocus, NativeMethods.GA_ROOT) == hwnd)
+                focus = info.hwndFocus;
+        }
+
+        return new LaunchState(NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT) == hwnd, IsCloaked(hwnd), frame,
+            frame && HostedProcessName(hwnd, (int)pid) is not null, foreground, focus);
     }
 
     /// <summary>Every top-level window, visible or not, so a window shown later is not mistaken for a new one.</summary>
@@ -347,8 +431,10 @@ public sealed class WindowEnumerator
         return NativeMethods.GetMonitorInfoW(monitor, ref info) ? new string(info.szDevice) : string.Empty;
     }
 
+    private const string FrameHostProcess = "ApplicationFrameHost";
+
     private static bool IsFrameHost(WindowInfo window) =>
-        window.ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase);
+        window.ProcessName.Equals(FrameHostProcess, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The app's own window is a child of the frame and belongs to the app's process.</summary>
     private static string? HostedProcessName(nint frame, int framePid)
@@ -394,7 +480,7 @@ public sealed class WindowEnumerator
                 return ToLaunchResult(byProcess);
         }
 
-        if (IsCalculatorPath(path) || IsSettingsPath(path))
+        if (RunsInFrame(path))
         {
             var app = IsSettingsPath(path) ? "SystemSettings" : "Calc";
             // A frame that has just opened may not hold its app's window yet.
@@ -431,18 +517,6 @@ public sealed class WindowEnumerator
             expected = "CalculatorApp";
 
         return processName.Equals(expected, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool PreferProcessDiscovery(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return false;
-
-        if (path.StartsWith("ms-settings", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        var exe = Path.GetFileName(path);
-        return exe.Equals("calc.exe", StringComparison.OrdinalIgnoreCase);
     }
 
     private static LaunchResult ToLaunchResult(WindowInfo window) =>
@@ -492,7 +566,10 @@ public sealed class WindowEnumerator
 
     private static bool IsCalculatorPath(string? path) =>
         !string.IsNullOrWhiteSpace(path) &&
-        Path.GetFileName(path).Equals("calc.exe", StringComparison.OrdinalIgnoreCase);
+        Path.GetFileName(path).ToLowerInvariant() is "calc" or "calc.exe"; // not calc.xlsx
+
+    /// <summary>The app is a guest in an app frame window, which the launched process does not own.</summary>
+    internal static bool RunsInFrame(string? path) => IsCalculatorPath(path) || IsSettingsPath(path);
 
     private static bool IsWindowsTerminalPath(string? path) =>
         !string.IsNullOrWhiteSpace(path) &&
