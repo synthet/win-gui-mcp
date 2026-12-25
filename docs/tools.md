@@ -187,6 +187,14 @@ Starts an application by executable path or Application User Model ID (AUMID).
 
 A window matches the launch by, in order: the launched process id, the expected process name (`wt.exe` hands off to `WindowsTerminal`), the app frame host for Calculator and Settings (only a frame that hosts that app; a new frame whose app is not known yet also counts), then a title hint for known apps (new windows only). For a window that was already open the process name must match exactly (Notepad never returns Notepad++); a `shell:` path or `appUserModelId` does not identify the process, so those launches return only new windows. Zero-size windows are never returned. When several windows match the same rule, the best one wins: not cloaked, not a tool window, has its own title, not minimized, in the foreground, then largest area (`wgui-t1saf`).
 
+**Ready window:** a window can exist before it is usable: the frame of Calculator appears before the app is in it, and a new Notepad window can lose the first letter. So the server returns a new window once it is ready:
+
+- it is a top-level window and not cloaked;
+- an app frame holds its app;
+- any other window, if it is in the foreground, has the keyboard focus on the same control in two checks in a row, about 100 ms apart. A window in the background only has to be there in both checks.
+
+This takes at most 3 seconds after the window was found, and never longer than `waitForWindowMs`. After that the window is returned as it is. Ready means that the window takes keys, not that the application has finished loading; wait for a certain element with `wait_for`.
+
 ---
 
 ### `focus_window`

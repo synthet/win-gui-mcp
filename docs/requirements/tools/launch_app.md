@@ -38,3 +38,22 @@ Schema: [tools.md#launch_app](../../tools.md#launch_app).
 **Verification:** `(manual)` AUMID launch if used in gate; else defer to Settings app manual open.
 
 **Out of scope:** Arbitrary URI schemes.
+
+---
+
+### TR-P1-TOOL-LaunchApp-003 - Ready window
+
+**Priority:** Must  
+**Depends on:** TR-P1-TOOL-LaunchApp-001  
+**Spec refs:** [tools.md#launch_app](../../tools.md#launch_app)
+
+**Requirement:** Tool SHALL return a new window only once it is ready as defined in tools.md: an app frame holds its app, and a foreground window has a settled keyboard focus. The extra wait ends 3 seconds after the window was found and never exceeds `waitForWindowMs`; then the window is returned as it is. No UIA calls are made for this.
+
+**Acceptance criteria:**
+- [ ] An empty or cloaked app frame is not returned before the limit.
+- [ ] A window that becomes a child of a frame is not returned; the frame is.
+- [ ] A window that never gets the focus is still returned, not `Timeout`.
+
+**Verification:** `LaunchReadyTests` (headless); `(manual)` type into Notepad and take a snapshot of Calculator straight after `launch_app`.
+
+**Out of scope:** Waiting until the application has loaded its content.
