@@ -52,9 +52,9 @@ Schema: [tools.md#find_element](../../tools.md#find_element).
 **Requirement:** `by: text` SHALL match against node `name` or `value` fields in UEM index.
 
 **Acceptance criteria:**
-- [ ] The file name field of the Save dialog is found in the Notepad gate.
+- [ ] A text box is found by the text typed into it.
 
-**Verification:** `/phase-gate` Notepad save dialog step.
+**Verification:** `(manual)` Fill the text box of the WinForms sample, then `find_element` with `by: text` and that text.
 
 **Out of scope:** OCR text match (Phase 3).
 
