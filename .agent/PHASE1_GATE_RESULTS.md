@@ -1,5 +1,61 @@
 # Phase 1 gate results
 
+**Latest run:** 2026-12-25 01:46 to 01:49 UTC, commit `eccdb41`. **The gate does not pass.** New Phase 2 features keep waiting.
+
+## Run of 2026-12-25 (`wgui-mkgfd`)
+
+Desktop: Windows 11 build 26300, Russian user interface, display scale 125%, file extensions hidden in Explorer. Unlocked, and no Notepad, Calculator or folder window was open before the run.
+
+Command: `dotnet test tests/WinGuiMcp.Tests/WinGuiMcp.Tests.csproj --filter "FullyQualifiedName~GateTests"`, once.
+
+**The tests were changed for this run, the server was not.** Four tests can return early without a message and still count as passed. In a scratch copy, those five places threw an error with the text `EARLY-EXIT` instead. Three of the seven failures below are such early exits; the unchanged tests would have reported them as passed.
+
+| | Tests | Passed | Failed |
+|---|---|---|---|
+| Gate apps (`Phase1*GateTests`) | 11 | 7 | 4 |
+| Other desktop tests (`*GateTests`) | 39 | 36 | 3 |
+| Total | 50 | 43 | 7 |
+
+`WtLaunch_ReturnsTheNewWindowsTerminalWindow` counts as passed but did nothing, because Windows Terminal was already open.
+
+### Gate apps
+
+| App | Result | Details |
+|---|---|---|
+| Calculator | **Fail** | 2 + 3 = 5 did not run: button `2` was not found. The two passing tests (launch and snapshot, token budget) do not check that the app is inside the window |
+| Notepad | **Fail** | Typing and screenshot pass. Saving a file fails, and in the other save test no Save dialog was found |
+| File Explorer | **Partial** | Opening a folder and its snapshot pass. The rename did not run: the file was not found in the list |
+| WinForms sample | **Pass** | `WinFormsGate_LaunchClickAndFill` |
+| WPF sample | **Pass** | `WpfGate_MenuDialogAndVerify` |
+| Settings | **Not run** | Manual check by the operator, see [SAFETY.md](SAFETY.md#restricted-targets--agents-must-not-open-or-actuate) |
+
+### The seven failures
+
+| Test | What happened | Cause |
+|---|---|---|
+| `CalculatorGate_ArithmeticFlow2Plus3Equals5` | Early exit, button `2` not found | Open. `launch_app` returns Calculator's frame before the app is inside it, so the snapshot may have been too early |
+| `OpenCalculator_IsFoundByTheFallbackWithIsNewFalse` | The frame still held no app 1 s after the launch | Open, see above. Related: `wgui-1dtba`, `wgui-rdlye` |
+| `Screenshot_DesktopFallbackFlagsACoveredWindow` | `occluded` was `false` | Probably the environment: `CalculatorApp.exe` 11.2607.0.0 crashed in `Windows.UI.Xaml.dll` (0xc0000005) during this test, and Calculator was the covering window. It is the only Calculator crash in this run |
+| `NotepadGate_SaveToFileOnDisk` | `WindowGone` in `TryClickSaveInDialog` | Test helper: Enter after the file name had already closed the dialog, and the helper then focuses it again. Known from `wgui-ga4ql` (cancelled). Whether the file was saved is not known |
+| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Open. The test looks once, after 800 ms. Its second check looks for `Save`, which a Russian dialog does not contain |
+| `ExplorerGate_RenameFileViaHotkey` | Early exit, file not in the list | Test: it looks for `gate-rename-me.txt`, but Explorer shows names without the extension on this PC |
+| `Screenshot_OutputPathSavesTheWindowImage` | Window rectangle 96, 96, 727 x 487 instead of 120, 120, 909 x 609 | Test: at 125% scale, the capture runs on the server's worker thread, which is not DPI-aware in the test process. The real server is DPI-aware through its manifest |
+
+### Screen capture
+
+- **`wgc` could not be exercised.** Every capture that reported its method used `printWindow`. The origin, the scale and the file of a `wgc` capture are therefore still unchecked.
+- **Suspected cause, from reading the code only:** `GraphicsCaptureInterop.TryCreateItemForWindow` converts the COM object with `as GraphicsCaptureItem`. On .NET 5 and later that probably gives `null`, and the fallback hides it.
+- `printWindow` captures were correct: an element's centre was off by at most 0.5 px at scales 1, 0.5, 0.3 and 0.1.
+
+### Before the next run
+
+1. Find out why Calculator's frame is empty, and whether `launch_app` should wait for the app.
+2. Find out why `wgc` is never used.
+3. Repair the tests: Notepad save, Explorer rename, DPI in the `outputPath` test, and early exits that count as passed.
+4. Do the Settings check by hand.
+
+## Earlier results
+
 Recorded: 2026-06-07 (automated gate suite + manual MCP gate)
 
 ## Build / test
