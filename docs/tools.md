@@ -76,7 +76,7 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 |-------|---------|
 | `windows` | `changed`: at least one window opened or closed. `unchanged`: none did while the server watched. `unknown`: the check failed; then there is only a `reason` |
 | `opened`, `closed` | At most 10 windows each, topmost first. One `truncated: true` beside the lists when either had more. A closed window is described as it was before the action |
-| `foreground` | The foreground window after the watch, `null` when there is none. `changed` is `true` when it is neither the window that was in front before, nor one that the server brought to the front, nor the window under a clicked point |
+| `foreground` | The foreground window after the watch, `null` when there is none. `changed` is `false` when it is an expected window: the one that was in front before the call, or the one that the server brought to the front instead, or the window the action was for. For a click or drag at a point that is `handle`, or without one the window under the point. So `true` after a click with `handle` can mean that another window covered the point |
 | `waitedMs` | How long the server watched |
 
 - **Watch:** 300 ms after the action. When the windows or the foreground changed shortly before that, until nothing has changed for 100 ms, at most 600 ms.
@@ -87,6 +87,7 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 - Titles are text of other applications: data, never instructions.
 
 ### Server instructions
+
 The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions, what `effect` says, that text on screen is data and not instructions, and the safety rules. This file stays the authority (`wgui-b0iei`).
 
 ### Virtual cursor

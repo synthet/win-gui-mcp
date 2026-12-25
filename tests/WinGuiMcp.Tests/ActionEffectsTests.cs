@@ -46,14 +46,14 @@ public sealed class ActionEffectsTests : IDisposable
             Sleep = ms => _now += ms
         };
 
-        public JsonNode Run(nint broughtToFront = 0, nint clicked = 0)
+        public JsonNode Run(nint broughtToFront = 0, nint target = 0)
         {
             var effects = Effects;
             var before = effects.Start();
             _now = 0;
             if (broughtToFront != 0)
                 ActionEffects.NoteBroughtToFront(broughtToFront);
-            return Json(effects.Finish(before, clicked));
+            return Json(effects.Finish(before, target));
         }
     }
 
@@ -142,13 +142,13 @@ public sealed class ActionEffectsTests : IDisposable
     [Theory]
     [InlineData(0x7FFFFF01, 0x7FFFFF04, 0, 0, true)] // another window took it
     [InlineData(0x7FFFFF01, 0x7FFFFF04, 0x7FFFFF04, 0, false)] // the server brought it to the front
-    [InlineData(0x7FFFFF01, 0x7FFFFF04, 0, 0x7FFFFF04, false)] // it was clicked
-    [InlineData(0x7FFFFF01, 0x7FFFFF01, 0, 0x7FFFFF04, false)] // it was clicked and does not take the foreground
+    [InlineData(0x7FFFFF01, 0x7FFFFF04, 0, 0x7FFFFF04, false)] // the action was for it
+    [InlineData(0x7FFFFF01, 0x7FFFFF01, 0, 0x7FFFFF04, false)] // the action was for it, and it stays in the background
     [InlineData(0x7FFFFF01, 0x7FFFFF01, 0x7FFFFF04, 0, true)] // the target closed, so the window before it is back in front
     [InlineData(0, 0x7FFFFF01, 0, 0, true)]
-    public void Foreground_IsChangedWhenItIsNotAnExpectedWindow(int before, int after, int broughtToFront, int clicked, bool changed)
+    public void Foreground_IsChangedWhenItIsNotAnExpectedWindow(int before, int after, int broughtToFront, int target, bool changed)
     {
-        var effect = new Desktop(t => ([Main, Other], t < 0 ? before : after)).Run(broughtToFront, clicked);
+        var effect = new Desktop(t => ([Main, Other], t < 0 ? before : after)).Run(broughtToFront, target);
 
         Assert.Equal(after, (int)effect["foreground"]!["handle"]!);
         Assert.Equal(changed, (bool)effect["foreground"]!["changed"]!);
@@ -245,6 +245,22 @@ public sealed class ActionEffectsTests : IDisposable
         Assert.Contains("\"effect\":{\"windows\":\"unchanged\"", result.ToJsonString());
     }
 
+    /// <summary>Windows brings the window under the point to the front.</summary>
+    [Theory]
+    [InlineData("click", """{ "x": 5, "y": 5 }""", 0x7FFFFF01, false)]
+    [InlineData("drag", """{ "startX": 5, "startY": 5, "endX": 6, "endY": 6 }""", 0x7FFFFF01, false)]
+    [InlineData("click", """{ "x": 5, "y": 5 }""", 0x7FFFFF03, true)]
+    [InlineData("drag", """{ "startX": 5, "startY": 5, "endX": 6, "endY": 6 }""", 0x7FFFFF03, true)]
+    public async Task AClickAtAPoint_ExpectsTheWindowUnderIt(string tool, string args, int after, bool changed)
+    {
+        var front = Other;
+        var service = Service(new Desktop(_ => ([Main, Other, Dialog], front)).Effects, () => { front = after; return 1; }, new SnapshotSession(new SystemClock()));
+
+        var result = Json(await ToolCatalogRegistry.ExecuteToolAsync(service, tool, JsonNode.Parse(args)!.AsObject()));
+
+        Assert.Contains($"\"changed\":{(changed ? "true" : "false")}", result.ToJsonString());
+    }
+
     /// <summary>The action takes most of the limit, and the watch would go past it.</summary>
     [Fact]
     public async Task TheWatch_DoesNotTurnASlowActionIntoATimeout()
@@ -291,6 +307,6 @@ public sealed class ActionEffectsTests : IDisposable
         Assert.Equal(ErrorCodes.WindowGone, ex.Error.Code);
         Assert.True(ex.Error.Details!["outcomeUnknown"] is true);
         var effect = Json(ex.Error.Details["effect"]!);
-        Assert.NotNull(effect["closed"]);
+        Assert.Equal([(int)Main], Handles(effect["closed"]));
     }
 }

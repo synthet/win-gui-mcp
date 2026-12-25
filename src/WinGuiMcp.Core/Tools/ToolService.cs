@@ -381,7 +381,7 @@ public sealed class ToolService
         var before = Effects.Start();
         CheckPointerHandle(handle, allowSelf, "click");
         ActionResult result;
-        nint window = 0, clicked = 0;
+        nint window = 0;
 
         if (!string.IsNullOrEmpty(refValue))
         {
@@ -404,7 +404,6 @@ public sealed class ToolService
                     _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
                 });
             result = new ActionResult { Method = "SendInput" };
-            clicked = window;
             window = handle ?? window;
         }
         else
@@ -413,7 +412,7 @@ public sealed class ToolService
         }
 
         _session.TouchActivity();
-        return BuildActionResponse(before, result.Method, window, includeSnapshot, clicked: clicked);
+        return BuildActionResponse(before, result.Method, window, includeSnapshot);
     }
 
     public object Drag(
@@ -480,7 +479,7 @@ public sealed class ToolService
                 result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
             });
         _session.TouchActivity();
-        return BuildActionResponse(before, result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot, clicked: under);
+        return BuildActionResponse(before, result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot);
     }
 
     public object Scroll(
@@ -1004,10 +1003,9 @@ public sealed class ToolService
     }
 
     /// <param name="window">The window of the ref, else the one that got the input. <c>snapshotDelta</c> shows it.</param>
-    /// <param name="clicked">The window under the clicked point, if any.</param>
     /// <param name="before">From <see cref="ActionEffects.Start"/> at the start of the call.</param>
     private object BuildActionResponse(EffectBaseline? before, string method, nint window, bool includeSnapshot, bool includeMethod = true,
-        object? target = null, bool? submitted = null, bool? verified = null, nint clicked = 0)
+        object? target = null, bool? submitted = null, bool? verified = null)
     {
         var response = new Dictionary<string, object?> { ["ok"] = true };
         if (includeMethod)
@@ -1021,7 +1019,7 @@ public sealed class ToolService
 
         // The action has been carried out. What follows gets its own time, so that a slow action is not reported as a timeout.
         UiaCall.ReportProgress();
-        var effect = Effects.Finish(before, clicked);
+        var effect = Effects.Finish(before, window);
         response["effect"] = effect;
         if (!includeSnapshot)
             return response;

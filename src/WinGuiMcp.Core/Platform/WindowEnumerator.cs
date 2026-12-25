@@ -609,7 +609,8 @@ public sealed class WindowEnumerator
         if (length <= 0)
             return string.Empty;
 
-        Span<char> buffer = stackalloc char[length + 1];
+        // Another application chooses the length, so a long title must not go on the stack.
+        Span<char> buffer = length < 512 ? stackalloc char[length + 1] : new char[length + 1];
         _ = NativeMethods.GetWindowTextW(handle, buffer, buffer.Length);
         return buffer[..length].ToString();
     }

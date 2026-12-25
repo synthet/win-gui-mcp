@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
@@ -17,7 +18,8 @@ using Xunit.Abstractions;
 namespace WinGuiMcp.Tests;
 
 /// <summary>
-/// ADR-0003 with real windows. They never take the focus, and no input is sent: every action goes through a UIA pattern.
+/// ADR-0003 with real windows. No input is sent, because every action goes through a UIA pattern, but UIA can bring them to
+/// the front for a moment. A run on a PC in use should leave this class out, like the other classes that open windows (wgui-g5koc).
 /// Other tests open windows at the same time, so these look only at their own.
 /// </summary>
 public sealed class ActionEffectWindowTests(ITestOutputHelper output)
@@ -47,7 +49,7 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
                     Add("nothing", new Button { Content = "nothing" });
                     Add("open", new Button { Content = "open" }).Click += (_, _) => Dialog = HandleOf(Open("WinGuiMcp effect dialog", new TextBlock()));
                     Add("close", new Button { Content = "close" }).Click += (_, _) => window.Close();
-                    Add("hang", new Button { Content = "hang" }).Click += (_, _) => Thread.Sleep(4000);
+                    Add("hide", new Button { Content = "hide" }).Click += (_, _) => window.Hide();
                     Add("box", new CheckBox { Content = "box" });
                     Add("text", new TextBox());
                     Add("list", list);
@@ -96,17 +98,22 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
         }
     }
 
-    private static ToolService Service()
+    /// <param name="slow">Lets the watch take ten times as long, for a test that depends on what WPF does in that time.</param>
+    private static ToolService Service(bool slow = false)
     {
+        var clock = Stopwatch.StartNew();
         var windows = new WindowEnumerator();
         var input = new InputSimulator(_ => throw new InvalidOperationException("No input may be sent."));
-        return new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture());
+        return new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
+        {
+            Effects = slow ? new ActionEffects { NowMs = () => clock.ElapsedMilliseconds / 10 } : new ActionEffects()
+        };
     }
 
     /// <summary>Runs a tool on the element with this automation id, or this name when it has none, through execute_tool.</summary>
-    private static async Task<JsonNode> Act(ToolService service, App app, string tool, string element, JsonObject? args = null)
+    private static async Task<JsonNode> Act(ToolService service, nint window, string tool, string element, JsonObject? args = null)
     {
-        var find = new JsonObject { ["handle"] = (int)app.Handle, ["by"] = element.Contains(' ') ? "name" : "automationId", ["value"] = element, ["match"] = "exact" };
+        var find = new JsonObject { ["handle"] = (int)window, ["by"] = element.Contains(' ') ? "name" : "automationId", ["value"] = element, ["match"] = "exact" };
         args ??= [];
         args["ref"] = Result(await ToolCatalogRegistry.ExecuteToolAsync(service, "find_element", find))["ref"]!.DeepClone();
         return Result(await ToolCatalogRegistry.ExecuteToolAsync(service, tool, args));
@@ -127,7 +134,7 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
     {
         using var app = new App();
 
-        var effect = (await Act(Service(), app, "click", "open"))["effect"]!;
+        var effect = (await Act(Service(slow: true), app.Handle, "click", "open"))["effect"]!;
 
         output.WriteLine(effect.ToJsonString());
         Assert.Equal("changed", (string)effect["windows"]!);
@@ -140,24 +147,25 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AClickThatClosesTheWindow_NamesIt(bool includeSnapshot)
+    [InlineData("close", false)]
+    [InlineData("close", true)]
+    [InlineData("hide", false)]
+    public async Task AClickThatClosesTheWindow_NamesIt(string button, bool includeSnapshot)
     {
         using var app = new App();
-        var service = Service();
+        var service = Service(slow: true);
         JsonNode effect;
 
         if (includeSnapshot)
         {
-            var ex = await Assert.ThrowsAsync<ToolException>(() => Act(service, app, "click", "close", new JsonObject { ["includeSnapshot"] = true }));
+            var ex = await Assert.ThrowsAsync<ToolException>(() => Act(service, app.Handle, "click", button, new JsonObject { ["includeSnapshot"] = true }));
             Assert.Equal(ErrorCodes.WindowGone, ex.Error.Code);
             Assert.True(ex.Error.Details!["outcomeUnknown"] is true);
             effect = JsonNode.Parse(ToolResponse.Serialize(ex.Error.Details["effect"]!))!;
         }
         else
         {
-            effect = (await Act(service, app, "click", "close"))["effect"]!;
+            effect = (await Act(service, app.Handle, "click", button))["effect"]!;
         }
 
         Assert.Equal("changed", (string)effect["windows"]!);
@@ -177,7 +185,7 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
     {
         using var app = new App();
 
-        var result = await Act(Service(), app, tool, element, args is null ? null : JsonNode.Parse(args)!.AsObject());
+        var result = await Act(Service(), app.Handle, tool, element, args is null ? null : JsonNode.Parse(args)!.AsObject());
 
         output.WriteLine(result.ToJsonString());
         Assert.True((bool)result["ok"]!);
@@ -185,7 +193,7 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
         Assert.NotEqual("unknown", (string)effect["windows"]!);
         Assert.Null(Entry(effect, "opened", app.Handle));
         Assert.Null(Entry(effect, "closed", app.Handle));
-        // Setting the keyboard focus can bring the window to the front. That was the server, not the application.
+        // UIA brings the window to the front before it acts. That is not an effect of the action.
         if (effect["foreground"] is { } front && (int)front["handle"]! == (int)app.Handle)
             Assert.False((bool)front["changed"]!);
     }
@@ -193,14 +201,15 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
     [Fact]
     public async Task AnApplicationThatHangsAfterTheClick_DoesNotHoldUpTheReport()
     {
-        using var app = new App();
+        using var app = OtherProcess.ThatHangsOnClick();
         var service = Service();
-        await Act(service, app, "click", "nothing"); // starting UI Automation takes time of its own
-
+        await ToolCatalogRegistry.ExecuteToolAsync(service, "snapshot", new JsonObject { ["handle"] = (int)app.Handles[0] }); // starting UI Automation takes time of its own
         var watch = Stopwatch.StartNew();
-        var effect = (await Act(service, app, "click", "hang"))["effect"]!;
+        var effect = (await Act(service, app.Handles[0], "click", "hang"))["effect"]!;
 
-        Assert.True(watch.ElapsedMilliseconds < 3000, $"{watch.ElapsedMilliseconds} ms");
+        var elapsed = watch.ElapsedMilliseconds;
+        Assert.True(IsHungAppWindow(app.Handles[0]) || SendMessageTimeoutW(app.Handles[0], 0, 0, 0, 0, 500, out _) == 0, "The application does not hang.");
+        Assert.True(elapsed < 5000, $"{elapsed} ms");
         Assert.NotEqual("unknown", (string)effect["windows"]!);
     }
 
@@ -215,6 +224,12 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
         app.Minimise(false);
         Assert.Contains(app.Handle, ActionEffects.LookAtDesktop().Windows);
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool IsHungAppWindow(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, nint lParam, uint flags, uint timeoutMs, out nint result);
 
     /// <summary>ADR-0003 asks for the cost of one look. The windows belong to a process that never handles messages.</summary>
     [Fact]
@@ -234,8 +249,9 @@ public sealed class ActionEffectWindowTests(ITestOutputHelper output)
             before = effects.Start();
         var start = watch.Elapsed.TotalMilliseconds / 20;
         watch.Restart();
-        effects.Finish(before);
+        effects.Finish(before, 0);
 
+        Assert.True(look < ActionEffects.PollMs, $"{look} ms");
         output.WriteLine($"{before!.View.Windows.Count} windows: one look {look:F2} ms, the first look with titles {start:F2} ms, the watch after the action {watch.ElapsedMilliseconds} ms");
         Assert.All(other.Handles, h => Assert.StartsWith("WinGuiMcp modal test", before.Windows[h].Title));
         Assert.All(other.Handles, h => Assert.Equal("powershell", before.Windows[h].ProcessName));

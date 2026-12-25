@@ -56,8 +56,11 @@ internal sealed class ActionEffects
     }
 
     /// <summary>Watches the desktop for a short time and returns the <c>effect</c> object.</summary>
-    /// <param name="clicked">The window under a clicked point, which Windows brings to the front; else 0.</param>
-    public IReadOnlyDictionary<string, object?> Finish(EffectBaseline? before, nint clicked = 0)
+    /// <param name="target">
+    /// The window the action was for. It may come to the front: Windows activates a clicked window, and UIA sets the focus to the
+    /// element before it calls a pattern (<c>IUIAutomation2::AutoSetFocus</c>, on by default).
+    /// </param>
+    public IReadOnlyDictionary<string, object?> Finish(EffectBaseline? before, nint target)
     {
         if (before is null)
             return Unknown("The windows could not be read before the action.");
@@ -87,7 +90,7 @@ internal sealed class ActionEffects
                 handle = (int)now.Foreground,
                 title = described[now.Foreground].Title,
                 processName = described[now.Foreground].ProcessName,
-                changed = now.Foreground != expected && now.Foreground != clicked
+                changed = now.Foreground != expected && now.Foreground != target
             };
             effect["waitedMs"] = waited;
             return effect;
