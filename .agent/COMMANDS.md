@@ -11,7 +11,7 @@ dotnet build WinGuiMcp.sln
 ## MCP local dev
 
 1. `dotnet build WinGuiMcp.sln`
-2. Copy `.cursor/mcp.example.json` → `.cursor/mcp.json`
+2. Copy `.cursor/mcp.example.json` → `.cursor/mcp.json` (Claude Code: `.mcp.example.json` → `.mcp.json`)
 3. Reload MCP in Cursor (server key: `win-gui-mcp`)
 
 ## Run server (stdio)
