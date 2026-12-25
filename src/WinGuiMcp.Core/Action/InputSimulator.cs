@@ -8,7 +8,7 @@ public sealed class InputSimulator
 {
     /// <summary>
     /// The pause after each typed character. Without one, Windows 11 Notepad mixes up characters that are still waiting and
-    /// reads a following shortcut as text. It did so at 5 ms and not at 10 ms.
+    /// reads a following shortcut as text. It did so at 5 ms and not at 10 ms. With the usual Windows timer it takes about 30 ms.
     /// </summary>
     internal static readonly TimeSpan KeyPause = TimeSpan.FromMilliseconds(15);
 

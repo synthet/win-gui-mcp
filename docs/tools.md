@@ -470,17 +470,21 @@ Types text into a specific ref, into the window given by `handle`, or into the f
 
 `target` is the window that received the keystrokes, read just before they were sent. It appears only for `method: "SendInput"`, not on the ValuePattern path.
 
-`submitted` appears only when `submit` was requested: `true` when Enter was sent, `false` when it was skipped because keyboard focus was not on the target (with `handle` and no `ref`: that window no longer held the foreground).
+`submitted` appears only when `submit` was requested: `true` when Enter was sent, `false` when it was skipped because keyboard focus was not on the target (without `ref`: the window that got the text no longer held the foreground).
 
 **Execution:**
 
 1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A.
-2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once (`VisibilityMismatch` when another window covers it, as for [`click`](#click)) and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
+2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once (`VisibilityMismatch` when another window covers it, as for [`click`](#click)) and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes, checking the foreground window before every character as in step 3. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
 3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. The foreground is checked again before every character; if it changes, typing stops with `FocusFailed` and `details.sentCount` is the number of characters sent. On every path, an error after the call has written the value or sent any input (the focus click, Ctrl+A, a character) also has `outcomeUnknown: true`, because sending the call again would repeat that. A `ref` from another window than `handle` is `InvalidArgument`.
-   **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks.
-4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; with `handle` and no `ref`, only while that window still holds the foreground; without either, Enter goes to the foreground window.
+   **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks. If another window takes the foreground while typing, typing stops with `FocusFailed` in the same way.
+4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; without `ref`, only while the window that got the text still holds the foreground.
 
 Keyboard input is never sent to a focus that could not be confirmed (`wgui-q1qxw`).
+
+**Speed (SendInput path):** the server pauses at least 15 ms after each character and after Ctrl+A, because Windows 11 Notepad garbles faster text and reads a following shortcut as text. In practice that is about 30 ms per character, so 1,000 characters take about 30 s. For a long text use `ref` with an element that supports ValuePattern, which writes it at once.
+
+`ok: true` means that the keys were sent, not that the text arrived. A slow application, or one that has only just opened its window, can still lose characters: check with `get_text`.
 
 Do not use `PostMessage` for keyboard simulation.
 
@@ -841,7 +845,7 @@ Re-snapshot after navigation or when receiving `ElementNotFound` with `stale: tr
 
 ## UIA execution boundary
 
-MCP tool calls serialize desktop operations on one dedicated background MTA worker. UIA automation is initialized lazily on first use. OS-only file waits use asynchronous polling; UI waits release the worker between polls. `list_windows` and `get_active_modal` read window state from the OS only: they skip the worker, so they answer while it is stuck, and they are not ordered against calls sent in parallel. Each queued/provider operation has a 15-second deadline. A queued timeout or cancellation prevents that operation from starting. Cancellation does not revoke an already running native call.
+MCP tool calls serialize desktop operations on one dedicated background MTA worker. UIA automation is initialized lazily on first use. OS-only file waits use asynchronous polling; UI waits release the worker between polls. `list_windows` and `get_active_modal` read window state from the OS only: they skip the worker, so they answer while it is stuck, and they are not ordered against calls sent in parallel. Each queued/provider operation has a 15-second deadline; while `type_text` is typing, it starts again with every character. A queued timeout or cancellation prevents that operation from starting. Cancellation does not revoke an already running native call.
 
 A running timeout reports `Timeout` with `outcomeUnknown: true`. The server cannot terminate a blocked COM provider, so it leaves that worker behind and starts a new one:
 
