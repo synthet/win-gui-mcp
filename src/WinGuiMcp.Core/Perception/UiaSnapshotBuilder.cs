@@ -46,6 +46,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
 
     // Replaced by tests, which have no window.
     internal Func<AutomationElement, AutomationElement[]> ReadChildren { get; init; } = e => e.FindAllChildren();
+    internal Func<UIA3Automation, nint, AutomationElement> Attach { get; init; } = (automation, handle) => automation.FromHandle(handle);
 
     /// <summary>
     /// After a provider timeout: later calls get their own automation object. The old one is not disposed, because the
@@ -113,7 +114,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
         {
             try
             {
-                root = Automation.FromHandle(handle);
+                root = Attach(Automation, handle);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

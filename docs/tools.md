@@ -306,7 +306,7 @@ Returns a pruned UIA accessibility tree with stable refs.
       "type": "integer",
       "default": 32,
       "minimum": 1,
-      "description": "Maximum tree depth to traverse"
+      "description": "Maximum tree depth to read; a result shows at most 27 levels of it"
     }
   },
   "additionalProperties": false
@@ -314,6 +314,8 @@ Returns a pruned UIA accessibility tree with stable refs.
 ```
 
 **Output:** Snapshot envelope per [data-model.md](data-model.md).
+
+**Depth:** a result holds at most 27 levels below its root, whatever `maxDepth` says, because JSON readers stop at 64 levels and each level of the tree takes two. A `snapshotDelta` has the same limit. An element whose children were left out has `states: ["truncated"]`. To see them, call `snapshot` again with its ref as `rootRef`. `find_element` searches all levels that were read, also those that the result left out.
 
 **Execution:**
 
