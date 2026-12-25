@@ -629,7 +629,7 @@ The MCP result has two content blocks: an `image` block with the PNG, then a tex
 
 **`outputPath`** *(ADR-0002)*: writes the PNG instead of returning the `image` block. The path must end in `.png`; relative paths resolve under the capture root (`WINGUI_CAPTURE_ROOT`, default `%LOCALAPPDATA%\WinGuiMcp\captures`); after full-path normalization the file must lie inside that root, else `InvalidArgument` and nothing is written. An existing file is overwritten. The result has no `image` block and adds `path`, `bytes` and `sha256`; other fields are unchanged. Scenario steps apply the same `.png` rule; relative paths go in the run folder and must stay inside it after normalization (no `..` escape), and an absolute path must lie inside the capture root ([scenarios.md](scenarios.md)).
 
-**Execution:** Windows.Graphics.Capture (WGC) per-window, then `PrintWindow(PW_RENDERFULLCONTENT)`, then a crop of the desktop at the window rect when both come back blank. Phase 2: DXGI for full-screen games.
+**Execution:** Windows.Graphics.Capture (WGC) per-window, then `PrintWindow(PW_RENDERFULLCONTENT)`, then a crop of the desktop at the window rect when both come back blank. A minimized window skips WGC, because it draws no frame. The mouse pointer is not in a `handle` capture, except by WGC before Windows 10 version 2004. While WGC captures a window, Windows can show a coloured border around it on the screen; the image does not contain it. Phase 2: DXGI for full-screen games.
 
 ---
 

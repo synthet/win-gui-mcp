@@ -6,6 +6,7 @@ using Windows.Graphics.DirectX.Direct3D11;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
+using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Capture;
 
@@ -15,7 +16,8 @@ internal static class GraphicsCaptureProvider
 
     public static Bitmap? TryCaptureWindow(nint hwnd)
     {
-        if (hwnd == 0)
+        // A minimized window draws no frame, so the wait below would only cost time.
+        if (hwnd == 0 || NativeMethods.IsIconic(hwnd))
             return null;
 
         var item = GraphicsCaptureInterop.TryCreateItemForWindow(hwnd);
@@ -39,6 +41,7 @@ internal static class GraphicsCaptureProvider
         using var frameReady = new ManualResetEventSlim(false);
         Direct3D11CaptureFrame? capturedFrame = null;
 
+        GraphicsCaptureInterop.HideCursor(session);
         framePool.FrameArrived += (_, _) => frameReady.Set();
         session.StartCapture();
 
