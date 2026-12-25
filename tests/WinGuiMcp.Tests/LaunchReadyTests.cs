@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using WinGuiMcp.Platform;
 using Xunit;
 using static WinGuiMcp.Platform.WindowEnumerator;
@@ -14,14 +15,16 @@ public sealed class LaunchReadyTests
     private static readonly LaunchState Frame = new(IsRoot: true, IsCloaked: false, IsFrame: true, HoldsApp: true, IsForeground: true, Focus: 0);
 
     /// <summary>Runs the wait on a clock that only sleeping moves. The last state stays.</summary>
-    private static (LaunchResult? Result, int Ms) Wait(int waitMs, params (int Handle, LaunchState State)[] polls)
+    private static (LaunchResult? Result, int Ms) Wait(int waitMs, params (int Handle, LaunchState State)[] polls) => Wait(waitMs, false, polls);
+
+    private static (LaunchResult? Result, int Ms) Wait(int waitMs, bool expectFrame, params (int Handle, LaunchState State)[] polls)
     {
         int now = 0, poll = -1;
         (int Handle, LaunchState State) Now() => polls[Math.Min(poll, polls.Length - 1)];
         var result = WaitForLaunchedWindow(
             () => { poll++; return Now().Handle == 0 ? null : new LaunchResult { Handle = Now().Handle, Title = "", Pid = 1 }; },
             handle => { Assert.Equal(Now().Handle, handle); return Now().State; },
-            () => now, ms => now += ms, waitMs);
+            () => now, ms => now += ms, waitMs, expectFrame);
         return (result, now);
     }
 
@@ -52,6 +55,41 @@ public sealed class LaunchReadyTests
     }
 
     [Fact]
+    public void AnAppThatRunsInAFrame_IsNotReturnedWithItsOwnWindow()
+    {
+        // Calculator's own window can stay on the desktop for a while before it moves into the frame.
+        var own = Enumerable.Repeat((Window, Usable), 20);
+        var (result, _) = Wait(10000, expectFrame: true, [.. own, (900, Frame)]);
+        Assert.Equal(900, result!.Handle);
+        Assert.Equal(3000, Wait(10000, expectFrame: true, (Window, Usable)).Ms); // no frame after all
+    }
+
+    [Fact]
+    public void ACloakedWindow_IsNotReady() =>
+        Assert.Equal(300, Wait(10000, (Window, Usable with { IsCloaked = true }), (Window, Usable with { IsCloaked = true }), (Window, Usable)).Ms);
+
+    [Fact]
+    public void AWindowAfterASplashScreen_GetsItsOwnThreeSeconds()
+    {
+        var splash = Enumerable.Repeat((Window, Usable with { Focus = 0 }), 29);
+        var (result, ms) = Wait(10000, [.. splash, (600, Usable with { Focus = 0 }), (600, Usable with { Focus = 0 }), (600, Usable)]);
+        Assert.Equal(600, result!.Handle);
+        Assert.Equal(3200, ms);
+    }
+
+    /// <summary>A wrong size makes the call fail, and every launch would then wait three seconds longer.</summary>
+    [Fact]
+    public void TheFocusOfTheForegroundWindow_CanBeRead()
+    {
+        Assert.Equal(IntPtr.Size == 8 ? 72 : 48, Marshal.SizeOf<NativeMethods.GUITHREADINFO>());
+        var thread = NativeMethods.GetWindowThreadProcessId(NativeMethods.GetShellWindow(), out _);
+        if (thread == 0)
+            return; // no shell in this session
+        var info = new NativeMethods.GUITHREADINFO { cbSize = Marshal.SizeOf<NativeMethods.GUITHREADINFO>() };
+        Assert.True(NativeMethods.GetGUIThreadInfo(thread, ref info));
+    }
+
+    [Fact]
     public void FocusThatMovesFromTheWindowToTheEditor_IsWaitedFor()
     {
         var (_, ms) = Wait(10000, (Window, Usable with { Focus = 0 }), (Window, Usable with { Focus = Window }), (Window, Usable));
@@ -66,7 +104,7 @@ public sealed class LaunchReadyTests
     }
 
     [Fact]
-    public void ABackgroundWindow_NeedsNoFocus() => Assert.Equal(100, Wait(10000, (Window, Background)).Ms);
+    public void ABackgroundWindow_HasHalfASecondToComeToTheFront() => Assert.Equal(500, Wait(10000, (Window, Background)).Ms);
 
     [Fact]
     public void AWindowThatIsReplaced_IsCheckedAgain()

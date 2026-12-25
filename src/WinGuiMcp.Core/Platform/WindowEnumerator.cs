@@ -261,7 +261,8 @@ public sealed class WindowEnumerator
         }
 
         var clock = Stopwatch.StartNew();
-        var launched = WaitForLaunchedWindow(FindNew, handle => DescribeLaunch(handle), () => clock.ElapsedMilliseconds, Thread.Sleep, waitForWindowMs);
+        var launched = WaitForLaunchedWindow(FindNew, handle => DescribeLaunch(handle), () => clock.ElapsedMilliseconds, Thread.Sleep, waitForWindowMs,
+            expectFrame: IsCalculatorPath(path) || IsSettingsPath(path));
         if (launched is not null)
             return launched;
 
@@ -274,22 +275,26 @@ public sealed class WindowEnumerator
     }
 
     private const int ReadyWaitMs = 3000;
+    private const int BackgroundWaitMs = 500;
 
     /// <param name="Focus">The control of this window that has the keyboard focus, or 0.</param>
     internal readonly record struct LaunchState(bool IsRoot, bool IsCloaked, bool IsFrame, bool HoldsApp, bool IsForeground, nint Focus);
 
     /// <summary>
     /// Waits for a new window and then until it takes input: an app frame has to hold its app, and a window in the
-    /// foreground needs the focus on the same control in two checks in a row. The window is looked up again each time,
-    /// because Calculator's own window moves into a frame. After <see cref="ReadyWaitMs"/>, or at the end of
-    /// <paramref name="waitMs"/>, the window is returned as it is: some never take the focus.
+    /// foreground needs the focus on the same control in two checks in a row. A window in the background gets
+    /// <see cref="BackgroundWaitMs"/> to come to the front. The window is looked up again each time, because Calculator's
+    /// own window moves into a frame. After <see cref="ReadyWaitMs"/>, or at the end of <paramref name="waitMs"/>, the
+    /// window is returned as it is: some never take the focus.
     /// </summary>
+    /// <param name="expectFrame">The app is known to run inside an app frame, so its own window is not ready.</param>
     internal static LaunchResult? WaitForLaunchedWindow(Func<LaunchResult?> find, Func<int, LaunchState> describe, Func<long> elapsedMs,
-        Action<int> sleep, int waitMs)
+        Action<int> sleep, int waitMs, bool expectFrame = false)
     {
         LaunchResult? found = null;
         (int Handle, bool IsForeground, nint Focus)? previous = null;
-        long? readyBy = null;
+        long sameSince = 0, readyBy = 0;
+        var window = 0;
         while (elapsedMs() < waitMs)
         {
             found = find();
@@ -300,8 +305,10 @@ public sealed class WindowEnumerator
                 continue;
             }
 
-            readyBy ??= elapsedMs() + ReadyWaitMs;
-            if (elapsedMs() >= readyBy)
+            var now = elapsedMs();
+            if (found.Handle != window)
+                (window, readyBy) = (found.Handle, now + ReadyWaitMs);
+            if (now >= readyBy)
                 return found;
 
             var state = describe(found.Handle);
@@ -310,11 +317,13 @@ public sealed class WindowEnumerator
             {
                 if (state is { IsFrame: true, HoldsApp: true })
                     return found;
-                if (!state.IsFrame && (!state.IsForeground || state.Focus != 0))
+                if (!state.IsFrame && !expectFrame && (!state.IsForeground || state.Focus != 0))
                     current = (found.Handle, state.IsForeground, state.Focus);
             }
 
-            if (current is not null && current == previous)
+            if (current != previous)
+                sameSince = now;
+            else if (current is not null && (state.IsForeground || now - sameSince >= BackgroundWaitMs))
                 return found;
             previous = current;
             sleep(100);

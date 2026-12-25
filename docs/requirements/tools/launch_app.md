@@ -47,7 +47,7 @@ Schema: [tools.md#launch_app](../../tools.md#launch_app).
 **Depends on:** TR-P1-TOOL-LaunchApp-001  
 **Spec refs:** [tools.md#launch_app](../../tools.md#launch_app)
 
-**Requirement:** Tool SHALL return a new window only once it is ready as defined in tools.md: an app frame holds its app, and a foreground window has a settled keyboard focus. The extra wait ends 3 seconds after the window was found and never exceeds `waitForWindowMs`; then the window is returned as it is. No UIA calls are made for this.
+**Requirement:** Tool SHALL return a new window only once it is ready as defined in tools.md: an app frame holds its app, and a foreground window has a settled keyboard focus. The extra wait ends 3 seconds after that window was found, within `waitForWindowMs`; then the window is returned as it is. No UIA calls are made for this.
 
 **Acceptance criteria:**
 - [ ] An empty or cloaked app frame is not returned before the limit.

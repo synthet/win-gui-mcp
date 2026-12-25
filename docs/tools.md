@@ -191,9 +191,10 @@ A window matches the launch by, in order: the launched process id, the expected 
 
 - it is a top-level window and not cloaked;
 - an app frame holds its app;
-- any other window, if it is in the foreground, has the keyboard focus on the same control in two checks in a row, about 100 ms apart. A window in the background only has to be there in both checks.
+- any other window, if it is in the foreground, has the keyboard focus on the same control in two checks in a row, about 100 ms apart. A window that stays in the background is returned after half a second;
+- Calculator and Settings are returned with their frame, not with the window of the app itself.
 
-This takes at most 3 seconds after the window was found, and never longer than `waitForWindowMs`. After that the window is returned as it is. Ready means that the window takes keys, not that the application has finished loading; wait for a certain element with `wait_for`.
+This takes at most 3 seconds for each window, within `waitForWindowMs`. After that the window is returned as it is. Ready does not mean that the application has finished loading; wait for a certain element with `wait_for`.
 
 ---
 
