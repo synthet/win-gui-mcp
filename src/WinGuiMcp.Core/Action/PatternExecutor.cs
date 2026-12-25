@@ -59,26 +59,26 @@ public sealed class PatternExecutor
         {
             if (entry.Element.Patterns.Invoke.IsSupported)
             {
-                Act(entry.Element.Patterns.Invoke, p => p.Invoke());
+                Act(entry, entry.Element.Patterns.Invoke, p => p.Invoke());
                 return new ActionResult { Method = "InvokePattern" };
             }
 
             if (entry.Element.Patterns.Toggle.IsSupported)
             {
-                Act(entry.Element.Patterns.Toggle, p => p.Toggle());
+                Act(entry, entry.Element.Patterns.Toggle, p => p.Toggle());
                 return new ActionResult { Method = "TogglePattern" };
             }
 
             if (entry.Element.Patterns.SelectionItem.IsSupported)
             {
-                Act(entry.Element.Patterns.SelectionItem, p => p.Select());
+                Act(entry, entry.Element.Patterns.SelectionItem, p => p.Select());
                 return new ActionResult { Method = "SelectionItemPattern" };
             }
 
             if (entry.Element.Patterns.ExpandCollapse.IsSupported)
             {
                 var collapsed = entry.Element.Patterns.ExpandCollapse.Pattern.ExpandCollapseState.Value == ExpandCollapseState.Collapsed;
-                Act(entry.Element.Patterns.ExpandCollapse, p => { if (collapsed) p.Expand(); else p.Collapse(); });
+                Act(entry, entry.Element.Patterns.ExpandCollapse, p => { if (collapsed) p.Expand(); else p.Collapse(); });
                 return new ActionResult { Method = "ExpandCollapsePattern" };
             }
         }
@@ -95,12 +95,34 @@ public sealed class PatternExecutor
     /// Gets the pattern, then acts on it. Reading an element can block until the call is reported as timed out, so this
     /// checks between the two that the call may still act.
     /// </summary>
-    private static void Act<T>(IAutomationPattern<T> pattern, Action<T> act) where T : IPattern
+    private static void Act<T>(RefEntry entry, IAutomationPattern<T> pattern, Action<T> act) where T : IPattern
     {
         var native = pattern.Pattern;
         UiaCall.ThrowIfAbandoned();
-        act(native);
+        try
+        {
+            act(native);
+        }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex) && !IsRefusal(ex))
+        {
+            throw MayHaveActed(entry, ex);
+        }
     }
+
+    /// <summary>
+    /// The answers with which an application turns a call down. After any other error it may have carried the call out, for
+    /// example when a click closes the window of the button.
+    /// </summary>
+    private static bool IsRefusal(Exception error) =>
+        error is InvalidOperationException and not ObjectDisposedException
+            or System.NotSupportedException or FlaUI.Core.Exceptions.NotSupportedException or NotImplementedException
+            or FlaUI.Core.Exceptions.ElementNotEnabledException;
+
+    /// <summary>For an error that came from the action itself. It gives the type and code, because UI Automation errors often have no text.</summary>
+    private static ToolException MayHaveActed(RefEntry entry, Exception error) =>
+        new ToolException(error is InvalidOperationException and not ObjectDisposedException ? ErrorCodes.InvalidState : ErrorCodes.InternalError,
+            $"The application answered with an error ({error.GetType().Name}, 0x{(error.InnerException ?? error).HResult:X8}), but it may have carried out the action. Look at the window before you repeat it.",
+            RelatedWindows.Explain(entry.Hwnd)).AfterActing();
 
     private static void Focus(AutomationElement element)
     {
@@ -115,12 +137,12 @@ public sealed class PatternExecutor
     }
 
     /// <summary>
-    /// Focuses, then writes. False when either fails and another way may be tried; <paramref name="refused"/> is set when
-    /// the application refused the write itself. A UIA timeout is not caught: the write may have happened.
+    /// Focuses, then writes. False when either fails and another way may be tried; <paramref name="failed"/> is the error of
+    /// the write itself. A UIA timeout is not caught: the write may have happened.
     /// </summary>
-    internal static bool TryWrite(System.Action focus, System.Action write, out InvalidOperationException? refused)
+    internal static bool TryWrite(System.Action focus, System.Action write, out Exception? failed)
     {
-        refused = null;
+        failed = null;
         try
         {
             focus();
@@ -128,9 +150,9 @@ public sealed class PatternExecutor
             {
                 write();
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
             {
-                refused = ex;
+                failed = ex;
                 return false;
             }
             return true;
@@ -143,7 +165,7 @@ public sealed class PatternExecutor
 
     public ActionResult SetValue(RefEntry entry, string value)
     {
-        InvalidOperationException? refused = null;
+        Exception? failed = null;
         if (entry.Element.Patterns.Value.IsSupported)
         {
             var valPattern = entry.Element.Patterns.Value.Pattern;
@@ -151,33 +173,47 @@ public sealed class PatternExecutor
             try { isReadOnly = valPattern.IsReadOnly.Value; } catch { }
             if (!isReadOnly)
             {
-                if (TryWrite(() => Focus(entry.Element), () => { UiaCall.ThrowIfAbandoned(); valPattern.SetValue(value); }, out refused))
+                if (TryWrite(() => Focus(entry.Element), () => { UiaCall.ThrowIfAbandoned(); valPattern.SetValue(value); }, out failed))
                     return new ActionResult { Method = "ValuePattern" };
             }
         }
 
-        if (entry.Element.Patterns.RangeValue.IsSupported)
+        // The same value may be set again another way, but once the first try may have worked, a second one that fails must say so.
+        var unclear = failed is not null && !IsRefusal(failed);
+        try
         {
-            if (double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out var num) ||
-                double.TryParse(value, out num))
-            {
-                Focus(entry.Element);
-                Act(entry.Element.Patterns.RangeValue, p => p.SetValue(num));
-                return new ActionResult { Method = "RangeValuePattern" };
-            }
-            throw new ToolException(ErrorCodes.InvalidArgument, $"Value '{value}' cannot be parsed as a number for RangeValuePattern.");
+            if (SetRangeValue(entry, value) is { } result)
+                return result;
+        }
+        catch (Exception ex) when (unclear && UiaCall.MayGoOnAfter(ex))
+        {
         }
 
-        if (refused is not null)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refused);
+        if (unclear)
+            throw MayHaveActed(entry, failed!);
+        if (failed is InvalidOperationException)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
         throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support writable ValuePattern or RangeValuePattern.");
+    }
+
+    /// <summary>Null when the element has no RangeValuePattern.</summary>
+    private static ActionResult? SetRangeValue(RefEntry entry, string value)
+    {
+        if (!entry.Element.Patterns.RangeValue.IsSupported)
+            return null;
+        if (!double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out var num) &&
+            !double.TryParse(value, out num))
+            throw new ToolException(ErrorCodes.InvalidArgument, $"Value '{value}' cannot be parsed as a number for RangeValuePattern.");
+        Focus(entry.Element);
+        Act(entry, entry.Element.Patterns.RangeValue, p => p.SetValue(num));
+        return new ActionResult { Method = "RangeValuePattern" };
     }
 
     public ActionResult Toggle(RefEntry entry)
     {
         if (!entry.Element.Patterns.Toggle.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support TogglePattern.");
-        Act(entry.Element.Patterns.Toggle, p => p.Toggle());
+        Act(entry, entry.Element.Patterns.Toggle, p => p.Toggle());
         return new ActionResult { Method = "TogglePattern" };
     }
 
@@ -185,7 +221,7 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.SelectionItem.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support SelectionItemPattern.");
-        Act(entry.Element.Patterns.SelectionItem, p => p.Select());
+        Act(entry, entry.Element.Patterns.SelectionItem, p => p.Select());
         return new ActionResult { Method = "SelectionItemPattern" };
     }
 
@@ -193,7 +229,7 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.ExpandCollapse.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support ExpandCollapsePattern.");
-        Act(entry.Element.Patterns.ExpandCollapse, p => p.Expand());
+        Act(entry, entry.Element.Patterns.ExpandCollapse, p => p.Expand());
         return new ActionResult { Method = "ExpandCollapsePattern" };
     }
 
@@ -201,7 +237,7 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.ExpandCollapse.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support ExpandCollapsePattern.");
-        Act(entry.Element.Patterns.ExpandCollapse, p => p.Collapse());
+        Act(entry, entry.Element.Patterns.ExpandCollapse, p => p.Collapse());
         return new ActionResult { Method = "ExpandCollapsePattern" };
     }
 
@@ -256,18 +292,36 @@ public sealed class PatternExecutor
 
                 if (!isReadOnly)
                 {
+                    string? before = null, composed = null;
                     try
                     {
                         TryFocus(entry.Element);
-                        var composed = ComposeValue(valPattern.Value.Value, text, clearFirst, append);
-                        UiaCall.ThrowIfAbandoned();
-                        valPattern.SetValue(composed);
-                        written = true;
+                        before = valPattern.Value.Value ?? string.Empty;
+                        composed = ComposeValue(before, text, clearFirst, append);
                     }
                     catch (Exception ex) when (normMethod == "auto" && UiaCall.MayGoOnAfter(ex))
                     {
-                        // Fall through to keyboard input when ValuePattern fails in auto mode. After a UIA timeout the
-                        // value may be set already, or the application hangs, so nothing is typed.
+                        // Nothing was written, so the keyboard may do it. Not after a UIA timeout: the application hangs.
+                    }
+                    if (composed is not null)
+                    {
+                        UiaCall.ThrowIfAbandoned();
+                        try
+                        {
+                            valPattern.SetValue(composed);
+                            written = true;
+                        }
+                        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
+                        {
+                            // The value can be there in spite of the error, for example when the application's own change
+                            // handler failed. Only a field that still holds the old text shows that nothing was written; one
+                            // that cannot be read (null), such as a password, does not.
+                            var after = ReadValue(entry.Element);
+                            if (after != before || after == composed)
+                                throw MayHaveActed(entry, ex);
+                            if (normMethod == "pattern")
+                                throw;
+                        }
                     }
 
                     // Outside the try: when Enter fails, the value is there already and must not be typed as well.

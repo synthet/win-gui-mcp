@@ -520,7 +520,7 @@ Types text into a specific ref, into the window given by `handle`, or into the f
 
 **Execution:**
 
-1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A.
+1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A. When the application answers with an error, the server reads the field: if it still holds the old text, nothing was written, and `auto` goes on with the keyboard while `pattern` returns the error. If the field has changed, already held the text, or cannot be read (a password field never can), the call fails with `outcomeUnknown: true` and nothing is typed, because the text could be there twice.
 2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once (`VisibilityMismatch` when another window covers it, as for [`click`](#click)) and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes, checking the foreground window before Ctrl+A and before every character as in step 3. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
 3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. The foreground is checked again before every character; if it changes, typing stops with `FocusFailed` and `details.sentCount` is the number of characters sent. On every path, an error after the call has written the value or sent any input (the focus click, Ctrl+A, a character) also has `outcomeUnknown: true`, because sending the call again would repeat that. A `ref` from another window than `handle` is `InvalidArgument`.
    **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks. If another window takes the foreground while typing, typing stops with `FocusFailed` in the same way.
@@ -572,7 +572,7 @@ Sets control value directly via UIA ValuePattern.
 }
 ```
 
-**Execution:** `ValuePattern.SetValue`. Error: `PatternNotSupported`.
+**Execution:** `ValuePattern.SetValue`; when the element does not have it or it fails, `RangeValuePattern.SetValue` with the value as a number. Errors: `PatternNotSupported`, `InvalidState` when the application refused, and `InternalError` with `outcomeUnknown: true` when it failed in another way and the value may be set.
 
 ---
 

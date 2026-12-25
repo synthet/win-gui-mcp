@@ -201,20 +201,27 @@ public sealed class RepeatedInputTests : IDisposable
     /// <summary>A focusable element with ValuePattern, ScrollPattern and WindowPattern, behind the COM interfaces that FlaUI calls.</summary>
     internal sealed class FakeElement
     {
-        private const int ValuePattern = 10002, ScrollPattern = 10004, WindowPattern = 10009, EditControl = 50004, ControlTypeProperty = 30003, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, EnabledProperty = 30010, IsPasswordProperty = 30019, OffscreenProperty = 30022, ValueProperty = 30045, ReadOnlyProperty = 30046;
+        private const int InvokePattern = 10000, ValuePattern = 10002, RangeValuePattern = 10003, ScrollPattern = 10004, WindowPattern = 10009, EditControl = 50004, ControlTypeProperty = 30003, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, EnabledProperty = 30010, IsPasswordProperty = 30019, OffscreenProperty = 30022, ValueProperty = 30045, ReadOnlyProperty = 30046;
 
         public System.Action OnFocus { get; set; } = () => { };
         public System.Action OnReadFocus { get; set; } = () => { };
         public System.Action OnScroll { get; set; } = () => { };
         public System.Action OnGetWindowPattern { get; set; } = () => { };
         public System.Action OnClose { get; set; } = () => { };
+        public System.Action OnInvoke { get; set; } = () => { };
+        /// <summary>Runs once the value is in the field.</summary>
+        public System.Action OnWrite { get; set; } = () => { };
         public Func<bool> OnReadIsPassword { get; init; } = () => false;
         public Func<string> OnReadValue { get; init; } = () => "old";
         public bool HasValuePattern { get; init; } = true;
         public bool HasWindowPattern { get; init; } = true;
+        public bool HasInvokePattern { get; init; }
+        /// <summary>Set for an element that takes a number too.</summary>
+        public System.Action? OnSetNumber { get; init; }
         public int Focused { get; private set; }
         public int Scrolled { get; private set; }
         public int Closed { get; private set; }
+        public int Invoked { get; private set; }
         public List<string> Written { get; } = [];
 
         public RefEntry Entry(UIA3Automation automation, int x = 10)
@@ -223,6 +230,20 @@ public sealed class RepeatedInputTests : IDisposable
             {
                 if (method != "SetValue") throw new NotSupportedException(method);
                 Written.Add((string)args[0]!);
+                OnWrite();
+                return null;
+            });
+            var number = ComStub.Create<IUIAutomationRangeValuePattern>((method, _) =>
+            {
+                if (method != "SetValue") throw new NotSupportedException(method);
+                OnSetNumber!();
+                return null;
+            });
+            var invoke = ComStub.Create<IUIAutomationInvokePattern>((method, _) =>
+            {
+                if (method != "Invoke") throw new NotSupportedException(method);
+                Invoked++;
+                OnInvoke();
                 return null;
             });
             var scroll = ComStub.Create<IUIAutomationScrollPattern>((method, _) =>
@@ -242,7 +263,7 @@ public sealed class RepeatedInputTests : IDisposable
             var native = ComStub.Create<IUIAutomationElement>((method, args) => method switch
             {
                 "SetFocus" => Focus(),
-                "GetCurrentPattern" => (int)args[0]! switch { ValuePattern => HasValuePattern ? value : null, ScrollPattern => scroll, WindowPattern => GetWindowPattern(window), _ => null },
+                "GetCurrentPattern" => (int)args[0]! switch { InvokePattern => HasInvokePattern ? invoke : null, RangeValuePattern => OnSetNumber is null ? null : number, ValuePattern => HasValuePattern ? value : null, ScrollPattern => scroll, WindowPattern => GetWindowPattern(window), _ => null },
                 "GetCurrentPropertyValue" or "GetCurrentPropertyValueEx" => (int)args[0]! switch
                 {
                     ControlTypeProperty => EditControl,
