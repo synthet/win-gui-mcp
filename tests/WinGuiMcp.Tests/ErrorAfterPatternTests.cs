@@ -20,7 +20,7 @@ namespace WinGuiMcp.Tests;
 /// </summary>
 public sealed class ErrorAfterPatternTests : IDisposable
 {
-    private const int ElementNotAvailable = unchecked((int)0x80040201), ElementNotEnabled = unchecked((int)0x80040200),
+    private const int ElementNotAvailable = unchecked((int)0x80040201), ElementNotEnabled = unchecked((int)0x80040200), NotSupportedByUia = unchecked((int)0x80040204), NotSupported = unchecked((int)0x80131515),
         Failed = unchecked((int)0x80004005), InvalidOperation = unchecked((int)0x80131509), NotImplemented = unchecked((int)0x80004001),
         UiaTimeout = unchecked((int)0x80131505);
     private readonly UIA3Automation _automation = new();
@@ -65,6 +65,8 @@ public sealed class ErrorAfterPatternTests : IDisposable
     [InlineData(InvalidOperation, false)] // the application refused: InvalidState
     [InlineData(ElementNotEnabled, false)]
     [InlineData(NotImplemented, false)]
+    [InlineData(NotSupported, false)]
+    [InlineData(NotSupportedByUia, false)]
     public void Click_ThatEndsWithAnError_SaysWhetherItMayHaveActed(int hresult, bool acted)
     {
         var element = new FakeElement { HasInvokePattern = true, OnInvoke = Answer(hresult) };
@@ -75,7 +77,10 @@ public sealed class ErrorAfterPatternTests : IDisposable
         Assert.Equal(0, _sent);
         Assert.Equal(acted, SaysOutcomeUnknown(ex));
         if (acted)
+        {
             Assert.Equal(ErrorCodes.InternalError, ((ToolException)ex).Error.Code);
+            Assert.Contains($"0x{hresult:X8}", ex.Message);
+        }
     }
 
     /// <summary>The dispatcher reports a timeout and sets outcomeUnknown itself.</summary>
@@ -145,6 +150,18 @@ public sealed class ErrorAfterPatternTests : IDisposable
         Assert.True(SaysOutcomeUnknown(ex));
     }
 
+    /// <summary>What a password field shows says nothing: it may look empty all the time.</summary>
+    [Fact]
+    public void TypeText_IntoAPasswordField_DoesNotTypeItAfterAnError()
+    {
+        var element = new FakeElement { OnWrite = Answer(InvalidOperation), OnReadIsPassword = () => true, OnReadValue = () => "" };
+
+        var ex = Assert.ThrowsAny<Exception>(() => Executor().TypeText(element.Entry(_automation), "new", clearFirst: false, submit: false));
+
+        Assert.Equal(0, _sent);
+        Assert.True(SaysOutcomeUnknown(ex));
+    }
+
     /// <summary>The application changed the text it was given, and then failed.</summary>
     [Fact]
     public void TypeText_WhoseFieldHoldsSomethingElseAfterAnError_DoesNotTypeIt()
@@ -199,6 +216,7 @@ public sealed class ErrorAfterPatternTests : IDisposable
     [InlineData(Failed, true)]
     [InlineData(InvalidOperation, false)]
     [InlineData(NotImplemented, false)]
+    [InlineData(NotSupportedByUia, false)]
     public void SetValue_ThatEndsWithAnError_SaysWhetherItMayHaveActed(int hresult, bool acted)
     {
         var element = WritesThenFails(hresult);

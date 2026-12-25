@@ -115,12 +115,13 @@ public sealed class PatternExecutor
     /// </summary>
     private static bool IsRefusal(Exception error) =>
         error is InvalidOperationException and not ObjectDisposedException
-            or System.NotSupportedException or NotImplementedException or FlaUI.Core.Exceptions.ElementNotEnabledException;
+            or System.NotSupportedException or FlaUI.Core.Exceptions.NotSupportedException or NotImplementedException
+            or FlaUI.Core.Exceptions.ElementNotEnabledException;
 
-    /// <summary>For an error that came from the action itself. It names the type, because UI Automation errors often have no text.</summary>
+    /// <summary>For an error that came from the action itself. It gives the type and code, because UI Automation errors often have no text.</summary>
     private static ToolException MayHaveActed(RefEntry entry, Exception error) =>
         new ToolException(error is InvalidOperationException and not ObjectDisposedException ? ErrorCodes.InvalidState : ErrorCodes.InternalError,
-            $"The application answered with an error ({error.GetType().Name}), but it may have carried out the action. Look at the window before you repeat it.",
+            $"The application answered with an error ({error.GetType().Name}, 0x{(error.InnerException ?? error).HResult:X8}), but it may have carried out the action. Look at the window before you repeat it.",
             RelatedWindows.Explain(entry.Hwnd)).AfterActing();
 
     private static void Focus(AutomationElement element)
@@ -314,7 +315,7 @@ public sealed class PatternExecutor
                         {
                             // The value can be there in spite of the error, for example when the application's own change
                             // handler failed. Only a field that still holds the old text shows that nothing was written; one
-                            // that cannot be read (null) does not.
+                            // that cannot be read (null), such as a password, does not.
                             var after = ReadValue(entry.Element);
                             if (after != before || after == composed)
                                 throw MayHaveActed(entry, ex);
