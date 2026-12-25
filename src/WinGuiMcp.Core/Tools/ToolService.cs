@@ -751,8 +751,10 @@ public sealed class ToolService
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
-        var text = Refusable(entry.Hwnd, () => _patternExecutor.GetText(entry));
+        var text = Refusable(entry.Hwnd, () => UiaSnapshotBuilder.IsPassword(entry.Element) ? null : _patternExecutor.GetText(entry));
         _session.TouchActivity();
+        if (text is null)
+            return new { ok = true, @ref = refValue, @protected = true };
         return new { ok = true, @ref = refValue, text };
     }
 
@@ -954,7 +956,7 @@ public sealed class ToolService
         }
 
         var match = root.FindAllDescendants().FirstOrDefault(e =>
-            SafeProbe(() => e.Patterns.Value.IsSupported && e.Patterns.Value.Pattern.Value.Value == target) ||
+            SafeProbe(() => HasValue(e, target)) ||
             SafeProbe(() => e.Name == target));
 
         if (match is not null)
@@ -965,6 +967,10 @@ public sealed class ToolService
 
         return null;
     }
+
+    /// <summary>Never true for a password field: that would tell whether a guess is right.</summary>
+    internal static bool HasValue(FlaUI.Core.AutomationElements.AutomationElement element, string value) =>
+        element.Patterns.Value.IsSupported && element.Patterns.Value.Pattern.Value.Value == value && !UiaSnapshotBuilder.IsProtected(element);
 
     private static bool SafeProbe(Func<bool> probe)
     {

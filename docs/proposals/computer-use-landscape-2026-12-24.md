@@ -16,7 +16,7 @@ The two most useful sources are [Hybrid-Computer-Use](https://github.com/microso
 
 ## 2. Defects found on the way
 
-The fixes are open pull requests as of 2026-12-24. The table describes `main` before them.
+The table describes `main` before the linked fixes.
 
 | Defect | Lesson from | Pull request |
 |---|---|---|
@@ -24,12 +24,12 @@ The fixes are open pull requests as of 2026-12-24. The table describes `main` be
 | `element-gone` succeeded for a hung window | [agent-desktop](https://github.com/vercel-labs/agent-desktop/blob/433a9ca3624e44ebdd56827e9b5017fb19803a32/docs/solutions/runtime-errors/a-wait-for-closed-right-after-the-opener-is-satisfied-falsely.md#L28): "not visible yet" and "closed" are different states | [#63](https://github.com/synthet/win-gui-mcp/pull/63), `wgui-z02va` |
 | Snapshots hid what they could not read, and a failed password check counted as "not a password" | [HCU](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/docs/MCP.md#L513) marks incomplete reads | [#65](https://github.com/synthet/win-gui-mcp/pull/65) |
 | Refs replaced by a newer snapshot were "not found" without `stale` | [agent-browser](https://github.com/vercel-labs/agent-browser/blob/335ab46ba904ae5f899f7024edbcd93d2464e705/skill-data/core/references/snapshot-refs.md#L104) never reuses an old ref and names the removed ones | [#66](https://github.com/synthet/win-gui-mcp/pull/66), `wgui-9c1tl` |
+| `get_text` gave out the content of a password field, and `wait_for` with `value-equals` confirmed a guess | Our own rule for snapshots | [#68](https://github.com/synthet/win-gui-mcp/pull/68) |
 
 Still open, and each needs a decision:
 
 | Gap | What to decide |
 |---|---|
-| `get_text` does not check `IsPassword` | Whether it returns an error or an empty text for a password field |
 | Snapshots read the tree without a cache. `CreateCacheRequest` in `UiaSnapshotBuilder.cs` has no caller | Measure first, see below |
 | A coordinate click with `handle` does not check which window lies under the point ([tools.md](../tools.md#click)) | Refuse it, as [#61](https://github.com/synthet/win-gui-mcp/pull/61) does for refs. Popups of the window must stay allowed |
 | `find_element` returns the first of several matches without saying so | Add a match count to the result |

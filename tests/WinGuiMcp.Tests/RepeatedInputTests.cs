@@ -201,13 +201,14 @@ public sealed class RepeatedInputTests : IDisposable
     /// <summary>A focusable element with ValuePattern, ScrollPattern and WindowPattern, behind the COM interfaces that FlaUI calls.</summary>
     internal sealed class FakeElement
     {
-        private const int ValuePattern = 10002, ScrollPattern = 10004, WindowPattern = 10009, EditControl = 50004, ControlTypeProperty = 30003, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, EnabledProperty = 30010, OffscreenProperty = 30022, ValueProperty = 30045, ReadOnlyProperty = 30046;
+        private const int ValuePattern = 10002, ScrollPattern = 10004, WindowPattern = 10009, EditControl = 50004, ControlTypeProperty = 30003, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, EnabledProperty = 30010, IsPasswordProperty = 30019, OffscreenProperty = 30022, ValueProperty = 30045, ReadOnlyProperty = 30046;
 
         public System.Action OnFocus { get; set; } = () => { };
         public System.Action OnReadFocus { get; set; } = () => { };
         public System.Action OnScroll { get; set; } = () => { };
         public System.Action OnGetWindowPattern { get; set; } = () => { };
         public System.Action OnClose { get; set; } = () => { };
+        public Func<bool> OnReadIsPassword { get; init; } = () => false;
         public bool HasWindowPattern { get; init; } = true;
         public int Focused { get; private set; }
         public int Scrolled { get; private set; }
@@ -248,6 +249,7 @@ public sealed class RepeatedInputTests : IDisposable
                     EnabledProperty => true,
                     ReadOnlyProperty or OffscreenProperty => false,
                     ValueProperty => "old",
+                    IsPasswordProperty => OnReadIsPassword(),
                     _ => automation.NotSupportedValue // also the window handle, so FlaUI focuses through SetFocus
                 },
                 _ => throw new NotSupportedException(method)
