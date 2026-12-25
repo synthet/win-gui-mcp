@@ -297,13 +297,6 @@ internal static class GateTestHelpers
         }
     }
 
-    public static string CreateTempGateDirectoryWithFile(string fileName = "gate-rename-me.txt")
-    {
-        var path = CreateTempGateDirectory();
-        File.WriteAllText(Path.Combine(path, fileName), "WinGuiMcp rename gate");
-        return path;
-    }
-
     public static int WaitForWindow(ToolService tools, string titleFragment, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow.Add(timeout);

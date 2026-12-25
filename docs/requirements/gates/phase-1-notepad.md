@@ -42,7 +42,7 @@ Source: [phases.md#notepad](../../phases.md#notepad).
 **Depends on:** TR-P1-TOOL-Hotkey-001  
 **Spec refs:** [phases.md#notepad](../../phases.md#notepad)
 
-**Requirement:** `hotkey` `{ keys: "ctrl+s" }`.
+**Requirement:** `hotkey` `{ keys: "ctrl+shift+s" }`. In the Windows 11 Notepad, Ctrl+S opens no separate dialog.
 
 **Verification:** Gate step 3.
 
@@ -54,7 +54,7 @@ Source: [phases.md#notepad](../../phases.md#notepad).
 **Depends on:** TR-P1-TOOL-WaitFor-001  
 **Spec refs:** [phases.md#notepad](../../phases.md#notepad)
 
-**Requirement:** `wait_for` `{ condition: "element-exists", target: "Save As" }` (or dialog title match).
+**Requirement:** Wait for a new window of the Notepad process that has a file name field, whatever its title is in the user's language, for example with `wait_for` `element-exists` or `get_active_modal`.
 
 **Verification:** Gate step 4.
 
@@ -63,10 +63,10 @@ Source: [phases.md#notepad](../../phases.md#notepad).
 ### TR-P1-GATE-Notepad-005 - Filename and Save click
 
 **Priority:** Must  
-**Depends on:** TR-P1-TOOL-FindElement-001, TR-P1-TOOL-SetValue-001, TR-P1-TOOL-Click-001  
+**Depends on:** TR-P1-TOOL-FindElement-001, TR-P1-TOOL-TypeText-001, TR-P1-TOOL-Click-001  
 **Spec refs:** [phases.md#notepad](../../phases.md#notepad)
 
-**Requirement:** `find_element` / `set_value` filename field; `click` Save button via ref.
+**Requirement:** `find_element` the file name field, `type_text` the name with `method: "keyboard"`, `click` the Save button via ref. Not `set_value`: the dialog shows a name that was set, but saves under the one it suggested.
 
 **Verification:** Gate step 5.
 

@@ -53,7 +53,7 @@
 - [ ] `set_value` without ValuePattern → `PatternNotSupported`.
 - [ ] `type_text` reports `method: ValuePattern` or `SendInput` appropriately.
 
-**Verification:** `(manual)` Notepad `type_text` and save dialog `set_value`.
+**Verification:** `(manual)` Notepad `type_text`; `set_value` in the WinForms and WPF samples.
 
 **Out of scope:** TextPattern (Phase 2 `get_text`).
 
