@@ -40,6 +40,10 @@ internal static class TypedText
             suffix++;
         var oldTextIsThere = prefix + suffix >= before.Length;
 
+        // Ctrl+A was lost, and the text stands somewhere in the old one.
+        if (cleared && before.Length > 0 && after.Length == before.Length + typed.Length && StandsInOldText(before, after, typed, prefix, suffix))
+            return TypedTextResult.Mismatch;
+
         // Everything was replaced, and the application completed the text or added only punctuation. The match has to reach
         // into what changed: a copy that was there before proves nothing.
         if (cleared || !oldTextIsThere)
@@ -50,15 +54,12 @@ internal static class TypedText
         if (cleared)
         {
             if (before.Length > 0 && oldTextIsThere)
-                return TypedTextResult.Mismatch; // Ctrl+A did not work
+                return TypedTextResult.Mismatch; // Ctrl+A was lost or arrived as a letter
             return Judge(after, typed);
         }
 
-        // The text took the place of the selection or was inserted: around it stand the start and the end of the old text.
-        if (after.Length - typed.Length <= before.Length)
-            for (var at = Math.Max(0, after.Length - typed.Length - suffix); at <= Math.Min(prefix, after.Length - typed.Length); at++)
-                if (string.Compare(after, at, typed, 0, typed.Length, StringComparison.OrdinalIgnoreCase) == 0)
-                    return TypedTextResult.Arrived;
+        if (StandsInOldText(before, after, typed, prefix, suffix))
+            return TypedTextResult.Arrived;
 
         // Where the new part starts is ambiguous when its ends repeat what was there, so look from both sides.
         var fromLeft = Judge(after[prefix..Math.Max(prefix, after.Length - Math.Min(suffix, shorter - prefix))], typed);
@@ -72,6 +73,19 @@ internal static class TypedText
             || (!oldTextIsThere && after.Length > 0 && typed.StartsWith(after, StringComparison.OrdinalIgnoreCase)))
             return TypedTextResult.Incomplete;
         return fromLeft;
+    }
+
+    /// <summary>
+    /// Whether the text was inserted or took the place of a selection: around it stand the start and the end of the old text.
+    /// </summary>
+    private static bool StandsInOldText(string before, string after, string typed, int prefix, int suffix)
+    {
+        if (after.Length - typed.Length > before.Length)
+            return false;
+        for (var at = Math.Max(0, after.Length - typed.Length - suffix); at <= Math.Min(prefix, after.Length - typed.Length); at++)
+            if (string.Compare(after, at, typed, 0, typed.Length, StringComparison.OrdinalIgnoreCase) == 0)
+                return true;
+        return false;
     }
 
     private static TypedTextResult Judge(string added, string typed)

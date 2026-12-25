@@ -72,6 +72,13 @@ public sealed class TypedTextTests
     [InlineData("(555) 123-4567", "(555) 999-8888", "5559998888", "Arrived")]
     [InlineData("old", "oldnew", "new", "Mismatch")] // Ctrl+A was lost
     [InlineData("old", "oldanew", "new", "Mismatch")] // Ctrl+A arrived as a letter
+    [InlineData("old", "newold", "new", "Mismatch")] // Ctrl+A was lost, caret at the start
+    [InlineData("old", "olnewd", "new", "Mismatch")]
+    [InlineData("old", "anewold", "new", "Mismatch")]
+    [InlineData("ab", "ababab", "abab", "Mismatch")]
+    [InlineData("http://a.com", "http://b.comhttp://a.com", "http://b.com", "Mismatch")]
+    [InlineData("0", "5.00", "5", "Arrived")]
+    [InlineData("0.00", "10.00", "10", "Arrived")]
     [InlineData("save old", "save old sve", "save", "Mismatch")]
     [InlineData("old", "nww", "new", "Mismatch")]
     [InlineData("old", "ne", "new", "Incomplete")]
@@ -114,6 +121,14 @@ public sealed class TypedTextTests
             var right = before[..from] + typed + before[to..];
             if (right != before)
                 Assert.True(TypedText.Compare(before, right, typed) == TypedTextResult.Arrived, $"'{before}' -> '{right}', typed '{typed}'");
+            Assert.Equal(TypedTextResult.Arrived, TypedText.Compare(before, typed, typed, cleared: true));
+            if (before.Length > 0)
+                foreach (var ctrlA in new[] { "", "a" })
+                {
+                    var notCleared = before[..from] + ctrlA + typed + before[from..];
+                    Assert.True(TypedText.Compare(before, notCleared, typed, cleared: true) == TypedTextResult.Mismatch, $"cleared: '{before}' -> '{notCleared}', typed '{typed}'");
+                }
+
             var wrong = before[..from] + typed.Remove(lost, 1) + before[to..];
             var explained = Enumerable.Range(0, before.Length + 1).Any(a =>
                 Enumerable.Range(a, before.Length + 1 - a).Any(b => before[..a] + typed + before[b..] == wrong));
