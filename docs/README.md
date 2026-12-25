@@ -31,6 +31,7 @@ Read [errors.md](errors.md) and [security.md](security.md) alongside `tools.md` 
 | [security.md](security.md) | UIPI, elevation, deployment warnings |
 | [requirements/README.md](requirements/README.md) | Technical requirements index (traceability; does not override schemas) |
 | [proposals/computer-use-landscape-2026-12-24.md](proposals/computer-use-landscape-2026-12-24.md) | Proposal, not normative: what to adopt from other computer-use projects |
+| [proposals/action-effects-2026-12-24.md](proposals/action-effects-2026-12-24.md) | Spec accepted by [ADR-0003](adr/0003-action-effects.md): report which windows an action opened or closed |
 | [guides/README.md](guides/README.md) | Generic desktop automation patterns and sibling MCP integration |
 | [dxo-photolab/README.md](dxo-photolab/README.md) | Redirect to canonical PhotoLab docs in `<projects-root>\dxo-photolab-mcp\docs\photolab-automation\` |
 | [cross-project/DXO_BOUNDARIES_CONSTITUTION.md](cross-project/DXO_BOUNDARIES_CONSTITUTION.md) | Normative boundaries vs sibling `dxo-photolab-mcp` |
