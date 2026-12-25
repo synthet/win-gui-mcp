@@ -207,5 +207,20 @@ public sealed class SnapshotDepthTests : IDisposable
         var found = JsonSerializer.SerializeToNode(_tools.FindElement(Window, "name", (ToolService.MaxReturnedDepth + 5).ToString(), 0, "exact"))!;
 
         Assert.Equal("32", (string)found["name"]!);
+        Assert.Equal(1, (int)found["matchCount"]!);
+    }
+
+    /// <summary>The default is the first match, so the result says that there are more. nth goes up to that number.</summary>
+    [Fact]
+    public void FindElement_SaysHowManyMatched()
+    {
+        JsonNode Find(int nth) => JsonNode.Parse(ToolResponse.Serialize(_tools.FindElement(Window, "name", "1", nth, "contains")))!;
+
+        var count = (int)Find(0)["matchCount"]!;
+
+        Assert.True(count > 1);
+        Assert.Equal(count, (int)Find(count - 1)["matchCount"]!);
+        Assert.NotEqual((string)Find(0)["ref"]!, (string)Find(count - 1)["ref"]!);
+        Assert.Equal(ErrorCodes.Ambiguous, Assert.Throws<ToolException>(() => Find(count)).Error.Code);
     }
 }

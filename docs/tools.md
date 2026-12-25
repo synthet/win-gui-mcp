@@ -370,9 +370,12 @@ Locates an element in the snapshot index for the given window.
   "ok": true,
   "ref": "w1e12",
   "role": "Button",
-  "name": "Save"
+  "name": "Save",
+  "matchCount": 1
 }
 ```
+
+`matchCount` is the number of elements in the snapshot that match. When it is more than 1, `ref` is only the one that `nth` chose, by default the first: check that it is the right one, narrow the locator, or pass another `nth` (0 to `matchCount` - 1). Elements that the snapshot left out are not counted.
 
 **Output (multiple — only when caller uses list mode in Phase 2; MVP returns single)**
 

@@ -61,7 +61,8 @@ public class RefTableTests
             });
         }
 
-        var second = table.FindElement(1, snapshotId, "name", "Save", "exact", 1);
+        var second = table.FindElement(1, snapshotId, "name", "Save", "exact", 1, out var matchCount);
+        Assert.Equal(2, matchCount);
         Assert.Equal("w1e2", second.Ref);
     }
 }

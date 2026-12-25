@@ -391,8 +391,8 @@ public sealed class ToolService
         var registeredIndex = _session.RegisterWindow(handle);
         var snapshotId = _session.GetCurrentSnapshotId(registeredIndex)!;
 
-        var entry = _session.RefTable.FindElement(registeredIndex, snapshotId.Value, by, value, match, nth);
-        return new { ok = true, entry.Ref, role = entry.Node.Role, name = entry.Node.Name };
+        var entry = _session.RefTable.FindElement(registeredIndex, snapshotId.Value, by, value, match, nth, out var matchCount);
+        return new { ok = true, entry.Ref, role = entry.Node.Role, name = entry.Node.Name, matchCount };
     }
 
     public GetPropertiesEnvelope GetProperties(string refValue)
@@ -948,7 +948,7 @@ public sealed class ToolService
         var snapGuid = Guid.Parse(envelope.SnapshotId);
         try
         {
-            var freshEntry = _session.RefTable.FindElement(registeredWinIdx.Value, snapGuid, "name", target, "contains", 0);
+            var freshEntry = _session.RefTable.FindElement(registeredWinIdx.Value, snapGuid, "name", target, "contains", 0, out _);
             return (freshEntry.Ref, freshEntry.Node.Role, freshEntry.Node.Name);
         }
         catch

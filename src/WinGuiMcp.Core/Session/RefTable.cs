@@ -121,7 +121,8 @@ public sealed class RefTable
         string by,
         string value,
         string match,
-        int nth)
+        int nth,
+        out int matchCount)
     {
         // Match outside the lock: a slow regex must not hold up the recovery from a timeout.
         RefEntry[] entries;
@@ -130,6 +131,7 @@ public sealed class RefTable
             .Where(e => e.SnapshotId == snapshotId && RefFormat.Parse(e.Ref).WindowIndex == windowIndex)
             .Where(e => Matches(e.Node, by, value, match))
             .ToList();
+        matchCount = all.Count;
 
         if (all.Count == 0)
             throw new ToolException(ErrorCodes.ElementNotFound, "Locator matched no elements.");
