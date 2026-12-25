@@ -29,6 +29,24 @@ Command: `dotnet test tests/WinGuiMcp.Tests/WinGuiMcp.Tests.csproj --filter "Ful
 | WPF sample | **Pass** | `WpfGate_MenuDialogAndVerify` |
 | Settings | **Not run** | Manual check by the operator, see [SAFETY.md](SAFETY.md#restricted-targets--agents-must-not-open-or-actuate) |
 
+### Results by test class
+
+Every test that is not listed under "The seven failures" passed.
+
+| Class | Passed | Total |
+|---|---|---|
+| `Phase1GateTests` | 2 | 3 |
+| `Phase1NotepadGateTests` | 2 | 4 |
+| `Phase1ExplorerGateTests` | 1 | 2 |
+| `Phase1SampleGateTests` | 2 | 2 |
+| `ActiveModalGateTests` | 1 | 1 |
+| `CaptureMetadataGateTests` | 5 | 7 |
+| `FocusWindowGateTests` | 1 | 1 |
+| `KeyboardTargetGateTests` | 3 | 3 |
+| `LaunchAppNewWindowGateTests` | 2 | 3 |
+| `ProtectedWindowsGateTests` | 20 | 20 |
+| `TypeTextFocusGateTests` | 4 | 4 |
+
 ### The seven failures
 
 | Test | What happened | Cause |
