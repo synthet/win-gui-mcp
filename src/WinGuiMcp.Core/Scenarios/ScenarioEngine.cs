@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using WinGuiMcp.Common;
+using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Scenarios;
 
@@ -35,6 +36,9 @@ public sealed class ScenarioEngineOptions
 {
     /// <summary>Calls in one run, at all levels together: a few calls per level would otherwise grow without end.</summary>
     internal int MaxCalls { get; init; } = 10_000;
+
+    /// <summary>Encrypts the state of a paused run.</summary>
+    internal Func<byte[], byte[]> Protect { get; init; } = UserDataProtection.Protect;
 
     public string RunsDir { get; set; } = Environment.GetEnvironmentVariable("WINGUI_SCENARIO_RUNS")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinGuiMcp", "runs");
@@ -284,7 +288,7 @@ public sealed class ScenarioEngine
                     }
                     entry["status"] = "paused";
                     state.NextIndex = i;
-                    var token = RunStore.Pause(runDir, state);
+                    var token = RunStore.Pause(runDir, state, _options.Protect);
                     var paused = Finish(doc, state, receipt, ScenarioStatus.Paused, i, null, null, null, secrets);
                     return paused with { ResumeToken = token, CheckpointMessage = message };
                 }
@@ -597,7 +601,7 @@ public sealed class ScenarioEngine
     /// The texts to look for: every text and number in the secret, which may be an object or a list. Each one also as JSON
     /// writes it, because a text can hold JSON. An optional secret that was not given has none.
     /// </summary>
-    private static IEnumerable<string> SecretTexts(JsonNode? secret)
+    internal static IEnumerable<string> SecretTexts(JsonNode? secret)
     {
         switch (secret)
         {
@@ -640,7 +644,7 @@ public sealed class ScenarioEngine
     /// the values and not through their JSON text: there a secret could be part of a number or of the syntax, and one that
     /// JSON writes with escapes would not be found.
     /// </summary>
-    private static JsonNode? ForReport(JsonNode? node, IReadOnlyCollection<string> secrets, int levels = int.MaxValue)
+    private static JsonNode? ForReport(JsonNode? node, IReadOnlyCollection<string> secrets, int levels = int.MaxValue, bool stripImages = false)
     {
         switch (node)
         {
@@ -653,11 +657,11 @@ public sealed class ScenarioEngine
                     var shown = Redact(name, secrets);
                     while (copy.ContainsKey(shown))
                         shown += "*"; // two names with a secret must not become one
-                    copy[shown] = ForReport(value, secrets, levels - 1);
+                    copy[shown] = stripImages && IsInlineImage(name, value) ? "(stripped)" : ForReport(value, secrets, levels - 1, stripImages);
                 }
                 return copy;
             case JsonArray a:
-                return new JsonArray(a.Select(value => ForReport(value, secrets, levels - 1)).ToArray());
+                return new JsonArray(a.Select(value => ForReport(value, secrets, levels - 1, stripImages)).ToArray());
             case JsonValue v when v.TryGetValue(out string? text):
                 return Redact(text, secrets);
             case JsonValue v when v.GetValueKind() == JsonValueKind.Number && SecretTexts(v).Any(number => number.Length >= MinSecretLength && secrets.Contains(number)):
@@ -667,12 +671,16 @@ public sealed class ScenarioEngine
         }
     }
 
+    /// <summary>Checked before secrets are replaced: a short one can be part of the base64 text by chance.</summary>
+    private static bool IsInlineImage(string name, JsonNode? value) =>
+        name is "imageBase64" or "data" && value is JsonValue v && v.TryGetValue(out string? text) && text.Length >= 200
+        && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=');
+
+    /// <summary>The output of a step for the receipt, which keeps paths and not pixels.</summary>
     private static JsonNode? Truncate(JsonNode? output, IReadOnlyCollection<string> secrets)
     {
         if (output is null) return null;
-        var json = ForReport(output, secrets)!.ToJsonString();
-        // Strip inline images: receipts keep paths, not pixels.
-        json = System.Text.RegularExpressions.Regex.Replace(json, "\"(imageBase64|data)\":\"[A-Za-z0-9+/=]{200,}\"", "\"$1\":\"(stripped)\"");
+        var json = ForReport(output, secrets, stripImages: true)!.ToJsonString();
         return json.Length <= 4000 ? JsonNode.Parse(json, documentOptions: AnyDepth) : JsonValue.Create(json[..4000] + "…(truncated)");
     }
 
@@ -727,15 +735,19 @@ internal sealed class CallCounter
     /// </summary>
     public int UnknownOutcomes { get; set; }
 
-    /// <summary>The texts of all secret params so far. Never saved.</summary>
-    public HashSet<string> Secrets { get; } = new(StringComparer.Ordinal);
+    /// <summary>The texts of all secret params so far. Those of called scenarios are saved when the run pauses.</summary>
+    public HashSet<string> Secrets { get; init; } = new(StringComparer.Ordinal);
 }
 
 internal static class RunStore
 {
-    /// <summary>Saves state (secrets removed) and returns a single-use token "runId.secret".</summary>
-    public static string Pause(string runDir, RunState state)
+    /// <summary>
+    /// Saves the state, encrypted, and returns a single-use token "runId.secret". The scenario's own secret params are left
+    /// out and must be passed again. Those of scenarios that it called cannot be, so their texts are saved, to hide them later.
+    /// </summary>
+    public static string Pause(string runDir, RunState state, Func<byte[], byte[]> protect)
     {
+        var own = state.SecretNames.SelectMany(name => ScenarioEngine.SecretTexts(state.Params.GetValueOrDefault(name)));
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(18)).ToLowerInvariant();
         var json = new JsonObject
         {
@@ -751,10 +763,20 @@ internal static class RunStore
             ["stepOutputs"] = state.StepOutputs.DeepClone(),
             ["nextIndex"] = state.NextIndex,
             ["calls"] = state.Calls.Count,
+            ["calledSecrets"] = new JsonArray(state.Calls.Secrets.Except(own).Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()),
             ["tokenSha256"] = Hash(secret),
             ["pausedUtc"] = DateTimeOffset.UtcNow.ToString("O")
         };
-        File.WriteAllText(Path.Combine(runDir, "state.json"), json.ToJsonString());
+        byte[] content;
+        try
+        {
+            content = protect(System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()));
+        }
+        catch (CryptographicException ex)
+        {
+            throw new ScenarioException(ScenarioErrorCodes.StepFailed, $"The run cannot pause, because its state could not be encrypted: {ex.Message}");
+        }
+        File.WriteAllText(Path.Combine(runDir, "state.json"), new JsonObject { ["protected"] = Convert.ToBase64String(content) }.ToJsonString());
         return $"{state.RunId}.{secret}";
     }
 
@@ -770,7 +792,7 @@ internal static class RunStore
         var statePath = Path.Combine(runDir, "state.json");
         if (!File.Exists(statePath))
             throw new ScenarioException(ScenarioErrorCodes.ResumeTokenInvalid, "No paused run for this token (already resumed, or unknown).");
-        var j = JsonNode.Parse(File.ReadAllText(statePath), documentOptions: ScenarioEngine.AnyDepth)!.AsObject();
+        var j = Read(statePath);
         if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(j["tokenSha256"]!.ToString()), Convert.FromHexString(Hash(token[(dot + 1)..]))))
             throw new ScenarioException(ScenarioErrorCodes.ResumeTokenInvalid, "Resume token does not match.");
         if (DateTimeOffset.Parse(j["pausedUtc"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture) + lifetime < DateTimeOffset.UtcNow)
@@ -789,9 +811,31 @@ internal static class RunStore
             Vars = j["vars"]!.AsObject().DeepClone().AsObject(),
             StepOutputs = j["stepOutputs"]!.AsObject().DeepClone().AsObject(),
             NextIndex = j["nextIndex"]!.GetValue<int>(),
-            Calls = new CallCounter { Count = j["calls"]?.GetValue<int>() ?? 0 }
+            Calls = new CallCounter
+            {
+                Count = j["calls"]?.GetValue<int>() ?? 0,
+                Secrets = (j["calledSecrets"] as JsonArray ?? []).Select(s => s!.ToString()).ToHashSet(StringComparer.Ordinal)
+            }
         };
         return (runDir, state);
+    }
+
+    private static JsonObject Read(string statePath)
+    {
+        try
+        {
+            var saved = Parse(File.ReadAllText(statePath));
+            return saved["protected"] is { } content
+                ? Parse(System.Text.Encoding.UTF8.GetString(UserDataProtection.Unprotect(Convert.FromBase64String(content.ToString()))))
+                : saved; // paused by a version that did not encrypt it
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or JsonException or InvalidOperationException)
+        {
+            throw new ScenarioException(ScenarioErrorCodes.ResumeTokenInvalid,
+                "The saved state of the paused run cannot be read. Only the Windows account that paused it can, on the same PC; otherwise the file is damaged.");
+        }
+
+        static JsonObject Parse(string text) => JsonNode.Parse(text, documentOptions: ScenarioEngine.AnyDepth)!.AsObject();
     }
 
     public static JsonNode? LoadReceipt(string runDir)

@@ -56,7 +56,7 @@ Successful calls may include warnings (not failures):
 | `WritesNotAllowed` | client | A non-read-only step ran without `allowWrites` | Review the scenario, then rerun with `allowWrites: true` |
 | `TargetNotAllowed` | hard | An actuating step hit a window outside `target.processes`, a restricted system app, or a stale handle, also when another window came up just before the input; or the scenario declares no `target`. ADR-0002: any actuating tool aimed at a protected window (the server's host window or a `WINGUI_PROTECTED_WINDOWS` entry) without `allowSelf: true` | Fix `target` or the step; never widen it to system apps. For a protected window, pick the intended window; pass `allowSelf` only when the host window really is the target |
 | `GuardFailed` | recoverable | A step's `guard:` foreground check failed; nothing was sent | Wait, refocus, or re-capture; then resume or rerun |
-| `ResumeTokenInvalid` | client | Unknown, used, expired or forged token; scenario changed; secret param missing | Start a new run |
+| `ResumeTokenInvalid` | client | Unknown, used, expired or forged token; scenario changed; secret param missing; the saved state is damaged or belongs to another Windows account or PC | Start a new run |
 
 ### Severity
 
