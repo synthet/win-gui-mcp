@@ -221,7 +221,7 @@ When vision fallback runs:
 Refs become stale when:
 
 - A new `snapshot` is taken on the same window
-- The target window is closed (`WindowGone`)
+- The target window is closed. The ref is then stale as below; `WindowGone` is the answer to a `handle` of that window
 - A UIA call timed out while running: every ref taken before it, for all windows ([tools.md](tools.md#uia-execution-boundary))
 - Session timeout (implementation default: 30 minutes idle; configurable)
 

@@ -107,6 +107,17 @@ public sealed class ScenarioTargetAliasTests
             AssertRefused(await Run(tool, new JsonObject { [alias] = RefIn(window) }), process);
     }
 
+    /// <summary>Also after the server has forgotten the window: the step stops the run and is not retried.</summary>
+    [Theory]
+    [InlineData("click", "ref")]
+    [InlineData("drag", "sourceRef")]
+    public async Task ARefOfAClosedWindow_IsRefused(string tool, string alias)
+    {
+        var step = new JsonObject { [alias] = RefIn(Allowed) };
+        _session.RemoveWindow(Allowed);
+        AssertRefused(await Run(tool, step), "no longer open");
+    }
+
     [Theory]
     [InlineData("launch_app")]
     [InlineData("open_app")]

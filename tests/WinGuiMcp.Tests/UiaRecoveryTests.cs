@@ -15,7 +15,7 @@ namespace WinGuiMcp.Tests;
 public sealed class UiaRecoveryTests : IDisposable
 {
     private readonly ManualResetEventSlim _release = new();
-    private readonly SnapshotSession _session = new(new SystemClock());
+    private readonly SnapshotSession _session = new(new SystemClock()) { IsOpen = _ => true }; // the window is made up
 
     public UiaRecoveryTests() => UiaWarmUp.Once();
 

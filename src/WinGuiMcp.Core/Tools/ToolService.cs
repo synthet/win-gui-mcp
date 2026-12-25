@@ -430,9 +430,10 @@ public sealed class ToolService
             WholeSnapshot(handle, "window", "control", includeOffscreen: false);
 
         var registeredIndex = _session.RegisterWindow(handle);
-        var snapshotId = _session.GetCurrentSnapshotId(registeredIndex)!;
+        var snapshotId = _session.GetCurrentSnapshotId(registeredIndex)
+            ?? throw new ToolException(ErrorCodes.WindowGone, "The window closed during the search.");
 
-        var entry = _session.RefTable.FindElement(registeredIndex, snapshotId.Value, by, value, match, nth, out var matchCount);
+        var entry = _session.RefTable.FindElement(registeredIndex, snapshotId, by, value, match, nth, out var matchCount);
         return new { ok = true, entry.Ref, role = entry.Node.Role, name = entry.Node.Name, matchCount };
     }
 

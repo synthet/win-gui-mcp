@@ -134,7 +134,8 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
             owners.Add(OwnerOf((nint)(long)h));
         foreach (var key in new[] { "ref", "sourceRef", "targetRef" })
             if (a[key]?.ToString() is { Length: > 0 } r)
-                owners.Add(OwnerOf(_session.GetHandle(RefFormat.Parse(r).WindowIndex)));
+                owners.Add(OwnerOf(_session.TryGetHandle(RefFormat.Parse(r).WindowIndex) ?? throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
+                    $"{step.Name}: the window of ref {r} is no longer open or was never read; take a new snapshot.")));
         foreach (var (xk, yk) in new[] { ("x", "y"), ("startX", "startY"), ("endX", "endY") })
             if (ScenarioExpression.TryNum(a[xk], out var x) && ScenarioExpression.TryNum(a[yk], out var y))
                 owners.Add(OwnerAtPoint((int)x, (int)y));
