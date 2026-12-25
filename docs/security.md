@@ -57,7 +57,7 @@ Before SendInput fallback:
 
 1. Validate bbox within captured frame bounds.
 2. Log reconciliation offset if UIA vs capture disagree > 2 px.
-3. For a `ref`, check that the window of the element is on top at that point, else send nothing (`VisibilityMismatch`).
+3. For a `ref`, check that the window of the element is on top at that point, else send nothing (`VisibilityMismatch`). The same goes for a point given with `handle`.
 
 Agents should prefer UIA patterns over coordinate clicks to avoid DPI bugs.
 

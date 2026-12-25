@@ -110,6 +110,55 @@ public static class RelatedWindows
         return details;
     }
 
+    /// <param name="App">The process of the application, as from <see cref="AppProcess"/>.</param>
+    internal readonly record struct WindowFacts(nint Owner, bool Visible, bool HasTitleBar, uint? App, string ClassName);
+
+    private static WindowFacts Facts(nint window) => new(
+        NativeMethods.GetWindow(window, NativeMethods.GW_OWNER),
+        NativeMethods.IsWindowVisible(window),
+        (NativeMethods.GetWindowLongW(window, NativeMethods.GWL_STYLE) & NativeMethods.WS_CAPTION) == NativeMethods.WS_CAPTION,
+        AppProcess(window),
+        WindowEnumerator.GetWindowClassName(window));
+
+    /// <summary>
+    /// True when a top-level window counts as part of <paramref name="target"/>, such as its menu, drop-down list or tooltip:
+    /// it has no title bar, and its owners lead to the target. Many menus have no owner, or a hidden one. For them it is
+    /// enough that the application is the same.
+    /// </summary>
+    internal static bool IsPopupOf(nint window, nint target, Func<nint, WindowFacts>? read = null)
+    {
+        read ??= Facts;
+        var facts = read(window);
+        if (facts.HasTitleBar || ShellClasses.Contains(facts.ClassName))
+            return false;
+        var (app, owner) = (facts.App, facts.Owner);
+        for (var depth = 0; owner != 0 && depth < 16; depth++)
+        {
+            if (owner == target)
+                return true;
+            var next = read(owner);
+            if (ShellClasses.Contains(next.ClassName))
+                return false;
+            if (!next.Visible || next.HasTitleBar && Owns(owner, target, read))
+                break;
+            if (next.HasTitleBar)
+                return false; // it belongs to that window
+            owner = next.Owner;
+        }
+        return app is not null && app == read(target).App;
+    }
+
+    private static bool Owns(nint owner, nint window, Func<nint, WindowFacts> read)
+    {
+        for (var depth = 0; window != 0 && depth < 16; depth++)
+        {
+            window = read(window).Owner;
+            if (window == owner)
+                return true;
+        }
+        return false;
+    }
+
     internal static StuckWindow DescribeStuck(nint window)
     {
         NativeMethods.GetWindowThreadProcessId(window, out var pid);

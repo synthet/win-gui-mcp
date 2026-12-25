@@ -223,7 +223,9 @@ internal static partial class NativeMethods
     public const uint GW_OWNER = 4;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
+    public const int GWL_STYLE = -16;
     public const int GWL_EXSTYLE = -20;
+    public const int WS_CAPTION = 0x00C00000;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
 
     [LibraryImport("user32.dll")]
