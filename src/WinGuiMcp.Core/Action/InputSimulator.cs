@@ -14,13 +14,18 @@ public sealed class InputSimulator
 
     private readonly Func<NativeMethods.INPUT[], uint> _send;
 
-    public InputSimulator() : this(inputs =>
-        NativeMethods.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>()))
-    {
-    }
+    public InputSimulator() => _send = inputs =>
+        NativeMethods.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.INPUT>());
 
     /// <summary>For tests: <paramref name="send"/> replaces SendInput and returns the number of events sent.</summary>
-    internal InputSimulator(Func<NativeMethods.INPUT[], uint> send) => _send = send;
+    internal InputSimulator(Func<NativeMethods.INPUT[], uint> send)
+    {
+        _send = send;
+        CheckTarget = _ => { }; // nothing reaches a window, so the windows of this desktop do not matter
+    }
+
+    /// <summary>Refuses a window that the server may not send input to, such as an elevated one.</summary>
+    internal Action<nint> CheckTarget { get; init; } = InputBoundary.ThrowIfBlocked;
 
     /// <summary>Lets the application take the last key. Replaced in tests.</summary>
     internal System.Action Pause { get; init; } = WaitForKeyPause;
@@ -37,7 +42,7 @@ public sealed class InputSimulator
         if (target == 0)
             target = NativeMethods.GetForegroundWindow();
 
-        InputBoundary.ThrowIfBlocked(target);
+        CheckTarget(target);
         MoveMouse(x, y);
 
         var (down, up) = button switch
@@ -60,7 +65,7 @@ public sealed class InputSimulator
         if (target == 0)
             target = NativeMethods.GetForegroundWindow();
 
-        InputBoundary.ThrowIfBlocked(target);
+        CheckTarget(target);
         MoveMouse(x, y);
     }
 
@@ -69,7 +74,7 @@ public sealed class InputSimulator
         var startTarget = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = startX, Y = startY });
         if (startTarget == 0)
             startTarget = NativeMethods.GetForegroundWindow();
-        InputBoundary.ThrowIfBlocked(startTarget);
+        CheckTarget(startTarget);
 
         var (down, up) = button switch
         {
@@ -99,7 +104,7 @@ public sealed class InputSimulator
         var target = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
         if (target == 0)
             target = NativeMethods.GetForegroundWindow();
-        InputBoundary.ThrowIfBlocked(target);
+        CheckTarget(target);
 
         MoveMouse(x, y);
 
@@ -134,7 +139,7 @@ public sealed class InputSimulator
     /// <param name="waitForCharacter">Runs after each character and its pause, to wait until the application has taken it.</param>
     public void TypeUnicode(string text, nint? window = null, Action<char>? waitForCharacter = null)
     {
-        InputBoundary.ThrowIfBlocked(NativeMethods.GetForegroundWindow());
+        CheckTarget(Foreground());
 
         TypeCharacters(text, window, Foreground, ch =>
         {
@@ -210,7 +215,7 @@ public sealed class InputSimulator
 
     public void SendHotkey(string keys)
     {
-        InputBoundary.ThrowIfBlocked(NativeMethods.GetForegroundWindow());
+        CheckTarget(Foreground());
 
         var parts = keys.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0)
