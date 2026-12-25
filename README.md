@@ -1,6 +1,8 @@
-# WinGuiMcp
+<img src="assets/icon-256.png" width="96" height="96" alt="WinGui MCP icon">
 
-WinGuiMcp is a Model Context Protocol (MCP) server for Windows GUI automation. It provides a Playwright-inspired "snapshot + ref" API for agentic AI control of the Windows Desktop.
+# WinGui MCP
+
+WinGui MCP is a Model Context Protocol (MCP) server for Windows GUI automation. It provides a Playwright-inspired "snapshot + ref" API for agentic AI control of the Windows Desktop.
 
 ## Project Documentation
 
@@ -54,7 +56,7 @@ Set `WINGUI_SHOW_CURSOR=1` in the server's environment (the `env` block of its M
 
 ## Architecture Overview
 
-WinGuiMcp uses a hybrid perception model:
+WinGui MCP uses a hybrid perception model:
 
 1. **Primary:** Microsoft UI Automation (UIA) via [FlaUI](https://github.com/FlaUI/FlaUI).
 2. **Fallback:** Computer Vision (OCR + object detection) for custom-rendered apps (Phase 3).
