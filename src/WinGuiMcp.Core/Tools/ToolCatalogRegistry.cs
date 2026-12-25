@@ -469,14 +469,24 @@ public static class ToolCatalogRegistry
         };
     }
 
-    public static async Task<object> ExecuteToolAsync(
+    public static Task<object> ExecuteToolAsync(
         ToolService tools,
         string tool,
         JsonObject? arguments = null,
         bool dryRun = false,
         CancellationToken ct = default,
-        bool scenarioStep = false,
-        Action<nint>? checkTarget = null)
+        bool scenarioStep = false) =>
+        ExecuteToolAsync(tools, tool, arguments, dryRun, ct, scenarioStep, checkTarget: null);
+
+    /// <param name="checkTarget">See <see cref="ToolService.WithTargetCheck"/>.</param>
+    internal static async Task<object> ExecuteToolAsync(
+        ToolService tools,
+        string tool,
+        JsonObject? arguments,
+        bool dryRun,
+        CancellationToken ct,
+        bool scenarioStep,
+        Action<nint>? checkTarget)
     {
         if (string.IsNullOrWhiteSpace(tool))
             throw new ToolException(ErrorCodes.InvalidArgument, "Argument 'tool' is required.");

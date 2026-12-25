@@ -24,7 +24,7 @@ Names resolve under the scenario roots: `./scenarios` and `<exe>/scenarios`. `--
 
 Every run writes `receipt.json`, plus any captures, to `%LOCALAPPDATA%\WinGuiMcp\runs\<runId>\` (override with `WINGUI_SCENARIO_RUNS`). The receipt records each step's interpolated arguments, outputs (truncated, with images stripped), timing and status.
 
-**Secrets** are replaced with `***` in the receipt and in the returned variables: in every text that contains one, and in place of a number that is equal to one. A secret of fewer than 3 characters is not replaced, and neither are `true` and `false`.
+**Secrets** are replaced with `***` in the receipt, the returned variables and the checkpoint message: in every text that contains one, and in place of a number that is equal to one. In a secret `object` or `array`, each text and number counts as a secret; the property names do not. The secrets of called scenarios count for the whole run. A secret of fewer than 3 characters is not replaced, and neither is a JSON `true` or `false`.
 
 **Nesting:** JSON readers stop at 64 levels, so deeper parts of the receipt and of the returned variables are replaced with `(left out: nested too deep)`. The run itself keeps the whole value.
 
@@ -38,7 +38,7 @@ target: { processes: [notepad.exe] }  # required for any step that actuates a wi
 params:
   file: { type: string, required: true, description: ... }
   ev:   { type: number, default: 0.2, min: -4, max: 4 }
-  token: { type: string, secret: true }   # never written to receipts or pause state
+  token: { type: string, secret: true }   # the param is never written to receipts or pause state
 writes: ["notepad:${params.file}"]  # documentation of what the run changes
 on_error: { screenshot: true }      # PNG of the screen into the run folder on failure
 steps:
@@ -102,8 +102,9 @@ There is no other code execution. A string that is exactly one `${expr}` keeps t
 
 - **Writes need `allowWrites`.** Any step whose tool isn't read-only stops the run with `WritesNotAllowed` (exit 2) unless the run was started with `allowWrites` / `--allow-writes`.
 - **Dry run never actuates.** Write steps run with the provider's dry-run path, assertions and checkpoints are skipped, and saved variables become `<dry-run:name>` placeholders so later steps still get schema-checked. The catalog dry run checks required arguments, not enum values. For `screenshot` it also checks `handle` and the region, and accepts placeholders and values read from them.
-- **Target guard.** An actuating step resolves its window from `handle`, from `ref`, or by hit-testing `x`/`y`, otherwise from the foreground window. Other names for these arguments (such as `window_handle` or `elementRef`) and for the tool (such as `open_app`) are resolved first, as `execute_tool` does, so they are checked too. `hotkey`, `press_key` and `type_text` send their keys to the foreground window when they get no argument that they read (`handle`, or `ref` for `type_text`). Then that window is checked as well, whatever other window the step names. The step may have to wait for its turn, so the window that is really about to get the click, the keys or the text is checked once more right before the input, and before every press of `press_key`. That window's process must be in `target.processes`. A scenario without `target` can't actuate. Restricted system apps (`control.exe`, `SystemSettings.exe`, `mmc.exe`, `regedit.exe`, `ms-settings:` and others; see [.agent/SAFETY.md](../.agent/SAFETY.md)) are always refused. Stale handles are refused.
+- **Target guard.** An actuating step resolves its window from `handle`, from `ref`, or by hit-testing `x`/`y`, otherwise from the foreground window. Other names for these arguments (such as `window_handle` or `elementRef`) and for the tool (such as `open_app`) are resolved first, as `execute_tool` does, so they are checked too. `hotkey`, `press_key` and `type_text` send their keys to the foreground window when they get no argument that they read (`handle`, or `ref` for `type_text`). Then that window is checked as well, whatever other window the step names. The step may have to wait for its turn, so the window that is really about to get the click, the keys or the text is checked once more right before the input, and before every press of `press_key`. Two steps differ: `focus_window` is checked only before it starts, and `type_text` with `ref` checks the window of the ref, then types into the field only if that has the focus. For a window inside another one, one of the two must be allowed. That window's process must be in `target.processes`. A scenario without `target` can't actuate. Restricted system apps (`control.exe`, `SystemSettings.exe`, `mmc.exe`, `regedit.exe`, `ms-settings:` and others; see [.agent/SAFETY.md](../.agent/SAFETY.md)) are always refused. Stale handles are refused.
 - **Foreground guard.** `guard:` blocks typing unless the expected window is in front. The Lightroom value popup case is `guard: { process: lightroom.exe, class: NonActivateWindow, waitMs: 2000 }`.
+- **Pause state.** `state.json` in the run folder holds the saved variables and step outputs as they are, so a secret that a scenario saved into one of them is stored there too. The file is deleted when the resume token is used, for a yes or a no. If the token is never used, the file stays.
 - **Resume.** A resume token is single-use and expires after 12 hours. Resuming refuses if the scenario file changed, and secret params must be passed again. Recursion is blocked: `run_scenario` can't be called from inside a step; use `call:` instead.
 
 ## Lessons from the first live runs (2026-11-07)

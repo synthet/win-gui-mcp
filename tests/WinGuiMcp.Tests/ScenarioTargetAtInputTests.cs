@@ -20,7 +20,8 @@ public sealed class ScenarioTargetAtInputTests
     private int _sent;
 
     /// <summary>The check before the step sees the allowed window; <paramref name="atInput"/> is what is there when the tool runs.</summary>
-    private async Task<StepResult> Run(string tool, string args, Func<nint> atInput, bool dryRun = false)
+    private async Task<StepResult> Run(string tool, string args, Func<nint> atInput, Func<nint, WindowOwner>? ownerOf = null,
+        Func<nint, nint>? topLevel = null, ScenarioTarget? target = null)
     {
         var windows = new WindowEnumerator();
         var session = new SnapshotSession(new SystemClock());
@@ -39,12 +40,15 @@ public sealed class ScenarioTargetAtInputTests
         };
         var provider = new WinGuiToolStepProvider(tools, session, new WindowCapture())
         {
-            OwnerOf = window => new WindowOwner((int)window, 1, window == Allowed ? "allowed.exe" : "other.exe", "Test", "Test"),
+            OwnerOf = ownerOf ?? (window => Owner(window, window == Allowed ? "allowed.exe" : "other.exe")),
+            TopLevel = topLevel ?? (window => window),
             OwnerAtPoint = (_, _) => new WindowOwner(Allowed, 1, "allowed.exe", "Test", "Test"),
             ForegroundOwner = () => new WindowOwner(Allowed, 1, "allowed.exe", "Test", "Test")
         };
-        return await provider.ExecuteAsync(new StepInvocation(tool, JsonNode.Parse(args)!.AsObject(), dryRun, new ScenarioTarget(["allowed.exe"], null), RunDir: ""), CancellationToken.None);
+        return await provider.ExecuteAsync(new StepInvocation(tool, JsonNode.Parse(args)!.AsObject(), false, target ?? new ScenarioTarget(["allowed.exe"], null), RunDir: ""), CancellationToken.None);
     }
+
+    private static WindowOwner Owner(nint window, string process, string title = "Test") => new((int)window, 1, process, "Test", title);
 
     public static TheoryData<string, string> StepsWithoutAWindow => new()
     {
@@ -89,6 +93,44 @@ public sealed class ScenarioTargetAtInputTests
         Assert.True(result.GuardViolation); // so it is not retried
         Assert.True(result.OutcomeUnknown);
         Assert.Equal(1, (int)result.Output!["sentCount"]!);
+    }
+
+    /// <summary>A window can lie inside one of another process. One of the two must be allowed, and neither may be restricted.</summary>
+    [Theory]
+    [InlineData("allowed.exe", "other.exe", true)]
+    [InlineData("other.exe", "allowed.exe", true)]
+    [InlineData("other.exe", "other.exe", false)]
+    [InlineData("allowed.exe", "regedit.exe", false)]
+    [InlineData("regedit.exe", "allowed.exe", false)]
+    public async Task AWindowInsideAnotherOne_IsCheckedWithIt(string inner, string outer, bool allowed)
+    {
+        const int child = 0x7FFFFF03;
+        var result = await Run("click", """{"x":5,"y":5}""", () => child,
+            window => Owner(window, window == child ? inner : outer), window => window == child ? Other : window);
+
+        Assert.True(result.Ok == allowed, $"{result.ErrorCode}: {result.ErrorMessage}");
+        Assert.Equal(allowed, _sent > 0);
+        if (!allowed) Assert.Equal(ScenarioErrorCodes.TargetNotAllowed, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ATitleThatTheFirstPressChanges_DoesNotStopTheRest()
+    {
+        var result = await Run("press_key", """{"key":"a","count":3}""", () => Allowed,
+            window => Owner(window, "allowed.exe", _sent == 0 ? "Untitled" : "*Untitled"), target: new ScenarioTarget([], "^(Test|Untitled)$"));
+
+        Assert.True(result.Ok, $"{result.ErrorCode}: {result.ErrorMessage}");
+        Assert.Equal(3, _sent);
+    }
+
+    [Fact]
+    public async Task NoWindowInFront_IsNotCalledAStaleHandle()
+    {
+        var result = await Run("press_key", """{"key":"a"}""", () => 0, window => window == 0 ? new WindowOwner(0, 0, "", "", "") : Owner(window, "allowed.exe"));
+
+        Assert.Equal(0, _sent);
+        Assert.False(result.Ok);
+        Assert.DoesNotContain("stale", result.ErrorMessage);
     }
 
     /// <summary>The check belongs to the step, not to the server: a call from outside a scenario has no target.</summary>

@@ -224,10 +224,13 @@ public sealed class ScenarioEngine
         if (doc.Sha256 != state.ScenarioSha256)
             throw new ScenarioException(ScenarioErrorCodes.ResumeTokenInvalid,
                 $"{Path.GetFileName(state.ScenarioPath)} changed since the run paused; start a new run.");
-        var receipt = RunStore.LoadReceiptSteps(runDir);
+        var saved = RunStore.LoadReceipt(runDir);
+        var receipt = saved?["steps"]?.DeepClone() as JsonArray ?? [];
         if (!approve)
         {
             receipt.Add(new JsonObject { ["index"] = state.NextIndex, ["action"] = "checkpoint", ["status"] = "rejected" });
+            // The secrets are not known here, so the variables come from the receipt, where they have been replaced.
+            state.Vars = saved?["vars"]?.DeepClone() as JsonObject ?? [];
             return Finish(doc, state, receipt, ScenarioStatus.Aborted, state.NextIndex, ScenarioErrorCodes.GuardFailed, "Checkpoint rejected; run stopped.", null);
         }
         foreach (var name in state.SecretNames)
@@ -244,7 +247,10 @@ public sealed class ScenarioEngine
     {
         var runDir = Path.Combine(_options.RunsDir, state.RunId);
         Directory.CreateDirectory(runDir);
-        var secrets = state.SecretNames.Select(n => ScenarioExpression.Text(state.Params.GetValueOrDefault(n))).Where(s => s.Length > 0).ToArray();
+        // One set for the whole run: a value can go from one scenario to another, and the receipts are in the same file.
+        var secrets = state.Calls.Secrets;
+        foreach (var name in state.SecretNames)
+            secrets.UnionWith(SecretTexts(state.Params.GetValueOrDefault(name)));
 
         for (var i = state.NextIndex; i < doc.Steps.Count; i++)
         {
@@ -266,7 +272,8 @@ public sealed class ScenarioEngine
                 {
                     var message = ScenarioExpression.Text(ScenarioInterpolation.Apply(
                         step.Args is JsonObject co ? co["message"] : step.Args, scope));
-                    entry["message"] = Redact(message, secrets);
+                    message = Redact(message, secrets);
+                    entry["message"] = message;
                     if (state.DryRun)
                     {
                         entry["status"] = "checkpoint (dry run, not paused)";
@@ -312,7 +319,7 @@ public sealed class ScenarioEngine
     private sealed record StepFailure(string Status, string Code, string Message, bool OutcomeUnknown = false);
 
     private async Task<StepFailure?> RunStepAsync(ScenarioDocument doc, string action, JsonNode? rawArgs, JsonObject raw, RunState state,
-        JsonObject scope, string runDir, JsonObject entry, string[] secrets, CancellationToken ct)
+        JsonObject scope, string runDir, JsonObject entry, IReadOnlyCollection<string> secrets, CancellationToken ct)
     {
         switch (action)
         {
@@ -497,7 +504,7 @@ public sealed class ScenarioEngine
     }
 
     private RunOutcome Finish(ScenarioDocument doc, RunState state, JsonArray receipt, string status, int stepsRun,
-        string? code, string? message, int? failedStep, string[]? secrets = null)
+        string? code, string? message, int? failedStep, IReadOnlyCollection<string>? secrets = null)
     {
         var runDir = Path.Combine(_options.RunsDir, state.RunId);
         Directory.CreateDirectory(runDir);
@@ -568,7 +575,7 @@ public sealed class ScenarioEngine
                     !double.TryParse(ScenarioExpression.Text(value), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d))
                     throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"param '{p.Name}' must be a number");
                 if (p.Min is { } min && d < min || p.Max is { } max && d > max)
-                    throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"param '{p.Name}'={d} is outside [{p.Min}, {p.Max}]");
+                    throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"param '{p.Name}'={(p.Secret ? "***" : d)} is outside [{p.Min}, {p.Max}]");
                 value = p.Type == "integer"
                     ? (d is >= int.MinValue and <= int.MaxValue ? JsonValue.Create((int)d) : JsonValue.Create((long)d))
                     : JsonValue.Create(d);
@@ -583,8 +590,29 @@ public sealed class ScenarioEngine
     private static JsonObject RedactParams(RunState state) =>
         new(state.Params.Select(kv => KeyValuePair.Create(kv.Key, state.SecretNames.Contains(kv.Key) ? (JsonNode?)"***" : kv.Value?.DeepClone())));
 
+    /// <summary>
+    /// The texts to look for: every text and number in the secret, which may be an object or a list. Each one also as JSON
+    /// writes it, because a text can hold JSON. An optional secret that was not given has none.
+    /// </summary>
+    private static IEnumerable<string> SecretTexts(JsonNode? secret)
+    {
+        switch (secret)
+        {
+            case JsonObject o:
+                return o.SelectMany(field => SecretTexts(field.Value));
+            case JsonArray a:
+                return a.SelectMany(SecretTexts);
+            case JsonValue v when v.TryGetValue(out string? text):
+                return [text, JsonValue.Create(text).ToJsonString()[1..^1]];
+            case JsonValue v when v.GetValueKind() == JsonValueKind.Number:
+                return [ScenarioExpression.Text(v), v.ToJsonString()];
+            default:
+                return [];
+        }
+    }
+
     /// <summary>Longest first, so that a secret inside another one does not leave the rest of it.</summary>
-    private static string Redact(string text, string[] secrets)
+    private static string Redact(string text, IReadOnlyCollection<string> secrets)
     {
         foreach (var s in secrets.Where(s => s.Length >= MinSecretLength).OrderByDescending(s => s.Length))
             text = text.Replace(s, "***", StringComparison.Ordinal);
@@ -608,7 +636,7 @@ public sealed class ScenarioEngine
     /// the values and not through their JSON text: there a secret could be part of a number or of the syntax, and one that
     /// JSON writes with escapes would not be found.
     /// </summary>
-    private static JsonNode? ForReport(JsonNode? node, string[] secrets, int levels = int.MaxValue)
+    private static JsonNode? ForReport(JsonNode? node, IReadOnlyCollection<string> secrets, int levels = int.MaxValue)
     {
         switch (node)
         {
@@ -617,20 +645,25 @@ public sealed class ScenarioEngine
             case JsonObject o:
                 var copy = new JsonObject();
                 foreach (var (name, value) in o)
-                    copy[Redact(name, secrets)] = ForReport(value, secrets, levels - 1);
+                {
+                    var shown = Redact(name, secrets);
+                    while (copy.ContainsKey(shown))
+                        shown += "*"; // two names with a secret must not become one
+                    copy[shown] = ForReport(value, secrets, levels - 1);
+                }
                 return copy;
             case JsonArray a:
                 return new JsonArray(a.Select(value => ForReport(value, secrets, levels - 1)).ToArray());
             case JsonValue v when v.TryGetValue(out string? text):
                 return Redact(text, secrets);
-            case JsonValue v when v.GetValueKind() == JsonValueKind.Number && ScenarioExpression.Text(v) is { Length: >= MinSecretLength } number && secrets.Contains(number):
+            case JsonValue v when v.GetValueKind() == JsonValueKind.Number && SecretTexts(v).Any(number => number.Length >= MinSecretLength && secrets.Contains(number)):
                 return "***";
             default:
                 return node?.DeepClone();
         }
     }
 
-    private static JsonNode? Truncate(JsonNode? output, string[] secrets)
+    private static JsonNode? Truncate(JsonNode? output, IReadOnlyCollection<string> secrets)
     {
         if (output is null) return null;
         var json = ForReport(output, secrets)!.ToJsonString();
@@ -689,6 +722,9 @@ internal sealed class CallCounter
     /// <c>wait_until</c> compares it before and after each attempt. Not saved at a checkpoint: no wait_until spans one.
     /// </summary>
     public int UnknownOutcomes { get; set; }
+
+    /// <summary>The texts of all secret params so far. Never saved.</summary>
+    public HashSet<string> Secrets { get; } = new(StringComparer.Ordinal);
 }
 
 internal static class RunStore
@@ -754,12 +790,10 @@ internal static class RunStore
         return (runDir, state);
     }
 
-    public static JsonArray LoadReceiptSteps(string runDir)
+    public static JsonNode? LoadReceipt(string runDir)
     {
         var path = Path.Combine(runDir, "receipt.json");
-        return File.Exists(path) && JsonNode.Parse(File.ReadAllText(path))?["steps"] is JsonArray steps
-            ? steps.DeepClone().AsArray()
-            : [];
+        return File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) : null;
     }
 
     private static string Hash(string s) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(s))).ToLowerInvariant();

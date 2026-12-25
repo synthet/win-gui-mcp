@@ -36,6 +36,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
     internal Func<nint, WindowOwner> OwnerOf { get; init; } = WindowOwnership.Describe;
     internal Func<int, int, WindowOwner> OwnerAtPoint { get; init; } = WindowOwnership.AtPoint;
     internal Func<WindowOwner> ForegroundOwner { get; init; } = WindowOwnership.Foreground;
+    internal Func<nint, nint> TopLevel { get; init; } = window => NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT) is var root and not 0 ? root : window;
 
     public string Namespace => "";
 
@@ -68,6 +69,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
     {
         var descriptor = Describe(step.Name)!;
         var refused = false;
+        var passed = new HashSet<nint>();
         try
         {
             if (!descriptor.ReadOnly && !step.DryRun)
@@ -96,10 +98,14 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         // A tool error, so that the tool adds what it had sent before.
         void CheckAtInput(nint window)
         {
-            var root = NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT);
+            if (passed.Contains(window))
+                return; // the first press may have changed its title
+            var root = TopLevel(window);
             try
             {
-                TargetGuard.EnsureWindowAllowed(step.Target, OwnerOf(root != 0 ? root : window), step.Name);
+                var owner = OwnerOf(window);
+                TargetGuard.EnsureWindowAllowed(step.Target, owner, root == window ? owner : OwnerOf(root), step.Name);
+                passed.Add(window);
             }
             catch (ScenarioException ex)
             {
