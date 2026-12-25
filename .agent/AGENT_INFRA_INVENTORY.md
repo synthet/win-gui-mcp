@@ -53,6 +53,8 @@ Details: [SKILL_INVENTORY.md](SKILL_INVENTORY.md)
 |------|---------|
 | `.cursor/mcp.example.json` | Committed template |
 | `.cursor/mcp.json` | Gitignored operator copy |
+| `.mcp.example.json` | Committed template for Claude Code |
+| `.mcp.json` | Gitignored operator copy for Claude Code |
 
 ## Hub docs (`.agent/`)
 

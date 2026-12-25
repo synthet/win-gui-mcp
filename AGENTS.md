@@ -106,7 +106,8 @@ Quick reference: [`.agent/COMMANDS.md`](.agent/COMMANDS.md)
 
 1. `dotnet build WinGuiMcp.sln`
 2. Copy [`.cursor/mcp.example.json`](.cursor/mcp.example.json) → **`.cursor/mcp.json`** (gitignored; never commit your local file).
-3. Reload MCP in Cursor.
+   For Claude Code, copy [`.mcp.example.json`](.mcp.example.json) → **`.mcp.json`** (also gitignored). Skip this if you already added the server with `claude mcp add`: Claude Code warns when it is defined twice.
+3. Reload MCP in Cursor, or restart Claude Code.
 
 Server key: **`win-gui-mcp`** (stdio via `dotnet run`).
 

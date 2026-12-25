@@ -20,6 +20,7 @@ project.fragment.lock.json
 *.coveragexml
 
 # User-specific MCP and harness config (copy from examples locally)
+/.mcp.json
 .cursor/mcp.json
 .claude/settings.local.json
 .agents/mcp_config.json
