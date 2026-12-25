@@ -24,7 +24,7 @@ Source: [phases.md#file-explorer](../../phases.md#file-explorer).
 **Depends on:** TR-P1-TOOL-Click-001  
 **Spec refs:** [phases.md#file-explorer](../../phases.md#file-explorer)
 
-**Requirement:** `click` folder in tree or list via ref.
+**Requirement:** `click` folder in tree or list via ref, which opens it.
 
 **Verification:** Gate step 2.
 
@@ -45,13 +45,14 @@ Source: [phases.md#file-explorer](../../phases.md#file-explorer).
 ### TR-P1-GATE-FileExplorer-004 - Rename file
 
 **Priority:** Must  
-**Depends on:** TR-P1-TOOL-Click-001, TR-P1-TOOL-Hotkey-001, TR-P1-TOOL-TypeText-001  
+**Depends on:** TR-P1-TOOL-Hotkey-001, TR-P1-TOOL-TypeText-001, TR-P2-TOOL-Select-001  
 **Spec refs:** [phases.md#file-explorer](../../phases.md#file-explorer)
 
-**Requirement:** Select file via ref click; `hotkey` F2 or menu Rename; `type_text` or `set_value` new name; confirm.
+**Requirement:** `select` file via ref; `hotkey` F2 or menu Rename; `type_text` or `set_value` new name; confirm.
 
 **Acceptance criteria:**
 - [ ] No coordinate-only navigation.
+- [ ] The file is selected, not opened: `click` invokes a list item, and the default action of a file is to open it.
 
 **Verification:** Gate steps 4–5.
 

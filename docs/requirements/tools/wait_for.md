@@ -33,7 +33,7 @@ Schema: [tools.md#wait_for](../../tools.md#wait_for).
 **Requirement:** Tool SHALL support conditions: `element-exists`, `element-enabled`, `text-visible`, `window-active` with `target` locator string.
 
 **Acceptance criteria:**
-- [ ] Notepad gate: wait_for Save As dialog title.
+- [ ] Notepad gate: the file name field of the Save dialog is found; its title depends on the language.
 - [ ] window-active succeeds when handle is foreground.
 
 **Verification:** `/phase-gate` Notepad and File Explorer flows.

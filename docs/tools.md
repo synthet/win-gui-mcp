@@ -859,7 +859,7 @@ list_windows → focus_window → snapshot → find_element / traverse tree
 → click | set_value | type_text | hotkey → wait_for → snapshot (verify)
 ```
 
-Example (Notepad save): `type_text` → `hotkey { keys: "ctrl+s" }` → `wait_for` dialog → `click` Save.
+Example (Notepad save): `type_text` → `hotkey { keys: "ctrl+shift+s" }` → `wait_for` dialog → go to the target folder → `type_text` the full path with `method: "keyboard"` → `click` Save. The dialog ignores a name written with `set_value` and starts in the folder used last; the exact steps are in the [Notepad gate](requirements/gates/phase-1-notepad.md).
 
 Re-snapshot after navigation or when receiving `ElementNotFound` with `stale: true`.
 

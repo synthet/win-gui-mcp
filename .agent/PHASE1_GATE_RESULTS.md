@@ -1,6 +1,6 @@
 # Phase 1 gate results
 
-**Latest full run:** 2026-12-25 01:46 to 01:49 UTC, commit `eccdb41`. The repaired tests ran again at 04:16 and 04:41 UTC, see below. **The gate does not pass.** New Phase 2 features keep waiting.
+**Latest full run:** 2026-12-25 16:27 to 16:29 UTC, commit `1e05ed5`: **all 50 desktop tests passed**, see [Full run after the fixes](#full-run-after-the-fixes-2026-12-25-1627-to-1629-utc). **The gate is still open:** the Settings check by hand and the owner's decision are missing. New Phase 2 features keep waiting.
 
 ## Run of 2026-12-25 (`wgui-mkgfd`)
 
@@ -109,14 +109,37 @@ Six tests, once, on `d92b805`: **5 passed, 1 failed.** The changed save test pas
 
 **`type_text` still garbles text sometimes.** In `NotepadGate_SaveDialogOpensOnCtrlS`, `WinGuiMcp save gate` arrived as `WinGuiMcp aave gate`, and `type_text` returned `ok: true`. The pause after each character (about 30 ms, see the third session) is not always enough. The PC was slower this time: the five tests other than the save test took about 45 s instead of 23 s. The Save dialog itself opened. This is a fault of the server, not of the test.
 
-### Before the next run
+### Full run after the fixes, 2026-12-25 16:27 to 16:29 UTC
 
-1. Make `type_text` reliable when the application is slow. A fixed pause is not enough, see the second run. Since then `type_text` reads the field after typing and fails with `TextMismatch` instead of reporting success ([tools.md](../docs/tools.md#type_text)); it notices the fault but does not prevent it, so a gate test can still fail because of it.
-2. Decide whether `launch_app` or `focus_window` should wait until a new Notepad window takes keys; the first letter can be lost.
-3. Decide whether `launch_app` should wait until Calculator's frame holds the app.
-4. Run all the gate tests again, and do not use the PC meanwhile. First save and close everything in Notepad, Calculator and Explorer, and turn off session restore in Notepad ([LESSONS_LEARNED.md](../docs/LESSONS_LEARNED.md)); other desktop tests also open Notepad without checking for text in it, and `ProtectedWindowsGateTests` replaces all the text in its editor.
-5. Decide how a file is selected in Explorer. [phases.md](../docs/phases.md) and `TR-P1-GATE-FileExplorer-004` ask for a `click`, but `click` invokes a file, which opens it. The repaired test uses `select`; either the requirement or `click` has to change before the Explorer gate can count as passed. In the same way, the requirement says Ctrl+S and the tests use Ctrl+Shift+S, because earlier runs found that Ctrl+S opens no separate dialog in the Windows 11 Notepad. `TR-P1-GATE-Notepad-005` asks for `set_value` for the file name, which the dialog ignored; the test types it.
-6. Do the Settings check by hand.
+All desktop tests (`*GateTests`), once, on `1e05ed5`, the same PC and command as the first run. No Notepad, Calculator or folder window was open before. **50 passed, none failed, none was skipped.** The server now has the fixes from #73, #76 and #78.
+
+| App | Result |
+|---|---|
+| Calculator | **Pass**, 3 of 3 |
+| Notepad | **Pass**, 4 of 4. The file was in the folder of the test, with the right text |
+| File Explorer | **Pass**, 2 of 2. The folder is opened with `click`, the file is selected with `select` |
+| WinForms and WPF samples | **Pass**, 2 of 2 |
+| Settings | **Not run**, manual check by the operator |
+
+The other 39 desktop tests passed too. `WtLaunch_ReturnsTheNewWindowsTerminalWindow` ran this time.
+
+Three scratch checks ran just before, because the gate tests wait for the editor and the buttons themselves:
+
+| Test | Commit | Result |
+|---|---|---|
+| Typing in Notepad at the normal pace, 8 new windows | `6ac15e4` | 40 of 40 texts right; before #76, 4 of 20 were wrong |
+| Typing into Notepad straight after `launch_app` | `d8d29d3` | 10 of 10 launches right, with the first letter. A first round is not counted: the scratch test could not read the editor |
+| First snapshot of Calculator straight after `launch_app` | `d8d29d3` | The buttons were there in 10 of 10 launches |
+
+### Before the gate can pass
+
+1. Done: `type_text` waits until each character shows in the field (#76), and reports `TextMismatch` if the text is still wrong (#73). An application that is busy for more than half a second can still garble text.
+2. Done: `launch_app` returns a new window once it is ready (#78). This covers the first letter in Notepad.
+3. Done: the same change waits until Calculator's frame holds the app (#78).
+4. Done: all the gate tests ran again, see above. For another run: do not use the PC meanwhile, save and close everything in Notepad, Calculator and Explorer, and turn off session restore in Notepad ([LESSONS_LEARNED.md](../docs/LESSONS_LEARNED.md)); other desktop tests also open Notepad without checking for text in it, and `ProtectedWindowsGateTests` replaces all the text in its editor. Run them from a session on the visible desktop: in Windows session 0 Notepad crashes on start.
+5. Done: the requirements and the tests ask for the same steps. The file in Explorer is selected with `select`, because `click` opens it; the Save dialog of the Windows 11 Notepad is opened with Ctrl+Shift+S and recognised by its file name field; the full path in a temporary folder is typed, because the dialog ignored `set_value`. Confirmed by the owner on 2026-12-25. The Explorer test now also opens a folder with `click`, as `TR-P1-GATE-FileExplorer-002` asks; no test did that before.
+6. **Open:** do the Settings check by hand.
+7. **Open:** the owner decides whether the gate has passed.
 
 ### Test repairs after these sessions
 
@@ -126,7 +149,7 @@ Six tests, once, on `d92b805`: **5 passed, 1 failed.** The changed save test pas
 | Notepad typing | Fails unless the typed text is in the editor |
 | Notepad Save dialog | Waits up to 10 s for a new dialog of the Notepad process, in any language, and for its file name field; fails without them |
 | Notepad save to disk | Goes to the folder of the test through the address bar and waits until the dialog shows it. Types the name, reads it back, clicks Save without pressing Enter first, and compares the file on disk |
-| Explorer rename | Finds the file with or without its extension. Selects it with `select`, see item 5 above. Types only once the name is being edited |
+| Explorer rename | Finds the file with or without its extension. Opens the folder with `click` and selects the file with `select`, see item 5 above. Types only once the name is being edited |
 | `OpenCalculator_IsFoundByTheFallbackWithIsNewFalse` | Waits up to 10 s for the app instead of 1 s |
 | `Screenshot_DesktopFallbackFlagsACoveredWindow` | Uses two windows of the test instead of Notepad and Calculator. Why Calculator crashed in the run above stays open |
 | `Screenshot_OutputPathSavesTheWindowImage` | Captures on a DPI-aware thread, as the real server does |

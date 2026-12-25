@@ -18,7 +18,7 @@ Schema: [tools.md#set_value](../../tools.md#set_value).
 - [ ] Success returns `{ ok: true }`.
 - [ ] Missing ValuePattern → `PatternNotSupported`.
 
-**Verification:** `(manual)` Save dialog filename field in Notepad gate.
+**Verification:** `(manual)` Text boxes of the WinForms and WPF samples. Not the Save dialog of Notepad: it ignores a name that was set.
 
 **Out of scope:** RangeValuePattern spinners (Phase 2).
 

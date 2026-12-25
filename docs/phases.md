@@ -21,6 +21,8 @@ Phased delivery plan with acceptance gates. Tool definitions: [tools.md](tools.m
 
 `list_windows`, `launch_app`, `focus_window`, `snapshot`, `find_element`, `get_properties`, `click`, `type_text`, `set_value`, `hotkey`, `screenshot`, `wait_for`
 
+The File Explorer gate also uses `select`, which is specified under Phase 2 and already implemented.
+
 ### Modules to build
 
 - MCP host + tool registration
@@ -37,7 +39,7 @@ An agent (or manual script invoking tools) completes **multi-step flows without 
 | App | Sample flow |
 |-----|-------------|
 | Calculator | Launch → click digits → equals → read result via snapshot |
-| Notepad | Launch → type text → save dialog navigate (Ctrl+S) |
+| Notepad | Launch → type text → save dialog navigate (Ctrl+Shift+S) |
 | File Explorer | Open folder → select file → rename |
 | Settings | Navigate to a settings page and toggle a switch |
 | WinForms sample | Button click + text box fill |
@@ -79,17 +81,17 @@ Run manually or via `/phase-gate`. Each flow must complete **without coordinate-
 
 1. `launch_app` `{ path: "notepad.exe" }` → `snapshot`
 2. `type_text` `{ text: "Hello WinGuiMcp" }`
-3. `hotkey` `{ keys: "ctrl+s" }`
-4. `wait_for` `{ condition: "element-exists", target: "Save As" }` (or dialog title)
-5. `find_element` / `set_value` filename → `click` Save
+3. `hotkey` `{ keys: "ctrl+shift+s" }` (Ctrl+S opens no separate dialog in the Windows 11 Notepad)
+4. Wait for the Save dialog: a new window of the Notepad process with a file name field. Its title depends on the language
+5. `find_element` the file name field → `type_text` the full path of a file in a temporary folder, with `method: "keyboard"` → `click` Save. The dialog ignores a name written with `set_value` and starts in the folder used last, so first go to the temporary folder and wait until the dialog shows it
 6. `snapshot` verify saved title or content
 
 ### File Explorer
 
 1. `launch_app` or focus Explorer → `snapshot`
-2. `click` folder in tree/list via ref
+2. `click` folder in tree/list via ref (this opens it)
 3. `wait_for` `{ condition: "window-active" }` or content update
-4. `click` file → `hotkey` `{ keys: "f2" }` or menu Rename
+4. `select` file → `hotkey` `{ keys: "f2" }` or menu Rename (`click` would open the file)
 5. `type_text` / `set_value` new name → confirm
 6. `snapshot` verify new name visible
 

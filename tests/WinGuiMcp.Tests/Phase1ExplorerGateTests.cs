@@ -33,19 +33,25 @@ public class Phase1ExplorerGateTests
     }
 
     [Fact]
-    public void ExplorerGate_RenameFileViaHotkey()
+    public void ExplorerGate_OpenFolderAndRenameFileViaHotkey()
     {
         const string originalName = "gate-rename-me.txt";
         const string renamedName = "gate-renamed.txt";
-        var folder = GateTestHelpers.CreateTempGateDirectoryWithFile(originalName);
+        const string innerName = "gate-folder";
+        var root = GateTestHelpers.CreateTempGateDirectory();
         try
         {
+            var folder = Directory.CreateDirectory(Path.Combine(root, innerName)).FullName;
+            File.WriteAllText(Path.Combine(folder, originalName), "WinGuiMcp rename gate");
             using var tools = TestServiceFactoryExtensions.CreateDisposable();
             using var launchedApp = new LaunchedAppScope();
 
-            var handle = GateTestHelpers.OpenFolder(tools.Service, launchedApp, folder);
+            var handle = GateTestHelpers.OpenFolder(tools.Service, launchedApp, root);
 
             GateTestHelpers.TryFocus(tools.Service, handle);
+            var inner = GateTestHelpers.WaitFor(tools.Service, handle, "name", innerName, role: "ListItem");
+            GateTestHelpers.AssertResponseOk(tools.Service.Click(inner.Ref, null, null, "left", 1, includeSnapshot: false));
+
             var originalBase = Path.GetFileNameWithoutExtension(originalName);
             var renamedBase = Path.GetFileNameWithoutExtension(renamedName);
             var file = GateTestHelpers.WaitFor(tools.Service, handle, "name", originalBase, "contains", "ListItem");
@@ -68,7 +74,7 @@ public class Phase1ExplorerGateTests
         }
         finally
         {
-            GateTestHelpers.DeleteDirectoryIfExists(folder);
+            GateTestHelpers.DeleteDirectoryIfExists(root);
         }
     }
 }

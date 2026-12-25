@@ -24,7 +24,7 @@ An agent must complete **multi-step flows without coordinate clicks**:
 | App | Sample flow |
 |-----|-------------|
 | Calculator | Launch → click digits → equals → read result via snapshot |
-| Notepad | Launch → type text → save dialog navigate (Ctrl+S) |
+| Notepad | Launch → type text → save dialog navigate (Ctrl+Shift+S) |
 | File Explorer | Open folder → select file → rename |
 | WinForms sample | Button click + text box fill |
 | WPF sample | Menu navigation + dialog |
