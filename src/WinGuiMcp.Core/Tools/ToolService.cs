@@ -41,6 +41,7 @@ public sealed class ToolService
         _windowEnumerator = windowEnumerator;
         _snapshotBuilder = snapshotBuilder;
         _patternExecutor = patternExecutor;
+        _patternExecutor.FocusedElement ??= () => _snapshotBuilder.Automation.FocusedElement();
         _inputSimulator = inputSimulator;
         _windowCapture = windowCapture;
         Dispatcher = dispatcher ?? UiaDispatcher.Shared;
@@ -549,7 +550,7 @@ public sealed class ToolService
         var result = Refusable(window, () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, window));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, window, includeSnapshot,
-            target: result.Method == "SendInput" ? target : null, submitted: result.Submitted);
+            target: result.Method == "SendInput" ? target : null, submitted: result.Submitted, verified: result.Verified);
     }
 
     public object SetValue(string refValue, string value, bool includeSnapshot, bool allowSelf = false)
@@ -991,13 +992,15 @@ public sealed class ToolService
 
     /// <param name="window">The window of the ref, else the one that got the input. <c>snapshotDelta</c> shows it.</param>
     private object BuildActionResponse(string method, nint window, bool includeSnapshot, bool includeMethod = true,
-        object? target = null, bool? submitted = null)
+        object? target = null, bool? submitted = null, bool? verified = null)
     {
         var response = new Dictionary<string, object?> { ["ok"] = true };
         if (includeMethod)
             response["method"] = method;
         if (submitted is not null)
             response["submitted"] = submitted;
+        if (verified is not null)
+            response["verified"] = verified;
         if (target is not null)
             response["target"] = target;
 

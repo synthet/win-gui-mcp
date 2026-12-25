@@ -41,7 +41,7 @@ public class CursorOverlayTests
         session.RefTable.Add(Entry("w1e3", default));
         var windows = new WindowEnumerator();
         var input = new InputSimulator(_ => 1);
-        return new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(),
+        return new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture(),
             protectedWindows: protectedWindows, indicator: indicator) { WindowArea = _ => WindowRect };
     }
 

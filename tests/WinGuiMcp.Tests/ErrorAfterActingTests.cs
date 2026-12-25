@@ -141,7 +141,7 @@ public sealed class ErrorAfterActingTests : IDisposable
         using var worker = new UiaDispatcher();
         var windows = new WindowEnumerator();
         var input = new InputSimulator(_ => 1) { Foreground = () => edit.Handle };
-        var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
+        var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture())
         {
             Foreground = () => edit.Handle,
             WindowUnder = (_, _) => edit.Handle

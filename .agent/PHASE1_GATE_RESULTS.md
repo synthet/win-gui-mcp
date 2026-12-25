@@ -111,7 +111,7 @@ Six tests, once, on `d92b805`: **5 passed, 1 failed.** The changed save test pas
 
 ### Before the next run
 
-1. Make `type_text` reliable when the application is slow. A fixed pause is not enough, see the second run.
+1. Make `type_text` reliable when the application is slow. A fixed pause is not enough, see the second run. Since then `type_text` reads the field after typing and fails with `TextMismatch` instead of reporting success ([tools.md](../docs/tools.md#type_text)); it notices the fault but does not prevent it, so a gate test can still fail because of it.
 2. Decide whether `launch_app` or `focus_window` should wait until a new Notepad window takes keys; the first letter can be lost.
 3. Decide whether `launch_app` should wait until Calculator's frame holds the app.
 4. Run all the gate tests again, and do not use the PC meanwhile. First save and close everything in Notepad, Calculator and Explorer, and turn off session restore in Notepad ([LESSONS_LEARNED.md](../docs/LESSONS_LEARNED.md)); other desktop tests also open Notepad without checking for text in it, and `ProtectedWindowsGateTests` replaces all the text in its editor.
