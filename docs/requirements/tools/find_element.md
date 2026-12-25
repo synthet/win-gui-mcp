@@ -54,7 +54,7 @@ Schema: [tools.md#find_element](../../tools.md#find_element).
 **Acceptance criteria:**
 - [ ] A text box is found by the text typed into it.
 
-**Verification:** `(manual)` Fill the text box of the WinForms sample, then `find_element` with `by: text` and that text.
+**Verification:** `(manual)` Fill the text box of the WinForms sample, take a new `snapshot`, then `find_element` with `by: text` and that text.
 
 **Out of scope:** OCR text match (Phase 3).
 
