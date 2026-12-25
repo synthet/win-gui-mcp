@@ -144,10 +144,10 @@ The owner did this check on the same PC with the installed build of `a8ecb3a`. T
 | `TR-P1-GATE-Settings-003` toggle a control | **Pass.** Transparency effects, with `TogglePattern` |
 | `TR-P1-GATE-Settings-004` see the new state | **Pass.** `On` became `Off` in the next snapshot, and `On` again after switching it back |
 
-- One click was refused with `ElementNotEnabled`, 30 s after the first switch: Windows reported that element as disabled, so nothing was clicked. Why is not known; Settings may have rebuilt the page after the snapshot. With a new snapshot the same step worked.
-- `launch_app` took 10.3 s, because Settings was already running. The server first waits the full `waitForWindowMs` for a new window and only then returns one that was already open. This is the documented behaviour.
+- One click was refused with `ElementNotEnabled` (from the console output; the log only has `ok: false`), 30 s after the first switch: Windows reported that element as disabled, so nothing was clicked. Why is not known; Settings may have rebuilt the page after the snapshot. With a new snapshot the same step worked.
+- `launch_app` took 10.3 s, most likely because Settings was already running. The server first waits the full `waitForWindowMs` for a new window and only then returns one that was already open. This is the documented behaviour.
 
-### Before the gate can pass
+### What the gate still needed
 
 1. Done: where the field can be read, `type_text` waits up to half a second for each character to show (#76), and reports `TextMismatch` if the text is still wrong (#73). An application that is busy for more than half a second can still garble text.
 2. Done: `launch_app` returns a new window once it is ready (#78). This covers the first letter in Notepad.
