@@ -51,7 +51,7 @@ Schema: [tools.md#launch_app](../../tools.md#launch_app).
 
 **Acceptance criteria:**
 - [ ] An empty or cloaked app frame is not returned before the limit.
-- [ ] A window that becomes a child of a frame is not returned; the frame is.
+- [ ] Before the limit, a window that becomes a child of a frame is not returned; the frame is.
 - [ ] A window that never gets the focus is still returned, not `Timeout`.
 
 **Verification:** `LaunchReadyTests` (headless); `(manual)` type into Notepad and take a snapshot of Calculator straight after `launch_app`.

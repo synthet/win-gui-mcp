@@ -64,6 +64,16 @@ public sealed class LaunchReadyTests
         Assert.Equal(3000, Wait(10000, expectFrame: true, (Window, Usable)).Ms); // no frame after all
     }
 
+    [Theory]
+    [InlineData("calc.exe", true)]
+    [InlineData("calc", true)]
+    [InlineData(@"C:\Windows\System32\CALC.EXE", true)]
+    [InlineData("ms-settings:display", true)]
+    [InlineData("notepad.exe", false)]
+    [InlineData("calculator-tool.exe", false)]
+    [InlineData(null, false)]
+    public void OnlyCalculatorAndSettings_RunInAFrame(string? path, bool expected) => Assert.Equal(expected, RunsInFrame(path));
+
     [Fact]
     public void ACloakedWindow_IsNotReady() =>
         Assert.Equal(300, Wait(10000, (Window, Usable with { IsCloaked = true }), (Window, Usable with { IsCloaked = true }), (Window, Usable)).Ms);

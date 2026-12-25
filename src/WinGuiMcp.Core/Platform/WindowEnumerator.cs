@@ -235,7 +235,7 @@ public sealed class WindowEnumerator
             try
             {
                 if (processId > 0 &&
-                    !PreferProcessDiscovery(path) &&
+                    !RunsInFrame(path) &&
                     process is not null &&
                     !process.HasExited &&
                     process.MainWindowHandle != IntPtr.Zero &&
@@ -262,7 +262,7 @@ public sealed class WindowEnumerator
 
         var clock = Stopwatch.StartNew();
         var launched = WaitForLaunchedWindow(FindNew, handle => DescribeLaunch(handle), () => clock.ElapsedMilliseconds, Thread.Sleep, waitForWindowMs,
-            expectFrame: IsCalculatorPath(path) || IsSettingsPath(path));
+            expectFrame: RunsInFrame(path));
         if (launched is not null)
             return launched;
 
@@ -281,7 +281,7 @@ public sealed class WindowEnumerator
     internal readonly record struct LaunchState(bool IsRoot, bool IsCloaked, bool IsFrame, bool HoldsApp, bool IsForeground, nint Focus);
 
     /// <summary>
-    /// Waits for a new window and then until it takes input: an app frame has to hold its app, and a window in the
+    /// Waits for a new window and then until it is ready: an app frame has to hold its app, and a window in the
     /// foreground needs the focus on the same control in two checks in a row. A window in the background gets
     /// <see cref="BackgroundWaitMs"/> to come to the front. The window is looked up again each time, because Calculator's
     /// own window moves into a frame. After <see cref="ReadyWaitMs"/>, or at the end of <paramref name="waitMs"/>, the
@@ -480,7 +480,7 @@ public sealed class WindowEnumerator
                 return ToLaunchResult(byProcess);
         }
 
-        if (IsCalculatorPath(path) || IsSettingsPath(path))
+        if (RunsInFrame(path))
         {
             var app = IsSettingsPath(path) ? "SystemSettings" : "Calc";
             // A frame that has just opened may not hold its app's window yet.
@@ -517,18 +517,6 @@ public sealed class WindowEnumerator
             expected = "CalculatorApp";
 
         return processName.Equals(expected, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool PreferProcessDiscovery(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return false;
-
-        if (path.StartsWith("ms-settings", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        var exe = Path.GetFileName(path);
-        return exe.Equals("calc.exe", StringComparison.OrdinalIgnoreCase);
     }
 
     private static LaunchResult ToLaunchResult(WindowInfo window) =>
@@ -578,7 +566,10 @@ public sealed class WindowEnumerator
 
     private static bool IsCalculatorPath(string? path) =>
         !string.IsNullOrWhiteSpace(path) &&
-        Path.GetFileName(path).Equals("calc.exe", StringComparison.OrdinalIgnoreCase);
+        Path.GetFileNameWithoutExtension(path).Equals("calc", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The app is a guest in an app frame window, which the launched process does not own.</summary>
+    internal static bool RunsInFrame(string? path) => IsCalculatorPath(path) || IsSettingsPath(path);
 
     private static bool IsWindowsTerminalPath(string? path) =>
         !string.IsNullOrWhiteSpace(path) &&
