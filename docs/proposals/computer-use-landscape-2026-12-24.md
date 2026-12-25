@@ -91,6 +91,6 @@ This repository is MIT. HCU, Cua's default driver and Windows-MCP are MIT: code 
 
 ## 7. Open questions for the owner
 
-1. Which gaps from section 2 should be fixed before the gate rerun?
+1. Which gaps from section 2 should be fixed before the gate rerun? *Settled: the gate passed on 2026-12-25, and section 2 says what was fixed and what is still open.*
 2. Should the server pause while the user is using the mouse or keyboard? That is softer than blocking input, but needs a way to notice the user.
 3. Do features 1 and 4 get one ADR each? This proposal recommends it, because both change what every tool returns or accepts.

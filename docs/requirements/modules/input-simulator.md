@@ -73,7 +73,7 @@
 
 **Acceptance criteria:**
 - [ ] Point clicks work in physical pixels.
-- [ ] With `handle`, point `click`, `scroll` and `drag` send nothing unless that window holds the foreground (`FocusFailed`, ADR-0002) and is the one at the (start) point (`VisibilityMismatch`).
+- [ ] With `handle`, point `click`, `scroll` and `drag` send nothing unless that window holds the foreground (`FocusFailed`, ADR-0002) and is the one at the (start) point, or owns the popup there (`VisibilityMismatch`).
 - [ ] Gate docs forbid point-only flows.
 
 **Verification:** `(manual)` Debug click at known coordinate.

@@ -217,6 +217,36 @@ public sealed class RepeatedInputTests : IDisposable
         Assert.Equal(0, posted);
     }
 
+    /// <summary>For example an elevated window: nothing is sent, whatever the input is.</summary>
+    [Theory]
+    [InlineData("click")]
+    [InlineData("move")]
+    [InlineData("drag")]
+    [InlineData("wheel")]
+    [InlineData("text")]
+    [InlineData("hotkey")]
+    public void AWindowThatMayNotGetInput_GetsNone(string kind)
+    {
+        var sent = 0;
+        var input = new InputSimulator(_ => { sent++; return 1; }) { CheckTarget = _ => throw new ToolException(ErrorCodes.UIPIBlocked, "elevated") };
+
+        var error = Assert.Throws<ToolException>(() =>
+        {
+            switch (kind)
+            {
+                case "click": input.ClickAt(5, 5, "left", 1); break;
+                case "move": input.MoveTo(5, 5); break;
+                case "drag": input.Drag(5, 5, 6, 6); break;
+                case "wheel": input.ScrollWheel(5, 5, "down", 1); break;
+                case "text": input.TypeUnicode("a"); break;
+                default: input.SendHotkey("Ctrl+A"); break;
+            }
+        });
+
+        Assert.Equal(ErrorCodes.UIPIBlocked, error.Error.Code);
+        Assert.Equal(0, sent);
+    }
+
     [Fact]
     public void CloseWindow_AfterAnotherError_WaitsForTheWindowToGo()
     {
