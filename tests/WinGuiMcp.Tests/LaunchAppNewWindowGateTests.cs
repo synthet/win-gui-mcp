@@ -64,7 +64,7 @@ public class LaunchAppNewWindowGateTests(ITestOutputHelper output)
             launchedApp.TrackHandle(handle);
 
         // Calculator's own window starts as a top-level window and then moves into the frame, so look at its root.
-        // launch_app can return the frame before the app is inside it.
+        // launch_app waits only a limited time for the app to be inside the frame.
         var root = 0;
         WindowInfo? window = null;
         string? hosted = null;
