@@ -170,21 +170,24 @@ public sealed class InputSimulator
         var receiver = window ?? foreground();
         SendEach(text.Length, i =>
         {
-            var current = foreground();
-            if (current != receiver)
-            {
-                throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
-                    new Dictionary<string, object?>
-                    {
-                        ["handle"] = (int)receiver,
-                        ["sentCount"] = i,
-                        ["foregroundHwnd"] = (int)current,
-                        ["foregroundTitle"] = current == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(current)
-                    });
-            }
-
+            ThrowIfNotInFront(receiver, foreground(), i);
             send(text[i]);
         });
+    }
+
+    private static void ThrowIfNotInFront(nint receiver, nint current, int sent)
+    {
+        if (current == receiver)
+            return;
+
+        throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
+            new Dictionary<string, object?>
+            {
+                ["handle"] = (int)receiver,
+                ["sentCount"] = sent,
+                ["foregroundHwnd"] = (int)current,
+                ["foregroundTitle"] = current == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(current)
+            });
     }
 
     /// <summary>Runs <paramref name="send"/> for 0 to <paramref name="count"/> - 1. An error after the first one says that input was already sent.</summary>
@@ -248,8 +251,10 @@ public sealed class InputSimulator
 
     public void SendEnter() => SendHotkey("enter");
 
-    public void SelectAll()
+    /// <summary>Sends Ctrl+A, only while <paramref name="window"/> holds the foreground.</summary>
+    public void SelectAll(nint window)
     {
+        ThrowIfNotInFront(window, Foreground(), 0);
         SendHotkey("ctrl+a");
         Pause(); // the text follows
     }

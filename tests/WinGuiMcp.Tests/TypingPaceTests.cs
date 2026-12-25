@@ -1,7 +1,12 @@
 using System.Diagnostics;
+using FlaUI.UIA3;
 using WinGuiMcp.Action;
+using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
+using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
+using WinGuiMcp.Session;
+using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
 
@@ -60,6 +65,44 @@ public sealed class TypingPaceTests
 
         Assert.Equal(2, sent);
         Assert.False(result.Submitted);
+    }
+
+    /// <summary>The element had the focus, then another window came up during the pause after Ctrl+A.</summary>
+    [Fact]
+    public void WithARef_NoTextGoesToAWindowThatCameUpAfterCtrlA()
+    {
+        UiaWarmUp.Once();
+        using var automation = new UIA3Automation();
+        var sent = 0;
+        var input = new InputSimulator(_ => { sent++; return 1; }) { Foreground = () => sent < 1 ? Target : Thief, Pause = () => { } };
+        var executor = new PatternExecutor(input, new WindowEnumerator()) { HasFocus = _ => true, BringToFront = _ => { } };
+
+        var ex = Assert.Throws<ToolException>(() =>
+            executor.TypeText(new RepeatedInputTests.FakeElement().Entry(automation), "abc", clearFirst: true, submit: true, "keyboard"));
+
+        Assert.Equal(ErrorCodes.FocusFailed, ex.Error.Code);
+        Assert.Equal(1, sent); // Ctrl+A only
+        Assert.True(ex.Error.Details!["outcomeUnknown"] is true);
+    }
+
+    /// <summary>The window that was checked for protection is the one that gets the keys.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithoutATarget_NothingGoesToAWindowThatWasNotChecked(bool clearFirst)
+    {
+        var sent = 0;
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(_ => { sent++; return 1; }) { Foreground = () => Thief, Pause = () => { } };
+        var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
+        {
+            Foreground = () => Target
+        };
+
+        var ex = Assert.Throws<ToolException>(() => tools.TypeText("abc", null, clearFirst, submit: false, includeSnapshot: false));
+
+        Assert.Equal(ErrorCodes.FocusFailed, ex.Error.Code);
+        Assert.Equal(0, sent);
     }
 
     [Fact]

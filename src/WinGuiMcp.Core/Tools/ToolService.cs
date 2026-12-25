@@ -546,7 +546,7 @@ public sealed class ToolService
 
         var target = KeyboardTarget(window);
         Indicate(entry, window);
-        var result = Refusable(window, () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, handle));
+        var result = Refusable(window, () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, window));
         _session.TouchActivity();
         return BuildActionResponse(result.Method, window, includeSnapshot,
             target: result.Method == "SendInput" ? target : null, submitted: result.Submitted);
