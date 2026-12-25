@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
+using WinGuiMcp.Platform;
 using WinGuiMcp.Session;
 using WinGuiMcp.Tools;
 
@@ -66,6 +67,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
     public async Task<StepResult> ExecuteAsync(StepInvocation step, CancellationToken ct)
     {
         var descriptor = Describe(step.Name)!;
+        var refused = false;
         try
         {
             if (!descriptor.ReadOnly && !step.DryRun)
@@ -74,12 +76,13 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
             if (ToolCatalogRegistry.ResolveToolAndArguments(step.Name, null).ResolvedTool == "screenshot" && step.Args["outputPath"]?.ToString() is { } outputPath)
                 return StepResult.Success(await _tools.Dispatcher.InvokeAsync(() => CaptureToFile(step, outputPath), ct).ConfigureAwait(false));
 
-            var result = await ToolCatalogRegistry.ExecuteToolAsync(_tools, step.Name, step.Args, step.DryRun, ct, scenarioStep: true).ConfigureAwait(false);
+            var result = await ToolCatalogRegistry.ExecuteToolAsync(_tools, step.Name, step.Args, step.DryRun, ct, scenarioStep: true,
+                checkTarget: descriptor.ReadOnly || step.DryRun ? null : CheckAtInput).ConfigureAwait(false);
             return StepResult.Success(JsonNode.Parse(ToolResponse.Serialize(result)));
         }
         catch (ToolException ex)
         {
-            return StepResult.Failure(ex.Error.Code, ex.Error.Message, ex.Error.Details is null ? null : JsonNode.Parse(ToolResponse.Serialize(ex.Error.Details)));
+            return StepResult.Failure(ex.Error.Code, ex.Error.Message, ex.Error.Details is null ? null : JsonNode.Parse(ToolResponse.Serialize(ex.Error.Details)), guard: refused);
         }
         catch (ScenarioException ex)
         {
@@ -89,8 +92,27 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         {
             return StepResult.Failure(ErrorCodes.InternalError, $"{ex.GetType().Name}: {ex.Message}");
         }
+
+        // A tool error, so that the tool adds what it had sent before.
+        void CheckAtInput(nint window)
+        {
+            var root = NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT);
+            try
+            {
+                TargetGuard.EnsureWindowAllowed(step.Target, OwnerOf(root != 0 ? root : window), step.Name);
+            }
+            catch (ScenarioException ex)
+            {
+                refused = true;
+                throw new ToolException(ex.Code, ex.Message, new Dictionary<string, object?> { ["handle"] = (int)window });
+            }
+        }
     }
 
+    /// <summary>
+    /// Stops a step before it starts. <see cref="ExecuteAsync"/> checks again at the input, because the step may wait for its
+    /// turn and another window can come to the front meanwhile.
+    /// </summary>
     private void Guard(StepInvocation step)
     {
         // What the dispatcher will act on: any other reading of the step would leave an alias unchecked.

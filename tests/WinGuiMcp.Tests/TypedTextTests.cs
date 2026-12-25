@@ -358,6 +358,7 @@ public sealed class TypedTextTests
             File.WriteAllText(file, $"scenario: type\ntarget: {{ processes: [notepad.exe] }}\nsteps:\n  - type_text: {{ text: '{Typed}' }}\n    retry: {{ attempts: 3, backoffMs: [1, 1] }}\n");
             var engine = new ScenarioEngine([new WinGuiToolStepProvider(tools, new SnapshotSession(new SystemClock()), new WindowCapture())
                 {
+                    OwnerOf = window => new WindowOwner((int)window, 1, "notepad.exe", "Notepad", "Test"),
                     ForegroundOwner = () => new WindowOwner(1, 1, "notepad.exe", "Notepad", "Test")
                 }],
                 new ScenarioEngineOptions { RunsDir = Path.Combine(dir, "runs") });

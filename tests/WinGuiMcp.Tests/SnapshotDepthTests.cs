@@ -172,7 +172,8 @@ public sealed class SnapshotDepthTests : IDisposable
     [Fact]
     public async Task AScenario_CanSaveTheResultOfAnActionOnADeepWindow()
     {
-        var provider = new WinGuiToolStepProvider(_tools, _session, new WindowCapture()) { ForegroundOwner = () => new WindowOwner(Window, 1, "allowed.exe", "Test", "Test") };
+        var allowed = new WindowOwner(Window, 1, "allowed.exe", "Test", "Test");
+        var provider = new WinGuiToolStepProvider(_tools, _session, new WindowCapture()) { OwnerOf = _ => allowed, ForegroundOwner = () => allowed };
         var engine = new ScenarioEngine([provider], new ScenarioEngineOptions { RunsDir = System.IO.Path.Combine(_dir, "runs") });
         var file = System.IO.Path.Combine(_dir, "deep.scenario.yaml");
         File.WriteAllText(file, """

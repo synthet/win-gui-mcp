@@ -59,6 +59,21 @@ public sealed class ToolService
     {
         UiaCall.SetTarget(target);
         _protectedWindows.Check(target, allowSelf, tool);
+        _checkTarget?.Invoke(target);
+    }
+
+    [ThreadStatic] private static Action<nint>? _checkTarget;
+
+    /// <summary>
+    /// Runs a tool that must also pass <paramref name="check"/> for every window it is about to act on, looked up right
+    /// before the action. Only for this call: another one runs without it.
+    /// </summary>
+    internal static T WithTargetCheck<T>(Action<nint>? check, Func<T> action)
+    {
+        var previous = _checkTarget;
+        _checkTarget = check;
+        try { return action(); }
+        finally { _checkTarget = previous; }
     }
 
     // Replaced by tests, which have no window.

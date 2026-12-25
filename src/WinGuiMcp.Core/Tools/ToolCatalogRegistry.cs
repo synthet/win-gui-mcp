@@ -475,7 +475,8 @@ public static class ToolCatalogRegistry
         JsonObject? arguments = null,
         bool dryRun = false,
         CancellationToken ct = default,
-        bool scenarioStep = false)
+        bool scenarioStep = false,
+        Action<nint>? checkTarget = null)
     {
         if (string.IsNullOrWhiteSpace(tool))
             throw new ToolException(ErrorCodes.InvalidArgument, "Argument 'tool' is required.");
@@ -533,7 +534,7 @@ public static class ToolCatalogRegistry
         if (descriptor.Name is "list_windows" or "get_active_modal")
             return await Task.Run(() => DispatchSync(tools, descriptor.Name, normArgs));
 
-        return await tools.Dispatcher.InvokeAsync(() => DispatchSync(tools, descriptor.Name, normArgs));
+        return await tools.Dispatcher.InvokeAsync(() => ToolService.WithTargetCheck(checkTarget, () => DispatchSync(tools, descriptor.Name, normArgs)));
     }
 
     private static object DispatchSync(ToolService tools, string name, JsonObject args) => name switch

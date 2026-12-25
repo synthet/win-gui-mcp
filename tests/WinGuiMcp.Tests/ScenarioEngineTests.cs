@@ -496,6 +496,128 @@ public sealed class ScenarioEngineTests : IDisposable
         Assert.Contains("Secret param 'token'", noSecret.Message);
     }
 
+    /// <summary>The receipt is JSON, so a secret may not be cut out of a number, a true or the marks around a text.</summary>
+    [Theory]
+    [InlineData("123", "number")] // also part of a longer number
+    [InlineData("true", "string")]
+    [InlineData("null", "string")]
+    [InlineData("\":\"", "string")]
+    [InlineData("4711", "number")]
+    public async Task ASecretThatLooksLikeJson_LeavesTheReceiptReadable(string secret, string type)
+    {
+        var doc = Write("odd-secret", $$"""
+            scenario: odd-secret
+            params:
+              token: { type: {{type}}, secret: true, required: true }
+            steps:
+              - fake.echo: { handle: 9912345, ok: true, nothing: null, exact: "${params.token}", text: "a ${params.token} b" }
+                save: { all: $ }
+              - checkpoint: go?
+            """);
+
+        var outcome = await Run(doc, p: new() { ["token"] = type == "number" ? int.Parse(secret) : secret });
+
+        Assert.True(outcome.Status == ScenarioStatus.Paused, outcome.ErrorMessage);
+        var receipt = JsonNode.Parse(File.ReadAllText(outcome.ReceiptPath!))!;
+        foreach (var shown in new[] { receipt["steps"]![0]!["args"]!, receipt["steps"]![0]!["output"]!, receipt["vars"]!["all"]!, outcome.Vars["all"]! })
+        {
+            Assert.Equal(9912345, (double)shown["handle"]!); // the caller may need it, and it is not the secret
+            Assert.True((bool)shown["ok"]!);
+            Assert.Null(shown["nothing"]);
+            Assert.Equal("***", (string)shown["exact"]!);
+            Assert.Equal("a *** b", (string)shown["text"]!);
+        }
+    }
+
+    /// <summary>JSON writes these characters in another way, so a search in its text does not find them.</summary>
+    [Theory]
+    [InlineData("pa\"ss")]
+    [InlineData("pa\\ss")]
+    [InlineData("pa+ss&<")]
+    [InlineData("пароль")]
+    public async Task ASecretThatJsonEscapes_IsRedacted(string secret)
+    {
+        var doc = Write("escaped", """
+            scenario: escaped
+            params:
+              token: { type: string, secret: true, required: true }
+            steps:
+              - fake.echo: { auth: "Bearer ${params.token}" }
+                save: { sent: $.auth }
+            """);
+
+        var outcome = await Run(doc, p: new() { ["token"] = secret });
+
+        var receipt = JsonNode.Parse(File.ReadAllText(outcome.ReceiptPath!))!;
+        Assert.Equal("Bearer ***", (string)receipt["steps"]![0]!["args"]!["auth"]!);
+        Assert.Equal("Bearer ***", (string)receipt["steps"]![0]!["output"]!["auth"]!);
+        Assert.Equal("Bearer ***", (string)outcome.Vars["sent"]!);
+    }
+
+    [Fact]
+    public async Task ASecretInsideAnotherOne_LeavesNoRest()
+    {
+        var doc = Write("two-secrets", """
+            scenario: two-secrets
+            params:
+              short: { type: string, secret: true, required: true }
+              long: { type: string, secret: true, required: true }
+            steps:
+              - set: { x: "${params.long}" }
+            """);
+
+        Assert.Equal("***", (string)(await Run(doc, p: new() { ["short"] = "abc", ["long"] = "abcdef" })).Vars["x"]!);
+    }
+
+    /// <summary>JSON readers stop at 64 levels. The steps have been carried out, so the run must not end with an error because of that.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeeplyNestedResult_IsCutInTheReceiptAndTheAnswer(bool pause)
+    {
+        const int levels = 50;
+        var doc = Write("deep", $$"""
+            scenario: deep
+            steps:
+              - fake.echo: {{string.Concat(Enumerable.Repeat("{ a: ", levels))}}1{{string.Concat(Enumerable.Repeat(" }", levels))}}
+                id: first
+              - set: { x: "${steps}" }
+              - set: { x: { b: { c: { d: { e: { f: "${x}" } } } } } }
+              - set: { x: { b: { c: { d: { e: { f: "${x}" } } } } } }
+              - set: { x: { b: { c: { d: { e: { f: "${x}" } } } } } }
+              - fake.echo: { again: "${x}" }
+            {{(pause ? "  - checkpoint: go?" : "")}}
+              - set: { inside: "${x.b.c.d.e.f.b.c.d.e.f.b.c.d.e.f.first.output.{{string.Join('.', Enumerable.Repeat("a", levels))}}}" }
+              - set: { short: 5 }
+            """);
+
+        var outcome = await Run(doc);
+        if (pause)
+        {
+            Assert.Equal(ScenarioStatus.Paused, outcome.Status);
+            AssertReadable(outcome);
+            outcome = await _engine.ResumeAsync(outcome.ResumeToken!, true, null, CancellationToken.None);
+        }
+
+        Assert.True(outcome.Status == ScenarioStatus.Passed, outcome.ErrorMessage);
+        AssertReadable(outcome);
+        Assert.Equal(5, (double)outcome.Vars["short"]!);
+        Assert.Equal(1, (double)outcome.Vars["inside"]!); // the run itself still has the whole value
+    }
+
+    /// <summary>With the usual limit of 64 levels, as a client does. The two levels around the answer are those of the MCP message.</summary>
+    private static void AssertReadable(RunOutcome outcome)
+    {
+        var receipt = File.ReadAllText(outcome.ReceiptPath!);
+        Assert.Contains("nested too deep", (string)Deepest(JsonNode.Parse(receipt)!["vars"]!["x"]!)!);
+        Assert.Contains("nested too deep", (string)Deepest(JsonNode.Parse(receipt)!["steps"]![5]!["args"]!)!);
+        Assert.Contains("nested too deep", (string)Deepest(JsonNode.Parse(receipt)!["steps"]![5]!["output"]!)!);
+        var answer = $$$"""{"result":{"structuredContent":{{{WinGuiMcp.Common.ToolResponse.Serialize(ScenarioCommands.Shape(outcome))}}}}}""";
+        Assert.Contains("nested too deep", (string)Deepest(JsonNode.Parse(answer)!["result"]!["structuredContent"]!["vars"]!["x"]!)!);
+    }
+
+    private static JsonNode? Deepest(JsonNode node) => node is JsonObject o ? Deepest(o.Last().Value!) : node;
+
     [Fact]
     public async Task UnknownStepOrParam_IsInvalidBeforeAnythingRuns()
     {
