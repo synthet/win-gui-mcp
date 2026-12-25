@@ -954,7 +954,7 @@ public sealed class ToolService
         }
 
         var match = root.FindAllDescendants().FirstOrDefault(e =>
-            SafeProbe(() => e.Patterns.Value.IsSupported && e.Patterns.Value.Pattern.Value.Value == target) ||
+            SafeProbe(() => HasValue(e, target)) ||
             SafeProbe(() => e.Name == target));
 
         if (match is not null)
@@ -965,6 +965,9 @@ public sealed class ToolService
 
         return null;
     }
+
+    internal static bool HasValue(FlaUI.Core.AutomationElements.AutomationElement element, string value) =>
+        element.Patterns.Value.IsSupported && element.Patterns.Value.Pattern.Value.Value == value;
 
     private static bool SafeProbe(Func<bool> probe)
     {
