@@ -69,8 +69,9 @@ public sealed class UiaSnapshotBuilder : IDisposable
         {
             AutomationElementMode = AutomationElementMode.Full, // actions use the elements later, without the cache
             TreeScope = TreeScope.Element,
-            // As without a cache. FlaUI's default also returns elements that are not controls.
-            TreeFilter = new PropertyCondition(Automation.PropertyLibrary.Element.IsControlElement, true)
+            // The same as UIA uses without a cache. FlaUI's default also returns elements that are not controls. "Is a control"
+            // instead of "is not a non-control" would silently leave out a child that cannot say.
+            TreeFilter = new NotCondition(new PropertyCondition(Automation.PropertyLibrary.Element.IsControlElement, false))
         };
 
         cr.Add(Automation.PropertyLibrary.Element.BoundingRectangle);
