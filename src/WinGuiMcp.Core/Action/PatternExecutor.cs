@@ -513,8 +513,8 @@ public sealed class PatternExecutor
             top = TopWindowAt(x, y);
             if (top != 0 && (top == window || top == (own ??= WindowOf(entry.Element))))
                 return;
-            if (top != 0 && top != asked && IsInPopup(entry, asked = top, x, y))
-                return;
+            if (top != 0 && top != asked && IsInPopup(entry, asked = top, x, y) && TopWindowAt(x, y) == top)
+                return; // still on top after the question, which takes a while
             if (waited >= 200)
                 break;
             Thread.Sleep(50); // the order may still be settling after the focus change
@@ -555,10 +555,11 @@ public sealed class PatternExecutor
     {
         try
         {
-            // Do not ask another application, which may hang. What is larger than the popup is under it, not in it.
+            // Do not ask another application, which may hang. What sticks out of the popup is under it, not in it.
             NativeMethods.GetWindowThreadProcessId(popup, out var pid);
             if (pid == 0 || !entry.Element.Properties.ProcessId.TryGetValue(out var elementPid) || elementPid != (int)pid
-                || !NativeMethods.GetWindowRect(popup, out var frame) || entry.Bbox.Width > frame.Width || entry.Bbox.Height > frame.Height)
+                || !NativeMethods.GetWindowRect(popup, out var frame) || !entry.Element.Properties.BoundingRectangle.TryGetValue(out var box)
+                || box.Left < frame.Left - 2 || box.Top < frame.Top - 2 || box.Right > frame.Right + 2 || box.Bottom > frame.Bottom + 2) // 2 px for rounding
                 return false;
 
             var automation = entry.Element.Automation;
@@ -567,6 +568,9 @@ public sealed class PatternExecutor
             var twin = false;
             for (var depth = 0; current is not null && depth < 64; depth++)
             {
+                // An item can lead out of the popup to its combo box and what is around that. The popup only covers those.
+                if (current.Properties.ControlType.ValueOrDefault == ControlType.ComboBox)
+                    return false;
                 if (automation.Compare(current, entry.Element))
                     return true;
                 // The edge of a window. Go no further: UIA lists a dialog under its owner, but the dialog does not show
