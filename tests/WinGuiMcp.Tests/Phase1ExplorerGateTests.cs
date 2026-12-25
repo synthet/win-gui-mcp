@@ -55,7 +55,7 @@ public class Phase1ExplorerGateTests
             GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("f2", handle, includeSnapshot: false));
 
             // Without this check the name could go into the search box, or open the file.
-            if (!GateTestHelpers.WaitUntil(() => GateTestHelpers.IsEditingText(originalBase), 5000))
+            if (!GateTestHelpers.WaitUntil(() => GateTestHelpers.FocusedField()?.Text.StartsWith(originalBase, StringComparison.OrdinalIgnoreCase) == true, 5000))
                 GateTestHelpers.Fail(tools.Service, handle, "explorer-not-renaming", "F2 did not start renaming the file.");
             GateTestHelpers.AssertResponseOk(tools.Service.TypeText(
                 GateTestHelpers.NameToType(file.Name, originalName, renamedName), null, clearFirst: true, submit: true, includeSnapshot: false, handle: handle));

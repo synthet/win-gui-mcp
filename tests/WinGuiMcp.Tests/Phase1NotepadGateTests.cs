@@ -73,27 +73,33 @@ public class Phase1NotepadGateTests
         const string content = "WinGuiMcp save gate content";
         var tempDir = GateTestHelpers.CreateTempGateDirectory();
         var filePath = Path.Combine(tempDir, "gate-notepad.txt");
-        // Notepad's dialog starts in the folder of the open file. Without one it starts in the folder the user saved to last,
-        // and a name that the dialog ignores would put a file there.
-        var openedPath = Path.Combine(tempDir, "gate-opened.txt");
-        File.WriteAllText(openedPath, "");
 
         try
         {
             using var tools = TestServiceFactoryExtensions.CreateDisposable();
             using var launchedApp = new LaunchedAppScope();
 
-            var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe", $"\"{openedPath}\"");
+            var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
             GateTestHelpers.TryFocus(tools.Service, handle);
 
             var editor = GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
             GateTestHelpers.AssertResponseOk(tools.Service.TypeText(content, editor, clearFirst: false, submit: false, includeSnapshot: false));
             var dialog = GateTestHelpers.OpenSaveDialog(tools.Service, launchedApp, handle);
 
-            // No Enter after the name: it would close the dialog before the button is clicked.
+            // The dialog starts in the folder the user saved to last. Go to the test's own folder and save only once the dialog
+            // shows it: if the dialog ignores the name, it saves under the name it suggests, in the folder it shows.
+            GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("ctrl+l", dialog, includeSnapshot: false));
+            // The file name field has the keyboard before that. Text and Enter there could save into the user's folder.
+            Assert.True(GateTestHelpers.WaitUntil(() => GateTestHelpers.FocusedField() is { } field && field.Id != GateTestHelpers.FileNameFieldId, 3000),
+                "The address bar did not open.");
+            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(tempDir, null, clearFirst: true, submit: true, includeSnapshot: false, handle: dialog));
+            GateTestHelpers.WaitFor(tools.Service, dialog, "name", "gate-marker", "contains", "ListItem");
+
+            // Typed, not set_value: the dialog shows a name that was set, but saves under the one it suggested. No Enter after
+            // the name: it would close the dialog before the button is clicked.
             var fileName = GateTestHelpers.FileNameField(tools.Service, dialog);
-            GateTestHelpers.AssertResponseOk(tools.Service.SetValue(fileName.Ref, filePath, includeSnapshot: false));
-            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialog, "notepad-after-set-filename");
+            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(filePath, fileName.Ref, clearFirst: true, submit: false, includeSnapshot: false, method: "keyboard"));
+            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialog, "notepad-after-filename");
             Assert.Equal(filePath, GateTestHelpers.ReadText(tools.Service, GateTestHelpers.FileNameField(tools.Service, dialog).Ref));
 
             // "1" is the id of the default button (IDOK) in every language; files in the list can have the same id.

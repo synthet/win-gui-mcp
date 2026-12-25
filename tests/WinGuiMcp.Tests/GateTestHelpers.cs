@@ -102,9 +102,9 @@ internal static class GateTestHelpers
     }
 
     /// <summary>Launches an application and fails if launch_app returns a window that was already open: it may hold someone's work.</summary>
-    public static int LaunchNew(ToolService tools, LaunchedAppScope scope, string path, string? arguments = null)
+    public static int LaunchNew(ToolService tools, LaunchedAppScope scope, string path)
     {
-        var launch = tools.LaunchApp(path, null, arguments, 15000);
+        var launch = tools.LaunchApp(path, null, null, 15000);
         using var doc = JsonDocument.Parse(ToolResponse.Serialize(launch));
         Assert.True(doc.RootElement.GetProperty("isNew").GetBoolean(), $"{path} was already open. Close it before the gate run.");
         var handle = ReadHandle(launch);
@@ -153,10 +153,11 @@ internal static class GateTestHelpers
         if (!WaitUntil(() => (editor = FindEditor(tools, handle)) is not null))
             Fail(tools, handle, "notepad-no-editor", "Notepad showed no text editor within 10 s.");
         // Look for the editor again each time: a restored tab can bring its own.
-        if (WaitUntil(() => (editor = FindEditor(tools, handle) ?? editor) is { } now && ReadText(tools, now.Ref).Trim('\r', '\n').Length > 0, 1000))
+        var hasText = WaitUntil(() => (editor = FindEditor(tools, handle)) is not null && ReadText(tools, editor.Ref).Trim('\r', '\n').Length > 0, 1000);
+        if (hasText || editor is null)
         {
             scope.Release(handle);
-            Assert.Fail("Notepad opened with text in it. Save it and close its tabs before the gate run.");
+            Assert.Fail("Notepad opened with text in it, or its editor changed. Save your text and close its tabs before the gate run.");
         }
 
         return editor!.Ref;
@@ -192,20 +193,23 @@ internal static class GateTestHelpers
         return dialog;
     }
 
-    /// <summary>The text field itself. The box around it (FileNameControlHost) takes a value that the dialog may ignore. The address bar has the same id.</summary>
-    public static Found FileNameField(ToolService tools, int dialog) => WaitFor(tools, dialog, "automationId", "1001", role: "Edit");
+    /// <summary>The text field itself, not the box around it (FileNameControlHost). The address bar has the same id.</summary>
+    public static Found FileNameField(ToolService tools, int dialog) => WaitFor(tools, dialog, "automationId", FileNameFieldId, role: "Edit");
+
+    public const string FileNameFieldId = "1001";
 
     /// <summary>What to type for <paramref name="newName"/>: without the extension when Explorer hides it, or the file would get it twice.</summary>
     public static string NameToType(string shownName, string originalName, string newName) =>
         shownName.EndsWith(Path.GetExtension(originalName), StringComparison.OrdinalIgnoreCase) ? newName : Path.GetFileNameWithoutExtension(newName);
 
-    /// <summary>Whether the keyboard is in a text field that holds <paramref name="text"/>, such as the name of a file being renamed.</summary>
-    public static bool IsEditingText(string text)
+    /// <summary>The text field that has the keyboard, such as the name of a file being renamed; null when it is another element.</summary>
+    public static (string Id, string Text)? FocusedField()
     {
         using var automation = new UIA3Automation();
         var focused = automation.FocusedElement();
-        return focused?.Properties.ControlType.ValueOrDefault == ControlType.Edit &&
-               focused.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault?.StartsWith(text, StringComparison.OrdinalIgnoreCase) == true;
+        return focused?.Properties.ControlType.ValueOrDefault == ControlType.Edit
+            ? (focused.Properties.AutomationId.ValueOrDefault ?? "", focused.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault ?? "")
+            : null;
     }
 
     public static void TryFocus(ToolService tools, int handle)
