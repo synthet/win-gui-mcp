@@ -89,7 +89,7 @@ public sealed class ErrorAfterActingTests : IDisposable
     public void TypeText_SaysWhetherItActed_WhereverSendingFails(int failsAt, bool acted)
     {
         var inputs = 0;
-        var executor = new PatternExecutor(new InputSimulator(_ => ++inputs == failsAt ? 0u : 1u), new WindowEnumerator());
+        var executor = new PatternExecutor(new InputSimulator(_ => ++inputs == failsAt ? 0u : 1u) { Foreground = () => Target }, new WindowEnumerator());
         var ex = Assert.Throws<ToolException>(() => executor.TypeText(null, "ab", clearFirst: true, submit: true));
         Assert.Equal(failsAt, inputs);
         Assert.Equal(acted, ex.Error.Details?.GetValueOrDefault("outcomeUnknown") is true);

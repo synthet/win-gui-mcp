@@ -69,6 +69,26 @@ public class UiaDispatcherTests
     }
 
     [Fact]
+    public async Task ACallThatStopsMakingProgress_TimesOut()
+    {
+        using var dispatcher = new UiaDispatcher(TimeSpan.FromMilliseconds(500));
+        using var release = new ManualResetEventSlim();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var error = await TimeOut(dispatcher, () =>
+            {
+                for (var i = 0; i < 8; i++) { Thread.Sleep(100); UiaCall.ReportProgress(); }
+                release.Wait();
+            });
+            Assert.True((bool)error.Error.Details!["outcomeUnknown"]!);
+            Assert.True(watch.ElapsedMilliseconds >= 1200, $"{watch.ElapsedMilliseconds} ms"); // 0.8 s of progress, then the full limit
+            Assert.Equal(2, await dispatcher.InvokeAsync(() => 2));
+        }
+        finally { release.Set(); }
+    }
+
+    [Fact]
     public async Task CallsQueuedBehindATimeout_FailWithoutRunning()
     {
         using var dispatcher = new UiaDispatcher(TimeSpan.FromSeconds(1));

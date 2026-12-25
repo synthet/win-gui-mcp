@@ -94,7 +94,7 @@ public sealed class UiaDispatcher : IDisposable
             {
                 lock (gate) { if (!started) completion.TrySetCanceled(cancellationToken); }
             });
-            using var timer = new Timer(_ =>
+            using var timer = new Timer(self =>
             {
                 lock (_sync) // always before gate
                 {
@@ -107,6 +107,12 @@ public sealed class UiaDispatcher : IDisposable
                                 new Dictionary<string, object?> { ["outcomeUnknown"] = false }));
                             return;
                         }
+                        // Still typing, for example: the full time counts from its last step.
+                        if (_timeout - call.SinceProgress is var left && left > TimeSpan.Zero)
+                        {
+                            ((Timer)self!).Change(left, Timeout.InfiniteTimeSpan);
+                            return;
+                        }
                         // Both at once: a call that returns right now must not let its worker take another one.
                         worker.StuckTarget = call.Target;
                         worker.IsAbandoned = true;
@@ -116,7 +122,8 @@ public sealed class UiaDispatcher : IDisposable
                 }
                 completion.TrySetException(TimedOut(
                     "UIA provider timed out; the native outcome is unknown and the call was not repeated. Inspect the application state before repeating it. Earlier refs are stale: take a new snapshot."));
-            }, null, _timeout, Timeout.InfiniteTimeSpan);
+            });
+            timer.Change(_timeout, Timeout.InfiniteTimeSpan);
             return await completion.Task.ConfigureAwait(false);
         }
     }

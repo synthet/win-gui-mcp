@@ -312,11 +312,12 @@ public sealed class PatternExecutor
         }
 
         // No ref: input goes to the foreground window. The caller guards it, and focuses it when it named a window.
+        var receiver = window ?? _inputSimulator.Foreground();
         if (clearFirst)
             _inputSimulator.SelectAll();
 
-        _inputSimulator.TypeUnicode(text, window);
-        var submitted = submit && (window is null || NativeMethods.GetForegroundWindow() == window.Value);
+        _inputSimulator.TypeUnicode(text, receiver);
+        var submitted = submit && _inputSimulator.Foreground() == receiver;
         if (submitted)
             _inputSimulator.SendEnter();
 

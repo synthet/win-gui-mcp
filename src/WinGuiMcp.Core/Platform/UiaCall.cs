@@ -12,6 +12,7 @@ internal sealed class UiaCall
     [ThreadStatic] private static UiaCall? _current;
     private volatile bool _abandoned;
     private volatile nint _target;
+    private long _progress; // Stopwatch timestamp; 0 before the first report
 
     public bool IsAbandoned => _abandoned;
 
@@ -26,6 +27,20 @@ internal sealed class UiaCall
         if (_current is { } call && window != 0)
             call._target = window;
     }
+
+    /// <summary>
+    /// Says that the current call has just done a step of its own work, so it is not stuck: its deadline starts again. Only for
+    /// work that is slow on purpose, never while waiting for an application. No effect outside a dispatcher call.
+    /// </summary>
+    public static void ReportProgress()
+    {
+        if (_current is { } call)
+            Volatile.Write(ref call._progress, System.Diagnostics.Stopwatch.GetTimestamp());
+    }
+
+    /// <summary>The time since the last <see cref="ReportProgress"/>; the maximum when there was none.</summary>
+    public TimeSpan SinceProgress =>
+        Volatile.Read(ref _progress) is var at and not 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(at) : TimeSpan.MaxValue;
 
     /// <summary>Runs <paramref name="action"/> with this call as the current one of the thread.</summary>
     public T Run<T>(Func<T> action)
