@@ -496,6 +496,294 @@ public sealed class ScenarioEngineTests : IDisposable
         Assert.Contains("Secret param 'token'", noSecret.Message);
     }
 
+    /// <summary>The receipt is JSON, so a secret may not be cut out of a number, a true or the marks around a text.</summary>
+    [Theory]
+    [InlineData("123", "number")] // also part of a longer number
+    [InlineData("true", "string")]
+    [InlineData("null", "string")]
+    [InlineData("\":\"", "string")]
+    [InlineData("4711", "number")]
+    public async Task ASecretThatLooksLikeJson_LeavesTheReceiptReadable(string secret, string type)
+    {
+        var doc = Write("odd-secret", $$"""
+            scenario: odd-secret
+            params:
+              token: { type: {{type}}, secret: true, required: true }
+            steps:
+              - fake.echo: { handle: 9912345, ok: true, nothing: null, exact: "${params.token}", text: "a ${params.token} b" }
+                save: { all: $ }
+              - checkpoint: go?
+            """);
+
+        var outcome = await Run(doc, p: new() { ["token"] = type == "number" ? int.Parse(secret) : secret });
+
+        Assert.True(outcome.Status == ScenarioStatus.Paused, outcome.ErrorMessage);
+        var receipt = JsonNode.Parse(File.ReadAllText(outcome.ReceiptPath!))!;
+        foreach (var shown in new[] { receipt["steps"]![0]!["args"]!, receipt["steps"]![0]!["output"]!, receipt["vars"]!["all"]!, outcome.Vars["all"]! })
+        {
+            Assert.Equal(9912345, (double)shown["handle"]!); // the caller may need it, and it is not the secret
+            Assert.True((bool)shown["ok"]!);
+            Assert.Null(shown["nothing"]);
+            Assert.Equal("***", (string)shown["exact"]!);
+            Assert.Equal("a *** b", (string)shown["text"]!);
+        }
+    }
+
+    /// <summary>JSON writes these characters in another way, so a search in its text does not find them.</summary>
+    [Theory]
+    [InlineData("pa\"ss")]
+    [InlineData("pa\\ss")]
+    [InlineData("pa+ss&<")]
+    [InlineData("пароль")]
+    public async Task ASecretThatJsonEscapes_IsRedacted(string secret)
+    {
+        var doc = Write("escaped", """
+            scenario: escaped
+            params:
+              token: { type: string, secret: true, required: true }
+            steps:
+              - fake.echo: { auth: "Bearer ${params.token}" }
+                save: { sent: $.auth }
+            """);
+
+        var outcome = await Run(doc, p: new() { ["token"] = secret });
+
+        var receipt = JsonNode.Parse(File.ReadAllText(outcome.ReceiptPath!))!;
+        Assert.Equal("Bearer ***", (string)receipt["steps"]![0]!["args"]!["auth"]!);
+        Assert.Equal("Bearer ***", (string)receipt["steps"]![0]!["output"]!["auth"]!);
+        Assert.Equal("Bearer ***", (string)outcome.Vars["sent"]!);
+    }
+
+    [Fact]
+    public async Task ASecretInsideAnotherOne_LeavesNoRest()
+    {
+        var doc = Write("two-secrets", """
+            scenario: two-secrets
+            params:
+              short: { type: string, secret: true, required: true }
+              long: { type: string, secret: true, required: true }
+            steps:
+              - set: { x: "${params.long}" }
+            """);
+
+        Assert.Equal("***", (string)(await Run(doc, p: new() { ["short"] = "abc", ["long"] = "abcdef" })).Vars["x"]!);
+    }
+
+    /// <summary>A secret may be an object or a list. Each text and number in it is one.</summary>
+    [Theory]
+    [InlineData("object", """{"user":"some-user","password":"pa+ss","pin":4711}""", "${params.creds.password}", "${params.creds.pin}")]
+    [InlineData("array", """["pa+ss",4711]""", "${params.creds[0]}", "${params.creds[1]}")]
+    [InlineData("string", """{"password":"pa+ss","pin":4711}""", "${params.creds.password}", "${params.creds.pin}")] // the CLI parses such a value
+    public async Task ASecretWithParts_IsRedactedInEveryPart(string type, string value, string password, string pin)
+    {
+        var doc = Write("parts", $$"""
+            scenario: parts
+            params:
+              creds: { type: {{type}}, secret: true, required: true }
+            steps:
+              - fake.echo: { whole: "${params.creds}", text: "as text ${params.creds}", password: "{{password}}", pin: "{{pin}}" }
+                save: { all: $ }
+            """);
+
+        var outcome = await Run(doc, p: new() { ["creds"] = JsonNode.Parse(value) });
+
+        Assert.True(outcome.Status == ScenarioStatus.Passed, outcome.ErrorMessage);
+        // Not the whole receipt: its times and paths may contain these digits by chance.
+        var step = JsonNode.Parse(File.ReadAllText(outcome.ReceiptPath!))!["steps"]![0]!;
+        foreach (var part in new[] { step["args"]!, step["output"]!, outcome.Vars })
+        {
+            var shown = string.Join(' ', Texts(part));
+            Assert.DoesNotContain("pa+ss", shown);
+            Assert.DoesNotContain("4711", shown);
+        }
+        Assert.Equal("***", (string)outcome.Vars["all"]!["password"]!);
+        Assert.Equal("***", (string)outcome.Vars["all"]!["pin"]!);
+        // The whole secret in a text is JSON in a text, and JSON writes the plus sign in another way.
+        Assert.DoesNotContain(JsonValue.Create("pa+ss").ToJsonString()[1..^1], (string)outcome.Vars["all"]!["text"]!);
+    }
+
+    private static IEnumerable<string> Texts(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(field => Texts(field.Value)),
+        JsonArray a => a.SelectMany(Texts),
+        _ => [node?.ToString() ?? ""]
+    };
+
+    [Fact]
+    public async Task ARejectedCheckpoint_DoesNotShowASavedSecret()
+    {
+        var doc = Write("reject-secret", """
+            scenario: reject-secret
+            params:
+              token: { type: string, secret: true, required: true }
+              url: { type: string }
+            steps:
+              - fake.echo: { auth: "Bearer ${params.token}", n: 5 }
+                save: { sent: $.auth, n: $.n }
+              - checkpoint: "Send ${params.token}?"
+            """);
+        var paused = await Run(doc, p: new() { ["token"] = "s3cr3t-value", ["url"] = "https://host/?key=s3cr3t-value" });
+        Assert.Equal("Send ***?", paused.CheckpointMessage);
+
+        var stopped = await _engine.ResumeAsync(paused.ResumeToken!, approve: false, null, CancellationToken.None);
+
+        Assert.Equal(ScenarioStatus.Aborted, stopped.Status);
+        Assert.Equal("Bearer ***", (string)stopped.Vars["sent"]!);
+        Assert.Equal(5, (double)stopped.Vars["n"]!);
+        var receipt = JsonNode.Parse(File.ReadAllText(stopped.ReceiptPath!))!;
+        Assert.Equal("https://host/?key=***", (string)receipt["params"]!["url"]!);
+        Assert.DoesNotContain("s3cr3t-value", receipt.ToJsonString());
+    }
+
+    /// <summary>The scenarios of one run share a receipt, and values go from one to the other.</summary>
+    [Fact]
+    public async Task ASecretThatCrossesACall_IsRedactedOnBothSides()
+    {
+        const string childSecret = "пароль";
+        Write("child", """
+            scenario: child
+            params:
+              given: { type: string }
+              own: { type: string, secret: true, default: CHILD }
+            steps:
+              - fake.echo: { given: "${params.given}" }
+              - set: { fromChild: "${params.own}", long: "LONG" }
+            """.Replace("CHILD", childSecret).Replace("LONG", new string('x', 5000))); // so that the parent has the output only as cut JSON text
+        var doc = Write("parent", """
+            scenario: parent
+            params:
+              token: { type: string, secret: true, required: true }
+            steps:
+              - call: { scenario: child, params: { given: "${params.token}" } }
+                save: { got: $.fromChild }
+            """);
+
+        var outcome = await Run(doc, p: new() { ["token"] = "s3cr3t-value" });
+
+        Assert.True(outcome.Status == ScenarioStatus.Passed, outcome.ErrorMessage);
+        Assert.Equal("***", (string)outcome.Vars["got"]!);
+        // As written by JSON once, and once more for the text that holds JSON.
+        var once = JsonValue.Create(childSecret).ToJsonString()[1..^1];
+        var twice = JsonValue.Create(once).ToJsonString()[1..^1];
+        var receipt = File.ReadAllText(outcome.ReceiptPath!);
+        foreach (var secret in new[] { "s3cr3t-value", childSecret, once, twice })
+            Assert.DoesNotContain(secret, receipt);
+    }
+
+    [Fact]
+    public async Task AnOptionalSecretThatWasNotGiven_HidesNothing()
+    {
+        var doc = Write("optional", """
+            scenario: optional
+            params:
+              token: { type: string, secret: true }
+            steps:
+              - set: { file: nullable.txt }
+            """);
+        Assert.Equal("nullable.txt", (string)(await Run(doc)).Vars["file"]!);
+    }
+
+    [Fact]
+    public async Task ALongSecretNumber_IsRedactedAlsoWhenAToolReturnsItAsANumber()
+    {
+        var doc = Write("card", """
+            scenario: card
+            params:
+              card: { type: string, secret: true, required: true }
+              n: { type: string }
+            steps:
+              - fake.echo: { n: "${params.n}" }
+                save: { n: $.n }
+            """);
+        var outcome = await Run(doc, p: new() { ["card"] = "12345678123456789", ["n"] = JsonNode.Parse("12345678123456789") });
+        Assert.Equal("***", (string)outcome.Vars["n"]!);
+        Assert.DoesNotContain("12345678123456789", File.ReadAllText(outcome.ReceiptPath!));
+    }
+
+    [Theory]
+    [InlineData("number")]
+    [InlineData("integer")]
+    [InlineData("string")]
+    public async Task ALongSecretNumber_IsRedactedInAText(string type)
+    {
+        var doc = Write("card-text", $"scenario: card-text\nparams:\n  card: {{ type: {type}, secret: true, required: true }}\nsteps:\n  - set: {{ shown: 'Card 41111111111111112 ok' }}\n");
+        Assert.Equal("Card *** ok", (string)(await Run(doc, p: new() { ["card"] = JsonNode.Parse("41111111111111112") })).Vars["shown"]!);
+    }
+
+    [Fact]
+    public async Task ASecretNumberOutOfRange_IsNotInTheError()
+    {
+        var doc = Write("range", "scenario: range\nparams:\n  pin: { type: number, secret: true, max: 10 }\nsteps:\n  - log: hi\n");
+        var outcome = await Run(doc, p: new() { ["pin"] = 4711 });
+        Assert.Contains("is outside", outcome.ErrorMessage);
+        Assert.DoesNotContain("4711", outcome.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task TwoNamesWithASecret_StayTwo()
+    {
+        var doc = Write("names", """
+            scenario: names
+            params:
+              a: { type: string, secret: true, required: true }
+              b: { type: string, secret: true, required: true }
+            steps:
+              - fake.echo: { first-secret: 1, other-secret: 2 }
+                save: { all: $ }
+            """);
+        var all = (await Run(doc, p: new() { ["a"] = "first-secret", ["b"] = "other-secret" })).Vars["all"]!.AsObject();
+        Assert.Equal([1, 2], all.Select(field => (double)field.Value!));
+    }
+
+    /// <summary>JSON readers stop at 64 levels. The steps have been carried out, so the run must not end with an error because of that.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeeplyNestedResult_IsCutInTheReceiptAndTheAnswer(bool pause)
+    {
+        const int levels = 50;
+        var doc = Write("deep", $$"""
+            scenario: deep
+            steps:
+              - fake.echo: {{string.Concat(Enumerable.Repeat("{ a: ", levels))}}1{{string.Concat(Enumerable.Repeat(" }", levels))}}
+                id: first
+              - set: { x: "${steps}" }
+              - set: { x: { b: { c: { d: { e: { f: "${x}" } } } } } }
+              - set: { x: { b: { c: { d: { e: { f: "${x}" } } } } } }
+              - set: { x: { b: { c: { d: { e: { f: "${x}" } } } } } }
+              - fake.echo: { again: "${x}" }
+            {{(pause ? "  - checkpoint: go?" : "")}}
+              - set: { inside: "${x.b.c.d.e.f.b.c.d.e.f.b.c.d.e.f.first.output.{{string.Join('.', Enumerable.Repeat("a", levels))}}}" }
+              - set: { short: 5 }
+            """);
+
+        var outcome = await Run(doc);
+        if (pause)
+        {
+            Assert.Equal(ScenarioStatus.Paused, outcome.Status);
+            AssertReadable(outcome);
+            outcome = await _engine.ResumeAsync(outcome.ResumeToken!, true, null, CancellationToken.None);
+        }
+
+        Assert.True(outcome.Status == ScenarioStatus.Passed, outcome.ErrorMessage);
+        AssertReadable(outcome);
+        Assert.Equal(5, (double)outcome.Vars["short"]!);
+        Assert.Equal(1, (double)outcome.Vars["inside"]!); // the run itself still has the whole value
+    }
+
+    /// <summary>With the usual limit of 64 levels, as a client does. The two levels around the answer are those of the MCP message.</summary>
+    private static void AssertReadable(RunOutcome outcome)
+    {
+        var receipt = File.ReadAllText(outcome.ReceiptPath!);
+        Assert.Contains("nested too deep", (string)Deepest(JsonNode.Parse(receipt)!["vars"]!["x"]!)!);
+        Assert.Contains("nested too deep", (string)Deepest(JsonNode.Parse(receipt)!["steps"]![5]!["args"]!)!);
+        Assert.Contains("nested too deep", (string)Deepest(JsonNode.Parse(receipt)!["steps"]![5]!["output"]!)!);
+        var answer = $$$"""{"result":{"structuredContent":{{{WinGuiMcp.Common.ToolResponse.Serialize(ScenarioCommands.Shape(outcome))}}}}}""";
+        Assert.Contains("nested too deep", (string)Deepest(JsonNode.Parse(answer)!["result"]!["structuredContent"]!["vars"]!["x"]!)!);
+    }
+
+    private static JsonNode? Deepest(JsonNode node) => node is JsonObject o ? Deepest(o.Last().Value!) : node;
+
     [Fact]
     public async Task UnknownStepOrParam_IsInvalidBeforeAnythingRuns()
     {

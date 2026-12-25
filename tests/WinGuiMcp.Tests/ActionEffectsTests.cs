@@ -306,6 +306,7 @@ public sealed class ActionEffectsTests : IDisposable
         var service = Service(desktop.Effects, () => { sent++; return 1; }, session);
         var provider = new WinGuiToolStepProvider(service, session, new WindowCapture())
         {
+            OwnerOf = window => new WindowOwner((int)window, 1, "allowed.exe", "Test", "Test"),
             ForegroundOwner = () => new WindowOwner((int)Main, 1, "allowed.exe", "Test", "Test")
         };
         var engine = new ScenarioEngine([provider], new ScenarioEngineOptions { RunsDir = Path.Combine(_dir, "runs") });

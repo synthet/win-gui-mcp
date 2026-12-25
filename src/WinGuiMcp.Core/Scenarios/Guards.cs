@@ -100,10 +100,12 @@ public static class TargetGuard
 
     public static void EnsureWindowAllowed(ScenarioTarget? target, WindowOwner owner, string step)
     {
+        if (owner.Hwnd == 0)
+            throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed, $"{step}: no window is in front.");
         if (owner.Pid == 0)
             throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
                 $"{step}: window {owner.Hwnd} no longer exists (stale handle); take a new snapshot or list_windows.");
-        if (DeniedProcesses.Any(d => ForegroundGuard.SameProcess(owner.ProcessName, d)))
+        if (IsRestricted(owner))
             throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
                 $"{step}: '{owner.ProcessName}' is a restricted system app; scenarios never actuate it.");
         if (target is null || (target.Processes.Count == 0 && target.TitlePattern is null))
@@ -118,6 +120,27 @@ public static class TargetGuard
             throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
                 $"{step}: window title '{owner.Title}' does not match target.titlePattern /{pattern}/.");
     }
+
+    /// <summary>
+    /// For a window that may be inside another one, even of another process: one of the two must be allowed, as for the check
+    /// of a named window and of a point, and neither may be a restricted system app. Many inner windows have no title, and
+    /// one without a title passes every titlePattern, so then only the outer window counts.
+    /// </summary>
+    internal static void EnsureWindowAllowed(ScenarioTarget? target, WindowOwner owner, WindowOwner topLevel, string step)
+    {
+        try
+        {
+            EnsureWindowAllowed(target, owner, step);
+        }
+        catch (ScenarioException) when (owner != topLevel && !IsRestricted(owner))
+        {
+            EnsureWindowAllowed(target, topLevel, step);
+        }
+        if (IsRestricted(topLevel) || owner.Title.Length == 0 && target?.Processes.Count == 0)
+            EnsureWindowAllowed(target, topLevel, step);
+    }
+
+    private static bool IsRestricted(WindowOwner owner) => DeniedProcesses.Any(d => ForegroundGuard.SameProcess(owner.ProcessName, d));
 
     public static void EnsureLaunchAllowed(ScenarioTarget? target, string? path, string? aumid, string step)
     {
