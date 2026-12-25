@@ -105,7 +105,7 @@ public sealed class PatternExecutor
         }
         catch (Exception ex) when (UiaCall.MayGoOnAfter(ex) && !IsRefusal(ex))
         {
-            throw MayHaveActed(entry, ex);
+            throw MayHaveActed(entry.Hwnd, ex);
         }
     }
 
@@ -113,16 +113,16 @@ public sealed class PatternExecutor
     /// The answers with which an application turns a call down. After any other error it may have carried the call out, for
     /// example when a click closes the window of the button.
     /// </summary>
-    private static bool IsRefusal(Exception error) =>
+    internal static bool IsRefusal(Exception error) =>
         error is InvalidOperationException and not ObjectDisposedException
             or System.NotSupportedException or FlaUI.Core.Exceptions.NotSupportedException or NotImplementedException
             or FlaUI.Core.Exceptions.ElementNotEnabledException;
 
     /// <summary>For an error that came from the action itself. It gives the type and code, because UI Automation errors often have no text.</summary>
-    private static ToolException MayHaveActed(RefEntry entry, Exception error) =>
+    internal static ToolException MayHaveActed(nint window, Exception error) =>
         new ToolException(error is InvalidOperationException and not ObjectDisposedException ? ErrorCodes.InvalidState : ErrorCodes.InternalError,
             $"The application answered with an error ({error.GetType().Name}, 0x{(error.InnerException ?? error).HResult:X8}), but it may have carried out the action. Look at the window before you repeat it.",
-            RelatedWindows.Explain(entry.Hwnd)).AfterActing();
+            RelatedWindows.Explain(window)).AfterActing();
 
     private static void Focus(AutomationElement element)
     {
@@ -190,7 +190,7 @@ public sealed class PatternExecutor
         }
 
         if (unclear)
-            throw MayHaveActed(entry, failed!);
+            throw MayHaveActed(entry.Hwnd, failed!);
         if (failed is InvalidOperationException)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
         throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support writable ValuePattern or RangeValuePattern.");
@@ -318,7 +318,7 @@ public sealed class PatternExecutor
                             // that cannot be read (null), such as a password, does not.
                             var after = ReadValue(entry.Element);
                             if (after != before || after == composed)
-                                throw MayHaveActed(entry, ex);
+                                throw MayHaveActed(entry.Hwnd, ex);
                             if (normMethod == "pattern")
                                 throw;
                         }

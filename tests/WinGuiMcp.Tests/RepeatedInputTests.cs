@@ -195,6 +195,28 @@ public sealed class RepeatedInputTests : IDisposable
         Assert.Equal(posts, posted);
     }
 
+    /// <summary>
+    /// An error that is not a refusal: the window may be closing, or may ask whether to save. A second request could answer
+    /// that question. When the window is gone, it has closed.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CloseWindow_AfterAnotherError_PostsNothing(bool open)
+    {
+        var posted = 0;
+        var element = new FakeElement { OnClose = () => throw new System.Runtime.InteropServices.COMException("", unchecked((int)0x80004005)) };
+        string Close() => ToolService.CloseWith(0, () => element.Entry(_automation).Element, () => posted++, _ => open);
+
+        if (open)
+            Assert.True(Assert.Throws<ToolException>(Close).Error.Details!["outcomeUnknown"] is true);
+        else
+            Assert.Equal("WindowPattern", Close());
+
+        Assert.Equal(1, element.Closed);
+        Assert.Equal(0, posted);
+    }
+
     /// <summary>What the runtime makes of UIA_E_TIMEOUT when a COM call returns it.</summary>
     internal static Exception UiaTimeout() => System.Runtime.InteropServices.Marshal.GetExceptionForHR(unchecked((int)0x80131505))!;
 
