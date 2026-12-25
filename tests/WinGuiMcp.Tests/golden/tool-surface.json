@@ -7,7 +7,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Clicks an element by ref or physical point. With x, y and handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.",
+      "description": "Clicks an element by ref or physical point. With x, y and handle, that window is focused and verified first; if another window holds the foreground or is at the point, nothing is sent.",
       "parameters": [
         {
           "name": "ref",
@@ -135,7 +135,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.",
+      "description": "Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first; if another window holds the foreground or is at the start point, nothing is sent.",
       "parameters": [
         {
           "name": "sourceRef",
@@ -583,7 +583,7 @@
       "destructive": true,
       "openWorld": false,
       "structured": true,
-      "description": "Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.",
+      "description": "Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first; if another window holds the foreground or is at the point, nothing is sent.",
       "parameters": [
         {
           "name": "ref",

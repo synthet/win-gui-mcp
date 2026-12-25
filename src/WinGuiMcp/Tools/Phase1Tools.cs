@@ -90,7 +90,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.GetProperties(@ref));
 
     [McpServerTool(Name = "click", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Clicks an element by ref or physical point. With x, y and handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.")]
+    [Description("Clicks an element by ref or physical point. With x, y and handle, that window is focused and verified first; if another window holds the foreground or is at the point, nothing is sent.")]
     public Task<CallToolResult> Click(
         string? @ref = null,
         int? x = null,
@@ -103,7 +103,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.Click(@ref, x, y, button, clickCount, includeSnapshot, allowSelf, handle));
 
     [McpServerTool(Name = "drag", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.")]
+    [Description("Drags from a source element or screen coordinates to a target element or screen coordinates. With handle, that window is focused and verified first; if another window holds the foreground or is at the start point, nothing is sent.")]
     public Task<CallToolResult> Drag(
         string? sourceRef = null,
         int? startX = null,
@@ -118,7 +118,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.Drag(sourceRef, startX, startY, targetRef, endX, endY, button, includeSnapshot, allowSelf, handle));
 
     [McpServerTool(Name = "scroll", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first; if another window holds the foreground, nothing is sent.")]
+    [Description("Scrolls an element via ScrollPattern or mouse wheel at the target coordinates. With x, y and handle, that window is focused and verified first; if another window holds the foreground or is at the point, nothing is sent.")]
     public Task<CallToolResult> Scroll(
         string? @ref = null,
         int? x = null,

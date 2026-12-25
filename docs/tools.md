@@ -76,7 +76,7 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 |-------|---------|
 | `windows` | `changed`: at least one window opened or closed. `unchanged`: none did while the server watched. `unknown`: the check failed; then there is only a `reason` |
 | `opened`, `closed` | At most 10 windows each, topmost first. One `truncated: true` beside the lists when either had more. A closed window is described as it was before the action |
-| `foreground` | The foreground window after the watch, `null` when there is none. `changed` is `false` when it is an expected window: the one that was in front before the call, or the one that the server brought to the front instead, or the window the action was for. For a click or drag at a point that is `handle`, or without one the window under the point. So `true` after a click with `handle` can mean that another window covered the point |
+| `foreground` | The foreground window after the watch, `null` when there is none. `changed` is `false` when it is an expected window: the one that was in front before the call, or the one that the server brought to the front instead, or the window the action was for. For a click or drag at a point that is `handle`, or without one the window under the point. |
 | `waitedMs` | How long the server watched |
 
 - **Watch:** 300 ms after the action. When the windows or the foreground changed shortly before that, until nothing has changed for 100 ms, at most 600 ms.
@@ -461,7 +461,7 @@ Clicks an element by ref or physical point.
 
 **Point path:** SendInput only (escape hatch for debugging). With `handle` *(ADR-0002)*: focus that window and verify it holds the foreground (as `hotkey`), else fail with `FocusFailed` and send nothing. The foreground is checked again right before the input. `handle` with `ref` must name the ref's window, else `InvalidArgument`. `0` is `InvalidArgument` and a stale handle is `WindowGone`.
 
-With `handle`, the point must also be in that window: when another window is there, or none, the call fails with `VisibilityMismatch` and sends nothing. The error names the window that is there. A window without a title bar that belongs to the `handle` window or to the same application counts as part of it, such as a menu, a drop-down list or a tooltip; one that belongs to another window with a title bar does not. Dialogs and other windows of the application need their own `handle`. Both the `handle` window and the window under the point are checked for protection. Without `handle` the input goes to whatever is at the point.
+With `handle`, the point must also be in that window: when another window is there, or none, the call fails with `VisibilityMismatch` and sends nothing. The error names the window that is there. A window without a title bar that belongs to the `handle` window or to the same application counts as part of it, such as a menu, a drop-down list or a tooltip; one that belongs to another window with a title bar does not, unless that window also owns the `handle` window. Dialogs and other windows with a title bar need their own `handle`. A protected window at the point gives `TargetNotAllowed` as always. Both the `handle` window and the window under the point are checked for protection. Without `handle` the input goes to whatever is at the point.
 
 Never use deprecated `mouse_event`.
 

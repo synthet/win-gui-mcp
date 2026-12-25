@@ -137,13 +137,26 @@ public static class RelatedWindows
             if (owner == target)
                 return true;
             var next = read(owner);
-            if (!next.Visible)
+            if (ShellClasses.Contains(next.ClassName))
+                return false;
+            if (!next.Visible || next.HasTitleBar && Owns(owner, target, read))
                 break;
             if (next.HasTitleBar)
                 return false; // it belongs to that window
             owner = next.Owner;
         }
         return app is not null && app == read(target).App;
+    }
+
+    private static bool Owns(nint owner, nint window, Func<nint, WindowFacts> read)
+    {
+        for (var depth = 0; window != 0 && depth < 16; depth++)
+        {
+            window = read(window).Owner;
+            if (window == owner)
+                return true;
+        }
+        return false;
     }
 
     internal static StuckWindow DescribeStuck(nint window)

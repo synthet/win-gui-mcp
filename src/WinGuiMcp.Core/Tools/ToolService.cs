@@ -166,7 +166,7 @@ public sealed class ToolService
     /// Refuses input at a point that is not in the window given by <paramref name="handle"/> or in one of its popups, because
     /// another window would get it. Runs after the focus change, which can change the order of the windows.
     /// </summary>
-    private void EnsurePointInWindow(int? handle, int x, int y)
+    private void EnsurePointInWindow(int? handle, int x, int y, bool allowSelf, string tool)
     {
         if (handle is null)
             return;
@@ -182,6 +182,7 @@ public sealed class ToolService
                 break;
             Thread.Sleep(50); // the order may still be settling after the focus change
         }
+        GuardPoint(x, y, allowSelf, tool); // a window that may not be touched at all is the more important answer
         NativeMethods.GetWindowThreadProcessId(top, out var pid);
         throw new ToolException(ErrorCodes.VisibilityMismatch,
             top == 0
@@ -460,7 +461,7 @@ public sealed class ToolService
             SendToFocusedWindow(handle, Focus, Foreground,
                 () =>
                 {
-                    EnsurePointInWindow(handle, pointX.Value, pointY.Value);
+                    EnsurePointInWindow(handle, pointX.Value, pointY.Value, allowSelf, "click");
                     window = GuardPoint(pointX.Value, pointY.Value, allowSelf, "click");
                 },
                 () =>
@@ -524,7 +525,7 @@ public sealed class ToolService
                 else if (startX.HasValue && startY.HasValue)
                 {
                     if (complete)
-                        EnsurePointInWindow(handle, startX.Value, startY.Value); // not the end: a drag may lead out of the window
+                        EnsurePointInWindow(handle, startX.Value, startY.Value, allowSelf, "drag"); // not the end: a drag may lead out of the window
                     under = GuardPoint(startX.Value, startY.Value, allowSelf, "drag");
                 }
                 if (targetEntry is not null)
@@ -584,7 +585,7 @@ public sealed class ToolService
                     GuardTarget(entry.Hwnd, allowSelf, "scroll");
                 else if (byPoint)
                 {
-                    EnsurePointInWindow(handle, pointX!.Value, pointY!.Value);
+                    EnsurePointInWindow(handle, pointX!.Value, pointY!.Value, allowSelf, "scroll");
                     under = GuardPoint(pointX.Value, pointY.Value, allowSelf, "scroll");
                 }
             },

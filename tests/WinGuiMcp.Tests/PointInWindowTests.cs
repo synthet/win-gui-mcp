@@ -19,25 +19,26 @@ public sealed class PointInWindowTests
 
     public static TheoryData<string> Actions => ["click", "scroll", "drag"];
 
-    private ToolException? Run(string action, nint handle, Func<nint> top, bool withHandle = true)
+    private ToolException? Run(string action, nint handle, Func<nint> top, bool withHandle = true, nint protectedWindow = 0)
     {
         var windows = new WindowEnumerator();
         var input = new InputSimulator(_ => { _sent++; return 1; });
         var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
-            new PatternExecutor(input, windows) { TopWindowAt = (x, _) => x == 5 ? top() : 0 }, input, new WindowCapture())
+            new PatternExecutor(input, windows) { TopWindowAt = (x, _) => x == 5 ? top() : 0 }, input, new WindowCapture(),
+            protectedWindows: new ProtectedWindows(new Dictionary<nint, string> { [protectedWindow] = ProtectedWindows.ReasonHostWindow }, [], h => h, _ => ""))
         {
             Focus = _ => { },
             Foreground = () => handle,
-            WindowUnder = (_, _) => handle
+            WindowUnder = (x, _) => x == 5 && top() is var at && at != 0 ? at : handle // the foreground when none is there
         };
         int? pinned = withHandle ? (int)handle : null;
         try
         {
             _ = action switch
             {
-                "click" => tools.Click(null, 5, 5, "left", 1, false, allowSelf: true, handle: pinned),
-                "scroll" => tools.Scroll(null, 5, 5, "down", 1, false, allowSelf: true, handle: pinned),
-                _ => tools.Drag(null, 5, 5, null, 300, 300, "left", false, allowSelf: true, handle: pinned)
+                "click" => tools.Click(null, 5, 5, "left", 1, false, handle: pinned),
+                "scroll" => tools.Scroll(null, 5, 5, "down", 1, false, handle: pinned),
+                _ => tools.Drag(null, 5, 5, null, 300, 300, "left", false, handle: pinned)
             };
             return null;
         }
@@ -63,6 +64,17 @@ public sealed class PointInWindowTests
         Assert.Equal(ErrorCodes.VisibilityMismatch, ex?.Error.Code);
         Assert.Contains(((int)other.Handle).ToString(), ex!.Message);
         Assert.True(ex.Error.Details!.ContainsKey("relatedWindows"));
+        Assert.Equal(0, _sent);
+    }
+
+    /// <summary>The advice to pass its handle would be wrong, and a scenario must stop as for any window it may not touch.</summary>
+    [Theory]
+    [MemberData(nameof(Actions))]
+    public void AProtectedWindowAtThePoint_IsReportedAsProtected(string action)
+    {
+        using var target = new HiddenWindow();
+        using var other = new HiddenWindow();
+        Assert.Equal(ErrorCodes.TargetNotAllowed, Run(action, target.Handle, () => other.Handle, protectedWindow: other.Handle)?.Error.Code);
         Assert.Equal(0, _sent);
     }
 
@@ -127,12 +139,17 @@ public sealed class PointInWindowTests
     [InlineData("menu of the target's dialog", false, 4, false, 7u, "", 1, true)]
     [InlineData("menu with a hidden helper as its owner", true, 4, false, 7u, "", 0, true, false)]
     [InlineData("menu of another window of the application", false, 4, false, 7u, "", 0, true)]
+    // The main window of the application owns the target, a palette, and the menu that the palette opened.
+    [InlineData("menu of the window that owns the target", true, 5, false, 7u)]
+    [InlineData("menu of the taskbar", false, 6, false, 7u)]
     public void WhatCountsAsAPopup(string what, bool expected, int owner, bool titleBar, uint? app, string className = "",
         int ownerOfOwner = 0, bool ownerTitleBar = false, bool ownerVisible = true)
     {
         var facts = new Dictionary<nint, RelatedWindows.WindowFacts>
         {
-            [1] = new(0, true, true, 7, "Main"),
+            [1] = new(5, true, true, 7, "Main"),
+            [5] = new(0, true, true, 7, "Owner"),
+            [6] = new(0, true, false, 7, "Shell_TrayWnd"),
             [2] = new(owner, true, titleBar, app, className),
             [3] = new(ownerOfOwner, ownerVisible, ownerTitleBar, 7, ""),
             [4] = new(ownerOfOwner, ownerVisible, ownerTitleBar, 7, "")
