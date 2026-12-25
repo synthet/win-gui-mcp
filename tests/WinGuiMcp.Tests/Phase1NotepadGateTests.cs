@@ -89,10 +89,14 @@ public class Phase1NotepadGateTests
             // The dialog starts in the folder the user saved to last. Go to the test's own folder and save only once the dialog
             // shows it: if the dialog ignores the name, it saves under the name it suggests, in the folder it shows.
             GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("ctrl+l", dialog, includeSnapshot: false));
-            // The file name field has the keyboard before that. Text and Enter there could save into the user's folder.
-            Assert.True(GateTestHelpers.WaitUntil(() => GateTestHelpers.FocusedField() is { } field && field.Id != GateTestHelpers.FileNameFieldId, 3000),
-                "The address bar did not open.");
-            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(tempDir, null, clearFirst: true, submit: true, includeSnapshot: false, handle: dialog));
+            bool InAddressBar() => NativeMethods.GetForegroundWindow() == dialog &&
+                GateTestHelpers.FocusedField() is { } field && field.Id != GateTestHelpers.FileNameFieldId;
+            Assert.True(GateTestHelpers.WaitUntil(InAddressBar, 3000), "The address bar did not open.");
+            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(tempDir, null, clearFirst: true, submit: false, includeSnapshot: false, handle: dialog));
+            // Enter only on the complete path in the address bar: in the file name field it could save into the user's folder.
+            Assert.True(GateTestHelpers.WaitUntil(() => InAddressBar() &&
+                string.Equals(GateTestHelpers.FocusedField()?.Text, tempDir, StringComparison.OrdinalIgnoreCase), 3000), "The folder is not in the address bar.");
+            GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("enter", dialog, includeSnapshot: false));
             GateTestHelpers.WaitFor(tools.Service, dialog, "name", "gate-marker", "contains", "ListItem");
 
             // Typed, not set_value: the dialog shows a name that was set, but saves under the one it suggested. No Enter after
