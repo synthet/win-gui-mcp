@@ -30,6 +30,7 @@ internal static class ServerInstructions
         - `launch_app` returns `isNew`: false means the window already existed and may hold someone's work.
         - Use `get_active_modal` for dialogs. It also lists the app's other visible windows. Context menus may be missing from `list_windows`.
 
+        After an action, `effect` lists the windows that opened or closed and the foreground window. `unchanged` or `unknown` does not mean that the action failed: look before you repeat it.
         Refs come from the latest snapshot of a window. Take a new `snapshot` after the window moves, resizes, navigates or opens a dialog.
 
         Screenshots: `screenshot` returns an image block plus `origin` and `scale`. For image pixel (px, py): x = origin.x + round(px / scale), y = origin.y + round(py / scale). Use `scale` and the `regionX` / `regionY` / `regionWidth` / `regionHeight` crop to keep images small. Confirm a point with `inspect_at` before clicking it.

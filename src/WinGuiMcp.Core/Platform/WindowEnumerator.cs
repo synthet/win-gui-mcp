@@ -93,7 +93,7 @@ public sealed class WindowEnumerator
 
         var foreground = NativeMethods.GetForegroundWindow();
         if (foreground == handle)
-            return VerifyForeground(handle, switched: false, NativeMethods.GetForegroundWindow, Thread.Sleep);
+            return Noted(VerifyForeground(handle, switched: false, NativeMethods.GetForegroundWindow, Thread.Sleep));
 
         var foregroundThread = NativeMethods.GetWindowThreadProcessId(foreground, out _);
         var targetThread = NativeMethods.GetWindowThreadProcessId(handle, out _);
@@ -134,7 +134,13 @@ public sealed class WindowEnumerator
             _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
         }
 
-        return VerifyForeground(handle, switched: true, NativeMethods.GetForegroundWindow, Thread.Sleep);
+        return Noted(VerifyForeground(handle, switched: true, NativeMethods.GetForegroundWindow, Thread.Sleep));
+    }
+
+    private static nint Noted(nint window)
+    {
+        ActionEffects.NoteBroughtToFront(window);
+        return window;
     }
 
     /// <summary>

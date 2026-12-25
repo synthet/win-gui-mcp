@@ -68,6 +68,8 @@ public sealed class ToolService
 
     internal Func<int, int, nint> WindowUnder { get; init; } = WindowAt;
 
+    internal ActionEffects Effects { get; init; } = new();
+
     /// <summary>
     /// Shows where an action that passed the guard is about to happen. It uses the snapshot's position, because reading
     /// the element again could block, and it never fails the action.
@@ -376,9 +378,10 @@ public sealed class ToolService
     public object Click(string? refValue, int? pointX, int? pointY, string button, int clickCount, bool includeSnapshot, bool allowSelf = false, int? handle = null)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         CheckPointerHandle(handle, allowSelf, "click");
         ActionResult result;
-        nint window = 0;
+        nint window = 0, clicked = 0;
 
         if (!string.IsNullOrEmpty(refValue))
         {
@@ -401,6 +404,7 @@ public sealed class ToolService
                     _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
                 });
             result = new ActionResult { Method = "SendInput" };
+            clicked = window;
             window = handle ?? window;
         }
         else
@@ -409,7 +413,7 @@ public sealed class ToolService
         }
 
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, window, includeSnapshot);
+        return BuildActionResponse(before, result.Method, window, includeSnapshot, clicked: clicked);
     }
 
     public object Drag(
@@ -425,6 +429,7 @@ public sealed class ToolService
         int? handle = null)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         CheckPointerHandle(handle, allowSelf, "drag");
         RefEntry? sourceEntry = null;
         RefEntry? targetEntry = null;
@@ -475,7 +480,7 @@ public sealed class ToolService
                 result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
             });
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot);
+        return BuildActionResponse(before, result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot, clicked: under);
     }
 
     public object Scroll(
@@ -489,6 +494,7 @@ public sealed class ToolService
         int? handle = null)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         CheckPointerHandle(handle, allowSelf, "scroll");
         RefEntry? entry = null;
 
@@ -519,12 +525,13 @@ public sealed class ToolService
                 result = Refusable(entry?.Hwnd ?? 0, () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount));
             });
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, entry?.Hwnd ?? handle ?? under, includeSnapshot);
+        return BuildActionResponse(before, result.Method, entry?.Hwnd ?? handle ?? under, includeSnapshot);
     }
 
     public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto", bool allowSelf = false, bool append = false, int? handle = null)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         RefEntry? entry = null;
         if (handle is not null)
             _windowEnumerator.ValidateHandle(handle.Value);
@@ -549,13 +556,14 @@ public sealed class ToolService
         Indicate(entry, window);
         var result = Refusable(window, () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, window));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, window, includeSnapshot,
+        return BuildActionResponse(before, result.Method, window, includeSnapshot,
             target: result.Method == "SendInput" ? target : null, submitted: result.Submitted, verified: result.Verified);
     }
 
     public object SetValue(string refValue, string value, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
@@ -563,7 +571,7 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         Refusable(entry.Hwnd, () => _patternExecutor.SetValue(entry, value));
         _session.TouchActivity();
-        return BuildActionResponse("ValuePattern", entry.Hwnd, includeSnapshot, includeMethod: false);
+        return BuildActionResponse(before, "ValuePattern", entry.Hwnd, includeSnapshot, includeMethod: false);
     }
 
     public object Hotkey(string keys, int? handle, bool includeSnapshot, bool allowSelf = false)
@@ -579,6 +587,7 @@ public sealed class ToolService
     private object SendKeys(string tool, string keys, int? handle, int count, bool includeSnapshot, bool allowSelf)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         if (handle is not null)
         {
             _windowEnumerator.ValidateHandle(handle.Value);
@@ -599,7 +608,7 @@ public sealed class ToolService
             });
 
         _session.TouchActivity();
-        return BuildActionResponse("SendInput", receiver, includeSnapshot, target: target);
+        return BuildActionResponse(before, "SendInput", receiver, includeSnapshot, target: target);
     }
 
     /// <summary>
@@ -697,6 +706,7 @@ public sealed class ToolService
     public object Toggle(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
@@ -704,12 +714,13 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Toggle(entry));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, entry.Hwnd, includeSnapshot);
+        return BuildActionResponse(before, result.Method, entry.Hwnd, includeSnapshot);
     }
 
     public object Select(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
@@ -717,12 +728,13 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Select(entry));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, entry.Hwnd, includeSnapshot);
+        return BuildActionResponse(before, result.Method, entry.Hwnd, includeSnapshot);
     }
 
     public object Expand(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
@@ -730,12 +742,13 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Expand(entry));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, entry.Hwnd, includeSnapshot);
+        return BuildActionResponse(before, result.Method, entry.Hwnd, includeSnapshot);
     }
 
     public object Collapse(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
         _session.EnsureNotExpired();
+        var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
@@ -743,7 +756,7 @@ public sealed class ToolService
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Collapse(entry));
         _session.TouchActivity();
-        return BuildActionResponse(result.Method, entry.Hwnd, includeSnapshot);
+        return BuildActionResponse(before, result.Method, entry.Hwnd, includeSnapshot);
     }
 
     public object GetText(string refValue)
@@ -991,8 +1004,10 @@ public sealed class ToolService
     }
 
     /// <param name="window">The window of the ref, else the one that got the input. <c>snapshotDelta</c> shows it.</param>
-    private object BuildActionResponse(string method, nint window, bool includeSnapshot, bool includeMethod = true,
-        object? target = null, bool? submitted = null, bool? verified = null)
+    /// <param name="clicked">The window under the clicked point, if any.</param>
+    /// <param name="before">From <see cref="ActionEffects.Start"/> at the start of the call.</param>
+    private object BuildActionResponse(EffectBaseline? before, string method, nint window, bool includeSnapshot, bool includeMethod = true,
+        object? target = null, bool? submitted = null, bool? verified = null, nint clicked = 0)
     {
         var response = new Dictionary<string, object?> { ["ok"] = true };
         if (includeMethod)
@@ -1004,6 +1019,10 @@ public sealed class ToolService
         if (target is not null)
             response["target"] = target;
 
+        // The action has been carried out. What follows gets its own time, so that a slow action is not reported as a timeout.
+        UiaCall.ReportProgress();
+        var effect = Effects.Finish(before, clicked);
+        response["effect"] = effect;
         if (!includeSnapshot)
             return response;
 
@@ -1017,7 +1036,7 @@ public sealed class ToolService
             var error = (ex as ToolException)?.Error
                 ?? ToolError.Create(ex is TimeoutException ? ErrorCodes.Timeout : ErrorCodes.InternalError, ex.Message);
             throw new ToolException(error.Code, $"The action was carried out, but the snapshot after it failed: {error.Message}",
-                new Dictionary<string, object?>(error.Details ?? []) { ["outcomeUnknown"] = true });
+                new Dictionary<string, object?>(error.Details ?? []) { ["outcomeUnknown"] = true, ["effect"] = effect });
         }
         return response;
     }

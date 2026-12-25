@@ -29,8 +29,8 @@ internal sealed class UiaCall
     }
 
     /// <summary>
-    /// Says that the current call has just done a step of its own work, so it is not stuck: its deadline starts again. Only for
-    /// work that is slow on purpose, never while waiting for an application. No effect outside a dispatcher call.
+    /// Says that the current call has just done a step of its own work, so it is not stuck: its deadline starts again. For work
+    /// that is slow on purpose, and once an action has been carried out. Never while waiting for an application. No effect outside a dispatcher call.
     /// </summary>
     public static void ReportProgress()
     {

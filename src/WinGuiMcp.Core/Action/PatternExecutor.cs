@@ -105,7 +105,17 @@ public sealed class PatternExecutor
     private static void Focus(AutomationElement element)
     {
         UiaCall.ThrowIfAbandoned();
-        element.Focus();
+        var before = NativeMethods.GetForegroundWindow();
+        try
+        {
+            element.Focus();
+        }
+        finally
+        {
+            // Setting the focus can bring the window to the front.
+            if (NativeMethods.GetForegroundWindow() is var now && now != 0 && now != before)
+                ActionEffects.NoteBroughtToFront(now);
+        }
     }
 
     /// <summary>Focuses if the element allows it. A UIA timeout is not caught: the application hangs, so nothing may follow.</summary>

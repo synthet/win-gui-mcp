@@ -50,6 +50,7 @@ public sealed class CursorOverlayWindowTests
                 Assert.DoesNotContain(new WindowEnumerator().ListWindows(null, includeMinimized: true), w => shown.Contains(w.Handle));
                 Assert.DoesNotContain(RelatedWindows.Around(target.Handle), w => shown.Contains(w.Handle));
                 Assert.DoesNotContain(RelatedWindows.OfSameApp(target.Handle), w => shown.Contains(w.Handle));
+                Assert.DoesNotContain(ActionEffects.LookAtDesktop().Windows, shown.Contains);
                 Thread.Sleep(100); // let the desktop draw it
                 Assert.Equal(before, Pixels());
                 Assert.All(shown, hwnd => Assert.True(NativeMethods.IsWindowVisible(hwnd))); // still there after the checks

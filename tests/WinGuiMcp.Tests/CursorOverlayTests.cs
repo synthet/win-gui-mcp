@@ -35,6 +35,7 @@ public class CursorOverlayTests
     /// <summary>Real tools with two refs. The elements are missing, so a call fails as soon as it acts.</summary>
     private static ToolService Tools(IActionIndicator? indicator, ProtectedWindows? protectedWindows = null)
     {
+        long clock = 0;
         var session = new SnapshotSession(new SystemClock());
         session.RefTable.Add(Entry("w1e1", new Bbox(100, 200, 50, 20)));
         session.RefTable.Add(Entry("w1e2", new Bbox(300, 400, 10, 10)));
@@ -42,7 +43,11 @@ public class CursorOverlayTests
         var windows = new WindowEnumerator();
         var input = new InputSimulator(_ => 1);
         return new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture(),
-            protectedWindows: protectedWindows, indicator: indicator) { WindowArea = _ => WindowRect };
+            protectedWindows: protectedWindows, indicator: indicator)
+        {
+            WindowArea = _ => WindowRect,
+            Effects = new ActionEffects { Look = () => new DesktopView([Window], Window), CheckDesktop = () => { }, NowMs = () => clock, Sleep = ms => clock += ms }
+        };
     }
 
     private static RefEntry Entry(string name, Bbox box) => new()
