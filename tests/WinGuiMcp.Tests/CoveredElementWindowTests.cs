@@ -84,6 +84,28 @@ public sealed class CoveredElementWindowTests
         Assert.Equal(0, _sent);
     });
 
+    /// <summary>What is around the box, or the box itself, is not in the list, although the UIA tree leads from an item to it.</summary>
+    [Theory]
+    [InlineData("panel", false)]
+    [InlineData("box", true)]
+    public void WhatADropDownCovers_IsNotClicked(string covered, bool listOverTheBox) => Run(uia =>
+    {
+        using var app = new WpfTestWindow(listOverTheBox: listOverTheBox);
+        WpfItem(uia, app);
+        var find = uia.Automation.ConditionFactory;
+        var main = uia.Automation.FromHandle(app.Handle);
+        // As a snapshot does: after that the text of an item leads to the item under the main window, not to the one in the popup.
+        main.FindAllDescendants();
+        uia.Automation.TreeWalkerFactory.GetRawViewWalker().GetFirstChild(main.FindFirstDescendant(find.ByName("item 1")));
+        var element = main.FindFirstDescendant(covered == "panel" ? find.ByName("panel") : find.ByControlType(FlaUI.Core.Definitions.ControlType.ComboBox));
+        Assert.NotEqual(app.Handle, TopAt(element!));
+
+        var ex = Assert.Throws<ToolException>(() => Executor().Click(Entry(app.Handle, element!), "right", 1));
+
+        Assert.Equal(ErrorCodes.VisibilityMismatch, ex.Error.Code);
+        Assert.Equal(0, _sent);
+    });
+
     /// <summary>Only a drop-down shows the element a second time. A dialog has a button of its own.</summary>
     [Fact]
     public void AButtonUnderADialogWithTheSameButton_IsNotClicked() => Run(uia =>

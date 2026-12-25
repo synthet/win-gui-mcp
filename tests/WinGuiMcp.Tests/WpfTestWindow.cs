@@ -1,5 +1,7 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
@@ -21,7 +23,7 @@ internal sealed class WpfTestWindow : IDisposable
     /// <summary>The dialog; 0 with a drop-down list.</summary>
     public nint Dialog { get; private set; }
 
-    public WpfTestWindow(bool dialog = false)
+    public WpfTestWindow(bool dialog = false, bool listOverTheBox = false)
     {
         using var ready = new ManualResetEventSlim();
         _thread = new Thread(() =>
@@ -30,13 +32,20 @@ internal sealed class WpfTestWindow : IDisposable
             {
                 var list = new ComboBox { VerticalAlignment = VerticalAlignment.Top };
                 for (var i = 1; i <= 6; i++)
-                    list.Items.Add(new ComboBoxItem { Content = $"item {i}", Height = 35 });
-                var window = Open("WinGuiMcp main", dialog ? new Button { Content = "OK" } : list, owner: null);
+                    list.Items.Add(new ComboBoxItem { Content = $"item {i}", Height = 35, HorizontalContentAlignment = HorizontalAlignment.Center });
+                // As wide as the list and not as high, with its centre on the text of the first item.
+                var panel = new UserControl { Content = list, Height = 81, VerticalAlignment = VerticalAlignment.Top };
+                AutomationProperties.SetName(panel, "panel");
+                var window = Open("WinGuiMcp main", dialog ? new Button { Content = "OK" } : panel, owner: null);
                 Handle = new WindowInteropHelper(window).Handle;
                 if (dialog)
                     Dialog = new WindowInteropHelper(Open("WinGuiMcp dialog", new Button { Content = "OK" }, window)).Handle;
                 else
+                {
+                    if (listOverTheBox)
+                        ((Popup)list.Template.FindName("PART_Popup", list)).VerticalOffset = -28;
                     list.IsDropDownOpen = true;
+                }
                 _dispatcher = Dispatcher.CurrentDispatcher;
                 _dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ready.Set);
                 Dispatcher.Run();
