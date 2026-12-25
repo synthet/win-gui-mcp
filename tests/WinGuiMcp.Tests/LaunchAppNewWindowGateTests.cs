@@ -1,5 +1,6 @@
 using System.Text.Json;
 using WinGuiMcp.Common;
+using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
 using Xunit;
 using Xunit.Abstractions;
@@ -60,50 +61,52 @@ public class LaunchAppNewWindowGateTests(ITestOutputHelper output)
         var handle = launch.GetProperty("handle").GetInt32();
         if (launch.GetProperty("isNew").GetBoolean())
             launchedApp.TrackHandle(handle);
-        Thread.Sleep(1000);   // let the app's window settle inside the frame
 
         // Calculator's own window starts as a top-level window and then moves into the frame, so look at its root.
-        var root = (int)NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT);
-        output.WriteLine($"launched={launch}, root={root}");
-        var window = Assert.Single(new WindowEnumerator().ListWindows(null, includeMinimized: true), w => w.Handle == root);
-        var traits = WindowEnumerator.DescribeWindow(window);
-        output.WriteLine($"branch: process={window.ProcessName}, hosted={traits.HostedProcess}");
+        // launch_app can return the frame before the app is inside it.
+        var root = 0;
+        WindowInfo? window = null;
+        string? hosted = null;
+        Assert.True(GateTestHelpers.WaitUntil(() =>
+        {
+            root = (int)NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT);
+            window = new WindowEnumerator().ListWindows(null, includeMinimized: true).SingleOrDefault(w => w.Handle == root);
+            hosted = window is null ? null : WindowEnumerator.DescribeWindow(window).HostedProcess;
+            return hosted is not null;
+        }), $"The window held no app after 10 s: launched={launch}, root={root}, process={window?.ProcessName}");
+        output.WriteLine($"launched={launch}, root={root}, process={window!.ProcessName}, hosted={hosted}");
         var found = WindowEnumerator.ChooseLaunchWindow([window], new HashSet<int> { root }, _ => false,
             WindowEnumerator.DescribeWindow, allowExisting: true, "calc.exe", null, -1, "calc");
         Assert.Equal(root, found?.Handle);
         Assert.False(found!.IsNew);
     }
 
-    // wgui-t1saf: wt.exe hands off to WindowsTerminal and exits. Launches only; no input. Returns early when Windows
+    // wgui-t1saf: wt.exe hands off to WindowsTerminal and exits. Launches only; no input. Skipped when Windows
     // Terminal is missing or already running, so the cleanup can never close a terminal the user has open.
-    [Fact]
+    [WindowsTerminalFact]
     public void WtLaunch_ReturnsTheNewWindowsTerminalWindow()
     {
-        if (System.Diagnostics.Process.GetProcessesByName("WindowsTerminal").Length > 0)
-        {
-            output.WriteLine("branch: not run, Windows Terminal is already open");
-            return;
-        }
+        Assert.Null(WindowsTerminalFactAttribute.WhyNot());   // the skip was decided when the tests were discovered
 
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
-        object launch;
-        try
-        {
-            launch = tools.Service.LaunchApp("wt.exe", null, null, 15000);
-        }
-        catch (ToolException ex) when (ex.Error.Code == ErrorCodes.LaunchFailed)
-        {
-            output.WriteLine("branch: not run, wt.exe is not installed");
-            return;
-        }
-
+        var launch = tools.Service.LaunchApp("wt.exe", null, null, 15000);
         launchedApp.Track(launch);
         var result = Json(launch);
         output.WriteLine($"branch: {result}");
         Assert.True(result.GetProperty("isNew").GetBoolean());
         using var owner = System.Diagnostics.Process.GetProcessById(result.GetProperty("pid").GetInt32());
         Assert.Equal("WindowsTerminal", owner.ProcessName);
+    }
+
+    private sealed class WindowsTerminalFactAttribute : FactAttribute
+    {
+        public WindowsTerminalFactAttribute() => Skip = WhyNot();
+
+        public static string? WhyNot() =>
+            System.Diagnostics.Process.GetProcessesByName("WindowsTerminal").Length > 0 ? "Windows Terminal is already open."
+            : (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Any(d => File.Exists(Path.Combine(d, "wt.exe"))) ? null : "wt.exe is not installed.";
     }
 
     private static JsonElement Json(object result) =>

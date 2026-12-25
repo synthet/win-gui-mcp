@@ -22,6 +22,7 @@ public class Phase1ExplorerGateTests
             launchedApp.TrackHandle(handle);
 
             GateTestHelpers.TryFocus(tools.Service, handle);
+            GateTestHelpers.WaitFor(tools.Service, handle, "name", "gate-marker", "contains", "ListItem");
             var snapshot = tools.Service.Snapshot(handle, "window", "control", includeOffscreen: false);
 
             Assert.False(string.IsNullOrWhiteSpace(snapshot.SnapshotId));
@@ -53,33 +54,25 @@ public class Phase1ExplorerGateTests
             launchedApp.TrackHandle(handle);
 
             GateTestHelpers.TryFocus(tools.Service, handle);
-            tools.Service.Snapshot(handle, "window", "control", includeOffscreen: true);
+            var originalBase = Path.GetFileNameWithoutExtension(originalName);
+            var renamedBase = Path.GetFileNameWithoutExtension(renamedName);
+            var file = GateTestHelpers.WaitFor(tools.Service, handle, "name", originalBase, "contains", "ListItem");
 
-            if (!GateTestHelpers.TryFindElementRef(tools.Service, handle, "name", originalName, "contains", out var fileRef) &&
-                !GateTestHelpers.TryFindElementRef(tools.Service, handle, "text", originalName, "contains", out fileRef))
-            {
-                return;
-            }
+            // Not click: its first choice is InvokePattern, and the default action of a file is to open it.
+            GateTestHelpers.AssertResponseOk(tools.Service.Select(file.Ref, includeSnapshot: false));
+            GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("f2", handle, includeSnapshot: false));
 
-            GateTestHelpers.AssertResponseOk(tools.Service.Click(fileRef, null, null, "left", 1, includeSnapshot: false));
-            Thread.Sleep(200);
-            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "explorer-file-selected");
+            // Without this check the name could go into the search box, or open the file.
+            if (!GateTestHelpers.WaitUntil(() => GateTestHelpers.IsEditingText(originalBase), 5000))
+                GateTestHelpers.Fail(tools.Service, handle, "explorer-not-renaming", "F2 did not start renaming the file.");
+            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(
+                GateTestHelpers.NameToType(file.Name, originalName, renamedName), null, clearFirst: true, submit: true, includeSnapshot: false, handle: handle));
 
-            if (!GateTestHelpers.TryRenameSelectedExplorerItem(tools.Service, handle, renamedName))
-            {
-                var shot = GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "explorer-rename-failed");
-                Assert.Fail(
-                    $"Explorer rename did not complete.{(shot is null ? "" : $" Screenshot: {shot}")}");
-            }
-
-            Thread.Sleep(500);
-            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "explorer-after-rename");
-            if (!File.Exists(Path.Combine(folder, renamedName)))
-            {
-                var shot = GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "explorer-file-missing");
-                Assert.Fail(
-                    $"Renamed file should exist on disk. Debug screenshots in {GateTestHelpers.GateDebugDirectory}.{(shot is null ? "" : $" Last: {shot}")}");
-            }
+            if (!GateTestHelpers.WaitUntil(() => File.Exists(Path.Combine(folder, renamedName))))
+                GateTestHelpers.Fail(tools.Service, handle, "explorer-not-renamed",
+                    $"The folder holds: {string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName))}.");
+            Assert.False(File.Exists(Path.Combine(folder, originalName)));
+            GateTestHelpers.WaitFor(tools.Service, handle, "name", renamedBase, "contains", "ListItem");
         }
         finally
         {
