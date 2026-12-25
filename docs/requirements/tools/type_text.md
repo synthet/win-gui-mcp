@@ -55,3 +55,22 @@ Schema: [tools.md#type_text](../../tools.md#type_text).
 **Verification:** `(manual)` type_text with includeSnapshot.
 
 **Out of scope:** Phase 2 warnings.
+
+---
+
+### TR-P1-TOOL-TypeText-004 - Check after typing
+
+**Priority:** Must  
+**Depends on:** TR-P1-TOOL-TypeText-001, TR-P1-TOOL-TypeText-002  
+**Spec refs:** [tools.md#type_text](../../tools.md#type_text), [errors.md](../../errors.md)
+
+**Requirement:** After typing with the keyboard and before Enter, the tool SHALL read the focused field where a writable ValuePattern allows it, report `verified: true` when the text is there, and fail with `TextMismatch` (`outcomeUnknown: true`) when it is not. It SHALL NOT read a password field, type the text again, send Enter after a mismatch, or put the text into the error. Text that cannot be checked is not an error: `verified` is then missing.
+
+**Acceptance criteria:**
+- [ ] A garbled text gives `TextMismatch`, without Enter, with and without `ref`.
+- [ ] A scenario with `retry` does not type it again.
+- [ ] Text that arrives late, completion and a hidden input field give no error.
+
+**Verification:** `TypedTextTests` (headless); `(manual)` Notepad without a pause between the characters.
+
+**Out of scope:** Preventing the loss; a pace that follows the application.

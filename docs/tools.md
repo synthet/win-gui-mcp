@@ -464,9 +464,12 @@ Types text into a specific ref, into the window given by `handle`, or into the f
   "ok": true,
   "method": "SendInput",
   "submitted": false,
+  "verified": true,
   "target": { "handle": 132456, "title": "Untitled - Notepad" }
 }
 ```
+
+`verified: true` means that the field was read after typing and holds the text (see *Check after typing* below). It is missing when the text could not be checked, and always on the ValuePattern path.
 
 `target` is the window that received the keystrokes, read just before they were sent. It appears only for `method: "SendInput"`, not on the ValuePattern path.
 
@@ -478,13 +481,19 @@ Types text into a specific ref, into the window given by `handle`, or into the f
 2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once (`VisibilityMismatch` when another window covers it, as for [`click`](#click)) and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes, checking the foreground window before Ctrl+A and before every character as in step 3. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
 3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. The foreground is checked again before every character; if it changes, typing stops with `FocusFailed` and `details.sentCount` is the number of characters sent. On every path, an error after the call has written the value or sent any input (the focus click, Ctrl+A, a character) also has `outcomeUnknown: true`, because sending the call again would repeat that. A `ref` from another window than `handle` is `InvalidArgument`.
    **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks. If another window takes the foreground while typing, typing stops with `FocusFailed` in the same way.
-4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; without `ref`, only while the window that got the text still holds the foreground.
+4. If `submit`: not after a `TextMismatch`. With `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; without `ref`, only while the window that got the text still holds the foreground.
 
 Keyboard input is never sent to a focus that could not be confirmed (`wgui-q1qxw`).
 
 **Speed (SendInput path):** the server pauses at least 15 ms after each character and after Ctrl+A, because Windows 11 Notepad garbled text sent with pauses of 5 ms or less and read a following shortcut as text. In practice that is about 30 ms per character, so 1,000 characters take about 30 s. Other calls wait meanwhile, and after 15 s in the queue they fail with `Timeout` without having started. For a long text use `ref` with an element that supports ValuePattern, which writes it at once.
 
-`ok: true` means that the keys were sent, not that the text arrived. A slow application, or one that has only just opened its window, can still lose characters: check with `get_text`.
+**Check after typing (SendInput path):** a slow application, or one that has only just opened its window, can lose or mix up characters. The server therefore reads the focused field before and after typing, and before Enter:
+
+- The text is there: `verified: true`. Characters that the application adds (completion, closing brackets, an input mask) and a changed case are accepted.
+- The field changed, but typed characters are missing or replaced: `TextMismatch` with `outcomeUnknown: true`, and Enter is **not** sent. The server waits until the field has not changed for 2 s, at most 8 s, before it says so. It never types the text again. The error gives only `typedLength` and `fieldLength`, not the text. An application that corrects or reformats what is typed can cause this error too: read the field and decide.
+- The text could not be checked: `ok: true` without `verified`. The keys were sent, and that is all it says: check with `get_text` or `screenshot`. This is so for a password field, which is never read; a field without a writable ValuePattern, or with more than 20,000 characters; text with a line break, tab or other control character, which can submit or leave the field; a field that lost the focus, did not change, or holds less than half of the text (some editors type through a hidden field); and a field that could not be read.
+
+A UIA timeout during the check after typing ends the call with `Timeout` and `outcomeUnknown: true`, and Enter is not sent.
 
 Do not use `PostMessage` for keyboard simulation.
 

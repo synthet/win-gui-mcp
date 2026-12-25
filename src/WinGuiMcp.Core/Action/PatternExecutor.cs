@@ -24,6 +24,10 @@ public sealed class PatternExecutor
     internal Func<AutomationElement, nint> WindowOf { get; init; } = ContainingWindow;
     internal Func<RefEntry, nint, int, int, bool> IsInPopup { get; init; } = ShowsElementAt;
 
+    /// <summary>The element with the keyboard focus. Set by <see cref="Tools.ToolService"/> unless a test has set it; without it typed text is not checked.</summary>
+    internal Func<AutomationElement?>? FocusedElement { get; set; }
+    internal Action<int> Wait { get; init; } = Thread.Sleep;
+
     public PatternExecutor(
         InputSimulator inputSimulator,
         WindowEnumerator windowEnumerator,
@@ -308,23 +312,98 @@ public sealed class PatternExecutor
             if (!focused)
                 throw NotFocused(entry, "did not take keyboard focus");
 
+            var field = FieldToCheck(front, text);
             if (clearFirst)
                 _inputSimulator.SelectAll(front);
             _inputSimulator.TypeUnicode(text, front);
-            return new ActionResult { Method = "SendInput", Submitted = submit ? TrySubmit(entry) : null };
+            var arrived = CheckTyped(field, text);
+            return new ActionResult { Method = "SendInput", Verified = arrived, Submitted = submit ? TrySubmit(entry) : null };
         }
 
         // No ref: input goes to the foreground window. The caller guards it, and focuses it when it named a window.
         var receiver = window ?? _inputSimulator.Foreground();
+        var focusedField = FieldToCheck(receiver, text);
         if (clearFirst)
             _inputSimulator.SelectAll(receiver);
 
         _inputSimulator.TypeUnicode(text, receiver);
+        var verified = CheckTyped(focusedField, text);
         var submitted = submit && _inputSimulator.Foreground() == receiver;
         if (submitted)
             _inputSimulator.SendEnter();
 
-        return new ActionResult { Method = "SendInput", Submitted = submit ? submitted : null };
+        return new ActionResult { Method = "SendInput", Verified = verified, Submitted = submit ? submitted : null };
+    }
+
+    private const int MaxCheckedLength = 20_000;
+
+    /// <summary>
+    /// The focused field and its value before typing; null when the text cannot be checked. Never a password field. Reading is
+    /// only a help here, so no failure stops the typing.
+    /// </summary>
+    private (AutomationElement Element, string Before)? FieldToCheck(nint window, string text)
+    {
+        // A line break or tab can submit the field or leave it.
+        if (FocusedElement is null || text.Length == 0 || text.Any(char.IsControl))
+            return null;
+        try
+        {
+            if (FocusedElement() is not { } element || WindowOf(element) != Root(window) || Perception.UiaSnapshotBuilder.IsProtected(element))
+                return null;
+            if (!element.Patterns.Value.IsSupported || element.Patterns.Value.Pattern.IsReadOnly.Value)
+                return null;
+            var value = element.Patterns.Value.Pattern.Value.Value ?? string.Empty;
+            return value.Length <= MaxCheckedLength ? (element, value) : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Waits until the field holds the typed text. True when it does, null when the field does not tell. Runs before Enter, so
+    /// that a wrong text is not submitted. A UIA timeout is not caught: the application hangs, so nothing may follow.
+    /// </summary>
+    private bool? CheckTyped((AutomationElement Element, string Before)? field, string text)
+    {
+        if (field is not var (element, before))
+            return null;
+
+        // A wrong text is final once it has stopped changing. The limits stay well below the 15 s a call may be silent.
+        const int stepMs = 50, unknownQuietMs = 300, mismatchQuietMs = 2000, giveUpMs = 8000;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string? last = null;
+        for (int waited = 0, quiet = 0; ; waited += stepMs, quiet += stepMs)
+        {
+            string after;
+            try
+            {
+                if (!HasFocus(element))
+                    return null; // the text may have moved the focus on
+                after = element.Patterns.Value.Pattern.Value.Value ?? string.Empty;
+            }
+            catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
+            {
+                return null;
+            }
+
+            if (after != last)
+                (last, quiet) = (after, 0);
+            var result = TypedText.Compare(before, after, text);
+            if (result == TypedTextResult.Arrived)
+                return true;
+            var final = quiet >= (result == TypedTextResult.Unknown ? unknownQuietMs : mismatchQuietMs);
+            if (final || waited >= giveUpMs || clock.ElapsedMilliseconds >= giveUpMs)
+            {
+                if (result == TypedTextResult.Unknown)
+                    return null;
+                throw new ToolException(ErrorCodes.TextMismatch,
+                    "The field does not hold the text as it was typed. Characters were lost or mixed up, or the application changed them. Enter was not sent.",
+                    new Dictionary<string, object?> { ["typedLength"] = text.Length, ["fieldLength"] = after.Length });
+            }
+            Wait(stepMs);
+        }
     }
 
     /// <summary>ValuePattern value for type_text: replace, unless <paramref name="append"/> (and not <paramref name="clearFirst"/>).</summary>
@@ -630,4 +709,6 @@ public sealed class ActionResult
     public required string Method { get; init; }
     /// <summary>type_text: whether Enter was sent for <c>submit</c>; null when <c>submit</c> was not requested.</summary>
     public bool? Submitted { get; init; }
+    /// <summary>type_text by keyboard: true when the field was read back and holds the text; null when it could not be checked.</summary>
+    public bool? Verified { get; init; }
 }
