@@ -23,8 +23,8 @@ Command: `dotnet test tests/WinGuiMcp.Tests/WinGuiMcp.Tests.csproj --filter "Ful
 | App | Result | Details |
 |---|---|---|
 | Calculator | **Fail** | 2 + 3 = 5 did not run: button `2` was not found. The two passing tests (launch and snapshot, token budget) do not check that the app is inside the window |
-| Notepad | **Fail** | Typing and screenshot pass. Saving a file fails, and in the other save test no Save dialog was found |
-| File Explorer | **Partial** | Opening a folder and its snapshot pass. The rename did not run: the file was not found in the list |
+| Notepad | **Fail** | The typing and screenshot tests pass, but the typing test does not check that the text arrived. Saving a file fails, and in the other save test no Save dialog was found |
+| File Explorer | **Fail** | Opening a folder and its snapshot pass, but the flow was not completed: the rename did not run, because the file was not found in the list |
 | WinForms sample | **Pass** | `WinFormsGate_LaunchClickAndFill` |
 | WPF sample | **Pass** | `WpfGate_MenuDialogAndVerify` |
 | Settings | **Not run** | Manual check by the operator, see [SAFETY.md](SAFETY.md#restricted-targets--agents-must-not-open-or-actuate) |
@@ -54,8 +54,8 @@ Every test that is not listed under "The seven failures" passed.
 | `CalculatorGate_ArithmeticFlow2Plus3Equals5` | Early exit, button `2` not found | Open. `launch_app` returns Calculator's frame before the app is inside it, so the snapshot may have been too early |
 | `OpenCalculator_IsFoundByTheFallbackWithIsNewFalse` | The frame still held no app 1 s after the launch | Open, see above. Related: `wgui-1dtba`, `wgui-rdlye` |
 | `Screenshot_DesktopFallbackFlagsACoveredWindow` | `occluded` was `false` | Probably the environment: `CalculatorApp.exe` 11.2607.0.0 crashed in `Windows.UI.Xaml.dll` (0xc0000005) during this test, and Calculator was the covering window. It is the only Calculator crash in this run |
-| `NotepadGate_SaveToFileOnDisk` | `WindowGone` in `TryClickSaveInDialog` | Test helper: Enter after the file name had already closed the dialog, and the helper then focuses it again. Known from `wgui-ga4ql` (cancelled). Whether the file was saved is not known |
-| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Open. The test looks once, after 800 ms. Its second check looks for `Save`, which a Russian dialog does not contain |
+| `NotepadGate_SaveToFileOnDisk` | `WindowGone` in `TryClickSaveInDialog` | Most likely the test helper: Enter after the file name had already closed the dialog, and the helper then focuses it again. Known from `wgui-ga4ql` (cancelled). Whether the file was saved is not known |
+| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Open. The test looks for the dialog once, after 800 ms. Its second check looks for `Save` in the Notepad window, not in a dialog |
 | `ExplorerGate_RenameFileViaHotkey` | Early exit, file not in the list | Test: it looks for `gate-rename-me.txt`, but Explorer shows names without the extension on this PC |
 | `Screenshot_OutputPathSavesTheWindowImage` | Window rectangle 96, 96, 727 x 487 instead of 120, 120, 909 x 609 | Test: at 125% scale, the capture runs on the server's worker thread, which is not DPI-aware in the test process. The real server is DPI-aware through its manifest |
 
@@ -68,7 +68,7 @@ Every test that is not listed under "The seven failures" passed.
 ### Before the next run
 
 1. Find out why Calculator's frame is empty, and whether `launch_app` should wait for the app.
-2. Find out why `wgc` is never used.
+2. Find out why no capture reported `wgc`.
 3. Repair the tests: Notepad save, Explorer rename, DPI in the `outputPath` test, and early exits that count as passed.
 4. Do the Settings check by hand.
 
@@ -76,14 +76,14 @@ Every test that is not listed under "The seven failures" passed.
 
 Recorded: 2026-06-07 (automated gate suite + manual MCP gate)
 
-## Build / test
+### Build / test
 
 | Check | Result |
 |-------|--------|
 | `dotnet build WinGuiMcp.sln` | pass |
 | `dotnet test WinGuiMcp.sln` | pass (22 tests) |
 
-## Gate flows (agent-automated)
+### Gate flows (agent-automated)
 
 | App | Pass | Notes |
 |-----|------|-------|
@@ -95,7 +95,7 @@ Recorded: 2026-06-07 (automated gate suite + manual MCP gate)
 
 **Settings** — excluded from agent automation per [.agent/SAFETY.md](SAFETY.md#restricted-targets--agents-must-not-open-or-actuate). Manual operator verification on a VM only; see [docs/phases.md](../docs/phases.md) and [docs/requirements/gates/phase-1-settings.md](../docs/requirements/gates/phase-1-settings.md).
 
-## Gate test classes
+### Gate test classes
 
 | Class | Tests |
 |-------|-------|
@@ -106,7 +106,7 @@ Recorded: 2026-06-07 (automated gate suite + manual MCP gate)
 
 Optional gate steps exit early when UI layout/locale differs (Calculator standard mode, Explorer file list UIA).
 
-## Manual MCP gate (2026-06-07, run 2)
+### Manual MCP gate (2026-06-07, run 2)
 
 Run via live `win-gui-mcp` MCP tools (refs + UIA patterns only; no coordinate clicks). Settings skipped per [SAFETY.md](SAFETY.md).
 
@@ -135,19 +135,19 @@ Re-run `/phase-gate` after MCP reload to confirm manual MCP pass.
 1. Notepad: launch fresh instance (or close prior tabs); navigate Save As to temp folder via address bar ref before `set_value`.
 2. Explorer rename: Phase 2 `select` + inline-edit detection; F2 rename mode may need event-driven `wait_for` before typing.
 
-## Manual MCP gate (2026-06-07, run 1 — superseded)
+### Manual MCP gate (2026-06-07, run 1 — superseded)
 
-## Sample app paths
+### Sample app paths
 
 - WinForms: `samples/WinGuiMcp.WinFormsSample/WinGuiMcp.WinFormsSample.csproj`
 - WPF: `samples/WinGuiMcp.WpfSample/WinGuiMcp.WpfSample.csproj`
 
-## MCP setup
+### MCP setup
 
 1. `dotnet build WinGuiMcp.sln`
 2. Copy `.cursor/mcp.example.json` → `.cursor/mcp.json`
 3. Reload MCP in Cursor (server key: `win-gui-mcp`)
 
-## Informational metrics (measured in tests)
+### Informational metrics (measured in tests)
 
 - Calculator tree token target: < 8k tokens (char-length heuristic in test)
