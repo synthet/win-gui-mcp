@@ -94,7 +94,7 @@ public sealed class TypingPaceTests
         var sent = 0;
         var windows = new WindowEnumerator();
         var input = new InputSimulator(_ => { sent++; return 1; }) { Foreground = () => Thief, Pause = () => { } };
-        var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
+        var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture())
         {
             Foreground = () => Target
         };
