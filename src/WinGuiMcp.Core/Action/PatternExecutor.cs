@@ -362,25 +362,28 @@ public sealed class PatternExecutor
 
     /// <summary>
     /// Waits after each character until the field has changed. An application that is busy for a moment, as Notepad is after a
-    /// space, otherwise reads a later character in place of an earlier one. A field that does not change twice does not tell,
-    /// and typing goes on with the fixed pause alone. A UIA timeout is not caught: the application hangs.
+    /// space, otherwise reads a later character in place of an earlier one. Typing goes on with the fixed pause alone when two
+    /// characters in a row did not show, because the field does not tell, or when the waits add up to too much: each character
+    /// restarts the deadline of the call. A UIA timeout is not caught: the application hangs.
     /// </summary>
     private Action<char>? KeepPace((AutomationElement Element, string Before)? field)
     {
         if (field is not var (element, last))
             return null;
 
-        const int stepMs = 10, giveUpMs = 500, maxMisses = 2;
+        const int stepMs = 10, giveUpMs = 500, maxMisses = 2, budgetMs = 30_000;
         var misses = 0;
+        long spentMs = 0;
         return ch =>
         {
             // The first half of a character such as an emoji may not show on its own.
-            if (misses >= maxMisses || char.IsHighSurrogate(ch))
+            if (misses >= maxMisses || spentMs >= budgetMs || char.IsHighSurrogate(ch))
                 return;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             for (var waited = 0; ; waited += stepMs)
             {
                 var now = ReadValue(element);
+                var tookMs = Math.Max(waited, clock.ElapsedMilliseconds);
                 if (now is null)
                 {
                     misses = maxMisses;
@@ -388,12 +391,14 @@ public sealed class PatternExecutor
                 }
                 if (now != last)
                 {
-                    last = now;
+                    (last, misses) = (now, 0);
+                    spentMs += tookMs;
                     return;
                 }
-                if (waited >= giveUpMs || clock.ElapsedMilliseconds >= giveUpMs)
+                if (tookMs >= giveUpMs)
                 {
                     misses++;
+                    spentMs += tookMs;
                     return;
                 }
                 Wait(stepMs);

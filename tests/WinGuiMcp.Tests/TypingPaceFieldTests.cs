@@ -133,10 +133,20 @@ public sealed class TypingPaceFieldTests
     [Fact]
     public void OneCharacterThatDoesNotShow_DoesNotEndTheWaiting()
     {
-        // The space shows only with the next letter.
-        using var app = new SlowApp(taken => taken == 4 ? 20 : 0) { Show = text => text.TrimEnd() };
-        Assert.True(app.Type("a bcd").Verified);
-        Assert.Equal("a bcd", app.Text);
+        // A space shows only with the next letter. After the last one the application is busy.
+        const string text = "one two save gate and more";
+        using var app = new SlowApp(taken => taken > 0 && text[taken - 1] == 'g' ? 20 : 0) { Show = shown => shown.TrimEnd() };
+        Assert.True(app.Type(text).Verified);
+        Assert.Equal(text, app.Text);
+    }
+
+    [Fact]
+    public void TheWaits_HaveATotalLimit()
+    {
+        // Each space costs 0.5 s here: 30 s for the first 60, nothing for the other 40.
+        using var app = new SlowApp(_ => 0) { Show = shown => shown.TrimEnd() };
+        app.Type(string.Concat(Enumerable.Repeat("a ", 100)) + "a");
+        Assert.InRange(app.Waits, 60 * 50, 60 * 50 + 200);
     }
 
     [Fact]
