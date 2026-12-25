@@ -55,7 +55,7 @@ Every test that is not listed under "The seven failures" passed.
 | `OpenCalculator_IsFoundByTheFallbackWithIsNewFalse` | The frame still held no app 1 s after the launch | Open, see above. Related: `wgui-1dtba`, `wgui-rdlye` |
 | `Screenshot_DesktopFallbackFlagsACoveredWindow` | `occluded` was `false` | Open. Calculator, the covering window, crashed during this test (`CalculatorApp.exe` 11.2607.0.0 in `Windows.UI.Xaml.dll`, 0xc0000005); whether before the check or during cleanup is not known. It is the only Calculator crash in this run |
 | `NotepadGate_SaveToFileOnDisk` | `WindowGone` in `TryClickSaveInDialog` | Most likely the test helper: Enter after the file name had already closed the dialog, and the helper then focuses it again. Known from `wgui-ga4ql` (cancelled). Whether the file was saved is not known |
-| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Most likely the text typed just before the shortcut, see the third session; fixed since, but the gate was not run again. The test also looks for the dialog only once, after 800 ms, and its second check looks for `Save` in the Notepad window, not in a dialog |
+| `NotepadGate_SaveDialogOpensOnCtrlS` | Early exit, no Save dialog found | Most likely the text typed just before the shortcut, see the third session; fixed since; it passed in the full run after the fixes. The test also looks for the dialog only once, after 800 ms, and its second check looks for `Save` in the Notepad window, not in a dialog |
 | `ExplorerGate_RenameFileViaHotkey` | Early exit, file not in the list | Test: it looks for `gate-rename-me.txt`, but Explorer shows names without the extension on this PC |
 | `Screenshot_OutputPathSavesTheWindowImage` | Window rectangle 96, 96, 727 x 487 instead of 120, 120, 909 x 609 | Test: at 125% scale, the capture runs on the server's worker thread, which is not DPI-aware in the test process. The real server is DPI-aware through its manifest |
 
@@ -128,12 +128,12 @@ Three scratch checks ran just before, because the gate tests wait for the editor
 | Test | Commit | Result |
 |---|---|---|
 | Typing in Notepad at the normal pace, 8 new windows | `6ac15e4` | 40 of 40 texts right; before #76, 4 of 20 were wrong |
-| Typing into Notepad straight after `launch_app` | `d8d29d3` | 10 of 10 launches right, with the first letter. A first round is not counted: the scratch test could not read the editor |
+| Typing into Notepad straight after `launch_app` | `d8d29d3` | 10 of 10 launches right, with the first letter. A first round of 10 launches was logged as failed and is not counted: the scratch test read only `Edit` fields, and the editor of Notepad is a `Document` |
 | First snapshot of Calculator straight after `launch_app` | `d8d29d3` | The buttons were there in 10 of 10 launches |
 
 ### Before the gate can pass
 
-1. Done: `type_text` waits until each character shows in the field (#76), and reports `TextMismatch` if the text is still wrong (#73). An application that is busy for more than half a second can still garble text.
+1. Done: where the field can be read, `type_text` waits up to half a second for each character to show (#76), and reports `TextMismatch` if the text is still wrong (#73). An application that is busy for more than half a second can still garble text.
 2. Done: `launch_app` returns a new window once it is ready (#78). This covers the first letter in Notepad.
 3. Done: the same change waits until Calculator's frame holds the app (#78).
 4. Done: all the gate tests ran again, see above. For another run: do not use the PC meanwhile, save and close everything in Notepad, Calculator and Explorer, and turn off session restore in Notepad ([LESSONS_LEARNED.md](../docs/LESSONS_LEARNED.md)); other desktop tests also open Notepad without checking for text in it, and `ProtectedWindowsGateTests` replaces all the text in its editor. Run them from a session on the visible desktop: in Windows session 0 Notepad crashes on start.
