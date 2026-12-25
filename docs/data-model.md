@@ -194,7 +194,7 @@ Applied during UIA tree walk before serialization:
 | `IsOffscreen` and `includeOffscreen: false` | Exclude node and subtree |
 | No name, no automationId, no patterns, not a known interactive type | Exclude |
 | Duplicate sibling nodes (same name + role + automationId) | Keep first; log warning |
-| Depth exceeds server max (default 32) | Truncate; append `states: ["truncated"]` on parent |
+| Depth exceeds the limit: `maxDepth` (default 32) when the tree is read, 27 levels below the root in a result ([tools.md](tools.md#snapshot)) | Truncate; append `states: ["truncated"]` on parent |
 | The children of an element could not be read, also when the element itself was left out for that reason | Append `states: ["incomplete"]` on parent. Something may be missing below it, so do not take a missing element there as proof that it does not exist. A failed read of a single property, such as the name, is not marked |
 
 **Interactive types always kept:** Button, CheckBox, ComboBox, Edit, Hyperlink, ListItem, MenuItem, RadioButton, Slider, Spinner, TabItem, TreeItem, DataItem, Document, and types exposing Invoke, Value, Toggle, Selection, or ExpandCollapse patterns.

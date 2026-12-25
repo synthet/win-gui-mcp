@@ -50,7 +50,15 @@ public sealed class UemNode
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<UemNode>? Children { get; init; }
 
-    public UemNode CloneWithoutChildren() => new()
+    public UemNode CloneWithoutChildren() => Copy(States is null ? null : new List<string>(States), null);
+
+    /// <summary>The tree down to so many levels below this node. A node whose children are left out is marked <c>truncated</c>.</summary>
+    public UemNode CutAt(int levels) =>
+        Children is null ? this
+        : levels > 0 ? Copy(States, Children.Select(child => child.CutAt(levels - 1)).ToList())
+        : Copy([.. States ?? [], "truncated"], null);
+
+    private UemNode Copy(List<string>? states, List<UemNode>? children) => new()
     {
         PatternValues = PatternValues is null ? null : new(PatternValues),
         Ref = Ref,
@@ -61,8 +69,9 @@ public sealed class UemNode
         ClassName = ClassName,
         Value = Value,
         Enabled = Enabled,
-        States = States is null ? null : new List<string>(States),
-        Patterns = Patterns is null ? null : new List<string>(Patterns)
+        States = states,
+        Patterns = Patterns is null ? null : new List<string>(Patterns),
+        Children = children
     };
 }
 
@@ -150,6 +159,17 @@ public sealed class SnapshotEnvelope
 
     [JsonPropertyName("tree")]
     public required UemNode Tree { get; init; }
+
+    public SnapshotEnvelope With(UemNode tree) => new()
+    {
+        Ok = Ok,
+        SnapshotId = SnapshotId,
+        Handle = Handle,
+        Title = Title,
+        ProcessName = ProcessName,
+        Timestamp = Timestamp,
+        Tree = tree
+    };
 }
 
 public sealed class WindowInfo

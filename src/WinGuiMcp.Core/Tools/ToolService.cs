@@ -335,6 +335,16 @@ public sealed class ToolService
         };
     }
 
+    /// <summary>
+    /// How deep a tree can be in a result. JSON readers and writers stop at 64 levels by default, the SDK's too; each level
+    /// of the tree takes 2, and a scenario that saves the result of an action needs up to 10 around it and in the last element.
+    /// </summary>
+    internal const int MaxReturnedDepth = 27;
+
+    /// <summary>
+    /// For a result: a deeper tree is cut at <see cref="MaxReturnedDepth"/> and marked there. The refs below are kept, so
+    /// <see cref="FindElement"/> still finds them.
+    /// </summary>
     public SnapshotEnvelope Snapshot(
         int handle,
         string scope,
@@ -342,6 +352,12 @@ public sealed class ToolService
         bool includeOffscreen,
         string? rootRef = null,
         int maxDepth = 32)
+    {
+        var whole = WholeSnapshot(handle, scope, detail, includeOffscreen, rootRef, maxDepth);
+        return whole.With(whole.Tree.CutAt(MaxReturnedDepth));
+    }
+
+    private SnapshotEnvelope WholeSnapshot(int handle, string scope, string detail, bool includeOffscreen, string? rootRef = null, int maxDepth = 32)
     {
         _session.EnsureNotExpired();
         _windowEnumerator.ValidateHandle(handle);
@@ -355,7 +371,7 @@ public sealed class ToolService
 
         var windowIndex = _session.TryGetWindowIndex(handle);
         if (windowIndex is null || _session.GetCurrentSnapshotId(windowIndex.Value) is null)
-            Snapshot(handle, "window", "control", includeOffscreen: false);
+            WholeSnapshot(handle, "window", "control", includeOffscreen: false);
 
         var registeredIndex = _session.RegisterWindow(handle);
         var snapshotId = _session.GetCurrentSnapshotId(registeredIndex)!;
@@ -912,7 +928,7 @@ public sealed class ToolService
             return null;
 
         // Take a single snapshot only upon successful match to assign fresh valid refs
-        var envelope = Snapshot(handle, "window", "control", includeOffscreen: true);
+        var envelope = WholeSnapshot(handle, "window", "control", includeOffscreen: true);
         var registeredWinIdx = _session.TryGetWindowIndex(handle)!;
         var snapGuid = Guid.Parse(envelope.SnapshotId);
         try
