@@ -9,19 +9,15 @@ public class Phase1ExplorerGateTests
     public void ExplorerGate_LaunchFolderAndSnapshot()
     {
         var folder = GateTestHelpers.CreateTempGateDirectory();
-        var folderName = Path.GetFileName(folder);
         try
         {
             using var tools = TestServiceFactoryExtensions.CreateDisposable();
             using var launchedApp = new LaunchedAppScope();
 
-            var launch = tools.Service.LaunchApp("explorer.exe", null, $"\"{folder}\"", 15000);
-            launchedApp.Track(launch);
-
-            var handle = GateTestHelpers.WaitForWindow(tools.Service, folderName, TimeSpan.FromSeconds(10));
-            launchedApp.TrackHandle(handle);
+            var handle = GateTestHelpers.OpenFolder(tools.Service, launchedApp, folder);
 
             GateTestHelpers.TryFocus(tools.Service, handle);
+            GateTestHelpers.WaitFor(tools.Service, handle, "name", "gate-marker", "contains", "ListItem");
             var snapshot = tools.Service.Snapshot(handle, "window", "control", includeOffscreen: false);
 
             Assert.False(string.IsNullOrWhiteSpace(snapshot.SnapshotId));
@@ -37,53 +33,48 @@ public class Phase1ExplorerGateTests
     }
 
     [Fact]
-    public void ExplorerGate_RenameFileViaHotkey()
+    public void ExplorerGate_OpenFolderAndRenameFileViaHotkey()
     {
         const string originalName = "gate-rename-me.txt";
         const string renamedName = "gate-renamed.txt";
-        var folder = GateTestHelpers.CreateTempGateDirectoryWithFile(originalName);
-        var folderName = Path.GetFileName(folder);
+        const string innerName = "gate-folder";
+        var root = GateTestHelpers.CreateTempGateDirectory();
         try
         {
+            var folder = Directory.CreateDirectory(Path.Combine(root, innerName)).FullName;
+            File.WriteAllText(Path.Combine(folder, originalName), "WinGuiMcp rename gate");
             using var tools = TestServiceFactoryExtensions.CreateDisposable();
             using var launchedApp = new LaunchedAppScope();
 
-            tools.Service.LaunchApp("explorer.exe", null, $"\"{folder}\"", 15000);
-            var handle = GateTestHelpers.WaitForWindow(tools.Service, folderName, TimeSpan.FromSeconds(10));
-            launchedApp.TrackHandle(handle);
+            var handle = GateTestHelpers.OpenFolder(tools.Service, launchedApp, root);
 
             GateTestHelpers.TryFocus(tools.Service, handle);
-            tools.Service.Snapshot(handle, "window", "control", includeOffscreen: true);
+            var inner = GateTestHelpers.WaitFor(tools.Service, handle, "name", innerName, role: "ListItem");
+            GateTestHelpers.AssertResponseOk(tools.Service.Click(inner.Ref, null, null, "left", 1, includeSnapshot: false));
 
-            if (!GateTestHelpers.TryFindElementRef(tools.Service, handle, "name", originalName, "contains", out var fileRef) &&
-                !GateTestHelpers.TryFindElementRef(tools.Service, handle, "text", originalName, "contains", out fileRef))
-            {
-                return;
-            }
+            var originalBase = Path.GetFileNameWithoutExtension(originalName);
+            var renamedBase = Path.GetFileNameWithoutExtension(renamedName);
+            var file = GateTestHelpers.WaitFor(tools.Service, handle, "name", originalBase, "contains", "ListItem");
 
-            GateTestHelpers.AssertResponseOk(tools.Service.Click(fileRef, null, null, "left", 1, includeSnapshot: false));
-            Thread.Sleep(200);
-            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "explorer-file-selected");
+            // Not click: its first choice is InvokePattern, and the default action of a file is to open it.
+            GateTestHelpers.AssertResponseOk(tools.Service.Select(file.Ref, includeSnapshot: false));
+            GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("f2", handle, includeSnapshot: false));
 
-            if (!GateTestHelpers.TryRenameSelectedExplorerItem(tools.Service, handle, renamedName))
-            {
-                var shot = GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "explorer-rename-failed");
-                Assert.Fail(
-                    $"Explorer rename did not complete.{(shot is null ? "" : $" Screenshot: {shot}")}");
-            }
+            // Without this check the name could go into the search box, or open the file.
+            if (!GateTestHelpers.WaitUntil(() => GateTestHelpers.FocusedField()?.Text.StartsWith(originalBase, StringComparison.OrdinalIgnoreCase) == true, 5000))
+                GateTestHelpers.Fail(tools.Service, handle, "explorer-not-renaming", "F2 did not start renaming the file.");
+            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(
+                GateTestHelpers.NameToType(file.Name, originalName, renamedName), null, clearFirst: true, submit: true, includeSnapshot: false, handle: handle));
 
-            Thread.Sleep(500);
-            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "explorer-after-rename");
-            if (!File.Exists(Path.Combine(folder, renamedName)))
-            {
-                var shot = GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "explorer-file-missing");
-                Assert.Fail(
-                    $"Renamed file should exist on disk. Debug screenshots in {GateTestHelpers.GateDebugDirectory}.{(shot is null ? "" : $" Last: {shot}")}");
-            }
+            if (!GateTestHelpers.WaitUntil(() => File.Exists(Path.Combine(folder, renamedName))))
+                GateTestHelpers.Fail(tools.Service, handle, "explorer-not-renamed",
+                    $"The folder holds: {string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName))}.");
+            Assert.False(File.Exists(Path.Combine(folder, originalName)));
+            GateTestHelpers.WaitFor(tools.Service, handle, "name", renamedBase, "contains", "ListItem");
         }
         finally
         {
-            GateTestHelpers.DeleteDirectoryIfExists(folder);
+            GateTestHelpers.DeleteDirectoryIfExists(root);
         }
     }
 }

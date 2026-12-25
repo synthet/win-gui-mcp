@@ -209,6 +209,8 @@ public sealed class RepeatedInputTests : IDisposable
         public System.Action OnGetWindowPattern { get; set; } = () => { };
         public System.Action OnClose { get; set; } = () => { };
         public Func<bool> OnReadIsPassword { get; init; } = () => false;
+        public Func<string> OnReadValue { get; init; } = () => "old";
+        public bool HasValuePattern { get; init; } = true;
         public bool HasWindowPattern { get; init; } = true;
         public int Focused { get; private set; }
         public int Scrolled { get; private set; }
@@ -240,7 +242,7 @@ public sealed class RepeatedInputTests : IDisposable
             var native = ComStub.Create<IUIAutomationElement>((method, args) => method switch
             {
                 "SetFocus" => Focus(),
-                "GetCurrentPattern" => (int)args[0]! switch { ValuePattern => value, ScrollPattern => scroll, WindowPattern => GetWindowPattern(window), _ => null },
+                "GetCurrentPattern" => (int)args[0]! switch { ValuePattern => HasValuePattern ? value : null, ScrollPattern => scroll, WindowPattern => GetWindowPattern(window), _ => null },
                 "GetCurrentPropertyValue" or "GetCurrentPropertyValueEx" => (int)args[0]! switch
                 {
                     ControlTypeProperty => EditControl,
@@ -248,7 +250,7 @@ public sealed class RepeatedInputTests : IDisposable
                     KeyboardFocusableProperty => true,
                     EnabledProperty => true,
                     ReadOnlyProperty or OffscreenProperty => false,
-                    ValueProperty => "old",
+                    ValueProperty => OnReadValue(),
                     IsPasswordProperty => OnReadIsPassword(),
                     _ => automation.NotSupportedValue // also the window handle, so FlaUI focuses through SetFocus
                 },

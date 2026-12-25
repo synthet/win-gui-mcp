@@ -24,6 +24,10 @@ public sealed class PatternExecutor
     internal Func<AutomationElement, nint> WindowOf { get; init; } = ContainingWindow;
     internal Func<RefEntry, nint, int, int, bool> IsInPopup { get; init; } = ShowsElementAt;
 
+    /// <summary>The element with the keyboard focus. Set by <see cref="Tools.ToolService"/> unless a test has set it; without it typed text is not checked.</summary>
+    internal Func<AutomationElement?>? FocusedElement { get; set; }
+    internal Action<int> Wait { get; init; } = Thread.Sleep;
+
     public PatternExecutor(
         InputSimulator inputSimulator,
         WindowEnumerator windowEnumerator,
@@ -289,6 +293,8 @@ public sealed class PatternExecutor
             BringToFront(entry.Hwnd);
 
             TryFocus(entry.Element);
+            // Read before the focus check, so a window that comes up after the check is noticed.
+            var front = _inputSimulator.Foreground();
             var focused = HasFocus(entry.Element);
 
             // Some controls take focus only when clicked; click once, then check again.
@@ -299,29 +305,156 @@ public sealed class PatternExecutor
                 EnsureOnTop(entry, cx, cy);
                 _inputSimulator.ClickAt(cx, cy, "left", 1);
                 Thread.Sleep(50);
+                front = _inputSimulator.Foreground();
                 focused = HasFocus(entry.Element);
             }
 
             if (!focused)
                 throw NotFocused(entry, "did not take keyboard focus");
 
+            var field = FieldToRead(front, text);
             if (clearFirst)
-                _inputSimulator.SelectAll();
-            _inputSimulator.TypeUnicode(text);
-            return new ActionResult { Method = "SendInput", Submitted = submit ? TrySubmit(entry) : null };
+                _inputSimulator.SelectAll(front);
+            _inputSimulator.TypeUnicode(text, front, KeepPace(field));
+            var arrived = CheckTyped(field, text, clearFirst);
+            return new ActionResult { Method = "SendInput", Verified = arrived, Submitted = submit ? TrySubmit(entry) : null };
         }
 
         // No ref: input goes to the foreground window. The caller guards it, and focuses it when it named a window.
+        var receiver = window ?? _inputSimulator.Foreground();
+        var focusedField = FieldToRead(receiver, text);
         if (clearFirst)
-            _inputSimulator.SelectAll();
+            _inputSimulator.SelectAll(receiver);
 
-        _inputSimulator.TypeUnicode(text, window);
-        var submitted = submit && (window is null || NativeMethods.GetForegroundWindow() == window.Value);
+        _inputSimulator.TypeUnicode(text, receiver, KeepPace(focusedField));
+        var verified = CheckTyped(focusedField, text, clearFirst);
+        var submitted = submit && _inputSimulator.Foreground() == receiver;
         if (submitted)
             _inputSimulator.SendEnter();
 
-        return new ActionResult { Method = "SendInput", Submitted = submit ? submitted : null };
+        return new ActionResult { Method = "SendInput", Verified = verified, Submitted = submit ? submitted : null };
     }
+
+    private const int MaxCheckedLength = 20_000;
+
+    /// <summary>
+    /// The focused field and its value before typing; null when it cannot be read. Never a password field. Reading is
+    /// only a help here, so an error does not stop the typing (a call that never returns still runs into its deadline).
+    /// </summary>
+    private (AutomationElement Element, string Before)? FieldToRead(nint window, string text)
+    {
+        if (FocusedElement is null || text.Length == 0)
+            return null;
+        try
+        {
+            if (FocusedElement() is not { } element || WindowOf(element) != Root(window) || Perception.UiaSnapshotBuilder.IsProtected(element))
+                return null;
+            if (!element.Patterns.Value.IsSupported || element.Patterns.Value.Pattern.IsReadOnly.Value)
+                return null;
+            var value = element.Patterns.Value.Pattern.Value.Value ?? string.Empty;
+            return value.Length <= MaxCheckedLength ? (element, value) : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Waits after each character until the field has changed. An application that is busy for a moment, as Notepad is after a
+    /// space, otherwise reads a later character in place of an earlier one. Typing goes on with the fixed pause alone when two
+    /// characters in a row did not show, because the field does not tell, or when the waits add up to too much: each character
+    /// restarts the deadline of the call. A UIA timeout is not caught: the application hangs.
+    /// </summary>
+    private Action<char>? KeepPace((AutomationElement Element, string Before)? field)
+    {
+        if (field is not var (element, last))
+            return null;
+
+        const int stepMs = 10, giveUpMs = 500, maxMisses = 2, budgetMs = 30_000;
+        var misses = 0;
+        long spentMs = 0;
+        return ch =>
+        {
+            // The first half of a character such as an emoji may not show on its own.
+            if (misses >= maxMisses || spentMs >= budgetMs || char.IsHighSurrogate(ch))
+                return;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (var waited = 0; ; waited += stepMs)
+            {
+                var now = ReadValue(element);
+                var tookMs = Math.Max(waited, clock.ElapsedMilliseconds);
+                if (now is null)
+                {
+                    misses = maxMisses;
+                    return;
+                }
+                if (now != last)
+                {
+                    (last, misses) = (now, 0);
+                    spentMs += tookMs;
+                    return;
+                }
+                if (tookMs >= giveUpMs)
+                {
+                    misses++;
+                    spentMs += tookMs;
+                    return;
+                }
+                Wait(stepMs);
+            }
+        };
+    }
+
+    /// <summary>
+    /// Waits until the field holds the typed text. True when it does, null when the field does not tell. Runs before Enter, so
+    /// that a wrong text is not submitted. A UIA timeout is not caught: the application hangs, so nothing may follow.
+    /// </summary>
+    private bool? CheckTyped((AutomationElement Element, string Before)? field, string text, bool cleared)
+    {
+        // A line break or tab can submit the field or leave it.
+        if (field is not var (element, before) || text.Any(char.IsControl))
+            return null;
+
+        // A result is final once the field has stopped changing. The limits stay well below the 15 s a call may be silent.
+        const int stepMs = 50, unknownQuietMs = 1000, wrongQuietMs = 2000, giveUpMs = 8000;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string? last = null;
+        var sawWrongText = false;
+        for (int waited = 0, quiet = 0; ; waited += stepMs, quiet += stepMs)
+        {
+            var after = HasFocus(element) ? ReadValue(element) : null; // the text may have moved the focus on
+            if (after is null)
+                return sawWrongText ? throw WrongText(text, last!) : null;
+            if (after != last)
+                (last, quiet) = (after, 0);
+
+            var result = TypedText.Compare(before, after, text, cleared);
+            if (result == TypedTextResult.Arrived)
+                return true;
+            sawWrongText |= result == TypedTextResult.Mismatch;
+            if (quiet >= (result == TypedTextResult.Unknown ? unknownQuietMs : wrongQuietMs) || waited >= giveUpMs || clock.ElapsedMilliseconds >= giveUpMs)
+                return result == TypedTextResult.Unknown && !sawWrongText ? null : throw WrongText(text, after);
+            Wait(stepMs);
+        }
+    }
+
+    /// <summary>Null when the field has become a password field or cannot be read.</summary>
+    private static string? ReadValue(AutomationElement element)
+    {
+        try
+        {
+            return Perception.UiaSnapshotBuilder.IsPassword(element) ? null : element.Patterns.Value.Pattern.Value.Value ?? string.Empty;
+        }
+        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
+        {
+            return null;
+        }
+    }
+
+    private static ToolException WrongText(string typed, string field) => new(ErrorCodes.TextMismatch,
+        "The field does not hold the text as it was typed. Characters were lost or mixed up, or the application changed them. Enter was not sent.",
+        new Dictionary<string, object?> { ["typedLength"] = typed.Length, ["fieldLength"] = field.Length });
 
     /// <summary>ValuePattern value for type_text: replace, unless <paramref name="append"/> (and not <paramref name="clearFirst"/>).</summary>
     internal static string ComposeValue(string? current, string text, bool clearFirst, bool append) =>
@@ -626,4 +759,6 @@ public sealed class ActionResult
     public required string Method { get; init; }
     /// <summary>type_text: whether Enter was sent for <c>submit</c>; null when <c>submit</c> was not requested.</summary>
     public bool? Submitted { get; init; }
+    /// <summary>type_text by keyboard: true when the field was read back and holds the text; null when it could not be checked.</summary>
+    public bool? Verified { get; init; }
 }

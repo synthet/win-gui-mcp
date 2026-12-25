@@ -187,6 +187,15 @@ Starts an application by executable path or Application User Model ID (AUMID).
 
 A window matches the launch by, in order: the launched process id, the expected process name (`wt.exe` hands off to `WindowsTerminal`), the app frame host for Calculator and Settings (only a frame that hosts that app; a new frame whose app is not known yet also counts), then a title hint for known apps (new windows only). For a window that was already open the process name must match exactly (Notepad never returns Notepad++); a `shell:` path or `appUserModelId` does not identify the process, so those launches return only new windows. Zero-size windows are never returned. When several windows match the same rule, the best one wins: not cloaked, not a tool window, has its own title, not minimized, in the foreground, then largest area (`wgui-t1saf`).
 
+**Ready window:** a window can exist before it is usable: the frame of Calculator appears before the app is in it, and a new Notepad window can lose the first letter. So the server returns a new window once it is ready:
+
+- it is a top-level window and not cloaked;
+- an app frame holds its app;
+- any other window, if it is in the foreground, has the keyboard focus on the same control in two checks in a row, about 100 ms apart. A window that stays in the background is returned after half a second;
+- Calculator and Settings are returned with their frame, not with the window of the app itself.
+
+This takes at most 3 seconds for each window, within `waitForWindowMs`. After that the window is returned as it is. Ready does not mean that the application has finished loading; wait for a certain element with `wait_for`.
+
 ---
 
 ### `focus_window`
@@ -464,23 +473,38 @@ Types text into a specific ref, into the window given by `handle`, or into the f
   "ok": true,
   "method": "SendInput",
   "submitted": false,
+  "verified": true,
   "target": { "handle": 132456, "title": "Untitled - Notepad" }
 }
 ```
 
+`verified: true` means that the field was read after typing and holds the text (see *Check after typing* below). It is missing when the text could not be checked, and always on the ValuePattern path.
+
 `target` is the window that received the keystrokes, read just before they were sent. It appears only for `method: "SendInput"`, not on the ValuePattern path.
 
-`submitted` appears only when `submit` was requested: `true` when Enter was sent, `false` when it was skipped because keyboard focus was not on the target (with `handle` and no `ref`: that window no longer held the foreground).
+`submitted` appears only when `submit` was requested: `true` when Enter was sent, `false` when it was skipped because keyboard focus was not on the target (without `ref`: the window that got the text no longer held the foreground).
 
 **Execution:**
 
 1. **ValuePattern path** (`ref` given, element supports a writable ValuePattern, `method` `auto` or `pattern`): `ValuePattern.SetValue` **replaces** the value; with `append: true` (and not `clearFirst`) it sets the current value plus `text`. No keystrokes are sent, so no Ctrl+A.
-2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once (`VisibilityMismatch` when another window covers it, as for [`click`](#click)) and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
+2. **SendInput path with `ref`**: if the element reports `IsKeyboardFocusable: false`, fail with `FocusFailed` before anything else: the window is not brought forward and nothing is sent. Otherwise foreground the window, then `SetFocus` the element. If focus is not on the element or a descendant, click its bbox center once (`VisibilityMismatch` when another window covers it, as for [`click`](#click)) and check again; still not focused → `FocusFailed`, nothing typed. Only after focus is confirmed: Ctrl+A (`clearFirst`), then Unicode keystrokes, checking the foreground window before Ctrl+A and before every character as in step 3. On this path and the ValuePattern path a UIA timeout while focusing ends the call with `Timeout`: nothing is written, clicked or typed after it.
 3. **SendInput path with `handle` and no `ref`**: check the window for protection, then foreground and verify it. `0` is `InvalidArgument`, a stale handle is `WindowGone`, a window that cannot take the foreground is `FocusFailed`, and nothing is typed. The foreground is checked again before every character; if it changes, typing stops with `FocusFailed` and `details.sentCount` is the number of characters sent. On every path, an error after the call has written the value or sent any input (the focus click, Ctrl+A, a character) also has `outcomeUnknown: true`, because sending the call again would repeat that. A `ref` from another window than `handle` is `InvalidArgument`.
-   **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks.
-4. If `submit`: with `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; with `handle` and no `ref`, only while that window still holds the foreground; without either, Enter goes to the foreground window.
+   **Without `ref` or `handle`**: keystrokes (and Ctrl+A for `clearFirst`) go to the foreground window, which is the target for protected-window checks. If another window takes the foreground while typing, typing stops with `FocusFailed` in the same way.
+4. If `submit`: not after a `TextMismatch`. With `ref`, Enter is sent only when keyboard focus is confirmed on the target after typing, else `submitted: false`; without `ref`, only while the window that got the text still holds the foreground.
 
 Keyboard input is never sent to a focus that could not be confirmed (`wgui-q1qxw`).
+
+**Pace (SendInput path):** an application that is busy for a moment, as Windows 11 Notepad is after a space, reads a later character in place of an earlier one. Where the field can be read (see *Check after typing* below), the server therefore waits after each character until the field has changed, for up to 0.5 s and the time of the last read. It goes on with the fixed pause alone after two characters in a row without a change, because the field does not tell, and once these waits add up to 30 s in one call. An application that is busy for longer can still garble text. Text with line breaks or tabs is paced too, although it is not checked afterwards.
+
+**Speed (SendInput path):** in addition, and in every field, the server pauses at least 15 ms after each character and after Ctrl+A, because Notepad garbled text sent with pauses of 5 ms or less and read a following shortcut as text. In practice that is about 30 ms per character, so 1,000 characters take at least 30 s. Other calls wait meanwhile, and after 15 s in the queue they fail with `Timeout` without having started. For a long text use `ref` with an element that supports ValuePattern, which writes it at once.
+
+**Check after typing (SendInput path):** an application can still lose or mix up characters, for example while its window has only just opened, or change them. The server therefore reads the focused field before and after typing, and before Enter:
+
+- The text is there: `verified: true`. Only what is new in the field counts, not a copy of the text that was there before (a character lost right beside such a copy can go unnoticed); with `clearFirst` the old text must be gone. Characters that the application adds (completion, closing brackets, an input mask) and a changed case are accepted. The server cannot tell these from a character that arrived twice, so that is accepted too.
+- The field changed, but typed characters are missing or replaced, or `clearFirst` did not clear it: `TextMismatch` with `outcomeUnknown: true`, and Enter is **not** sent. The server waits until the field has not changed for 2 s, at most 8 s, before it says so. A wrong text that was seen stays an error when the field then loses the focus or can no longer be read. The server never types the text again. The error gives only `typedLength` and `fieldLength`, not the text. An application that corrects or reformats what is typed (smart quotes, autocorrection, a trimmed space or zero, a number or time field that puts its separators in while its old value is overwritten), or an editor whose input field holds only the last words, can cause this error too: read the field and decide.
+- The text could not be checked: `ok: true` without `verified`. The keys were sent, and that is all it says: check with `get_text` or `screenshot`. This is so for a password field, which is never read; a field without a writable ValuePattern, or with more than 20,000 characters; text with a line break, tab or other control character, which can submit or leave the field; a field that lost the focus; a field that did not change for 1 s, or holds less than half of the text and not its beginning (some editors type through a hidden field); and a field that could not be read.
+
+A UIA timeout while waiting for a character or during the check ends the call with `Timeout` and `outcomeUnknown: true`; no more characters are sent, and no Enter.
 
 Do not use `PostMessage` for keyboard simulation.
 
@@ -629,7 +653,7 @@ The MCP result has two content blocks: an `image` block with the PNG, then a tex
 
 **`outputPath`** *(ADR-0002)*: writes the PNG instead of returning the `image` block. The path must end in `.png`; relative paths resolve under the capture root (`WINGUI_CAPTURE_ROOT`, default `%LOCALAPPDATA%\WinGuiMcp\captures`); after full-path normalization the file must lie inside that root, else `InvalidArgument` and nothing is written. An existing file is overwritten. The result has no `image` block and adds `path`, `bytes` and `sha256`; other fields are unchanged. Scenario steps apply the same `.png` rule; relative paths go in the run folder and must stay inside it after normalization (no `..` escape), and an absolute path must lie inside the capture root ([scenarios.md](scenarios.md)).
 
-**Execution:** Windows.Graphics.Capture (WGC) per-window, then `PrintWindow(PW_RENDERFULLCONTENT)`, then a crop of the desktop at the window rect when both come back blank. Phase 2: DXGI for full-screen games.
+**Execution:** Windows.Graphics.Capture (WGC) per-window, then `PrintWindow(PW_RENDERFULLCONTENT)`, then a crop of the desktop at the window rect when both come back blank. A minimized window skips WGC, because it draws no frame. The mouse pointer is not in a `handle` capture, except by WGC before Windows 10 version 2004. While WGC captures a window, Windows can show a coloured border around it on the screen; the image does not contain it. Phase 2: DXGI for full-screen games.
 
 ---
 
@@ -835,13 +859,13 @@ list_windows → focus_window → snapshot → find_element / traverse tree
 → click | set_value | type_text | hotkey → wait_for → snapshot (verify)
 ```
 
-Example (Notepad save): `type_text` → `hotkey { keys: "ctrl+s" }` → `wait_for` dialog → `click` Save.
+Example (Notepad save): `type_text` → `hotkey { keys: "ctrl+shift+s" }` → `wait_for` dialog → go to the target folder → `type_text` the full path with `method: "keyboard"` → `click` Save. The dialog ignores a name written with `set_value` and starts in the folder used last; the exact steps are in the [Notepad gate](requirements/gates/phase-1-notepad.md).
 
 Re-snapshot after navigation or when receiving `ElementNotFound` with `stale: true`.
 
 ## UIA execution boundary
 
-MCP tool calls serialize desktop operations on one dedicated background MTA worker. UIA automation is initialized lazily on first use. OS-only file waits use asynchronous polling; UI waits release the worker between polls. `list_windows` and `get_active_modal` read window state from the OS only: they skip the worker, so they answer while it is stuck, and they are not ordered against calls sent in parallel. Each queued/provider operation has a 15-second deadline. A queued timeout or cancellation prevents that operation from starting. Cancellation does not revoke an already running native call.
+MCP tool calls serialize desktop operations on one dedicated background MTA worker. UIA automation is initialized lazily on first use. OS-only file waits use asynchronous polling; UI waits release the worker between polls. `list_windows` and `get_active_modal` read window state from the OS only: they skip the worker, so they answer while it is stuck, and they are not ordered against calls sent in parallel. Each queued/provider operation has a 15-second deadline; while `type_text` is typing, it starts again with every character. A queued timeout or cancellation prevents that operation from starting. Cancellation does not revoke an already running native call.
 
 A running timeout reports `Timeout` with `outcomeUnknown: true`. The server cannot terminate a blocked COM provider, so it leaves that worker behind and starts a new one:
 

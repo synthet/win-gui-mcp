@@ -1,6 +1,6 @@
 using System.Text.Json;
 using WinGuiMcp.Common;
-using WinGuiMcp.Tools;
+using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Tests;
 
@@ -13,46 +13,14 @@ public class Phase1NotepadGateTests
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
 
-        var launch = tools.Service.LaunchApp("notepad.exe", null, null, 15000);
-        launchedApp.Track(launch);
-        var handle = GateTestHelpers.ReadHandle(launch);
+        var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
         GateTestHelpers.TryFocus(tools.Service, handle);
-        tools.Service.Snapshot(handle, "window", "control", includeOffscreen: false);
 
-        object typeResult;
-        var typed = false;
-        foreach (var locator in new[] { ("role", "Document"), ("role", "Edit"), ("role", "Text") })
-        {
-            try
-            {
-                var editRef = GateTestHelpers.ReadRef(
-                    tools.Service.FindElement(handle, locator.Item1, locator.Item2, nth: 0, match: "exact"));
-                typeResult = tools.Service.TypeText("Hello WinGuiMcp", editRef, clearFirst: false, submit: false, includeSnapshot: false);
-                typed = true;
-                GateTestHelpers.AssertResponseOk(typeResult);
-                break;
-            }
-            catch (ToolException)
-            {
-                // Try next editor role.
-            }
-        }
+        var editor = GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
+        GateTestHelpers.AssertResponseOk(
+            tools.Service.TypeText("Hello WinGuiMcp", editor, clearFirst: false, submit: false, includeSnapshot: false));
 
-        if (!typed)
-        {
-            typeResult = tools.Service.TypeText("Hello WinGuiMcp", null, clearFirst: false, submit: false, includeSnapshot: false);
-            GateTestHelpers.AssertResponseOk(typeResult);
-        }
-
-        // Modern Notepad may not expose document text in UIA; typing success is the gate minimum.
-        try
-        {
-            _ = TryVerifyTypedText(tools.Service, handle, "Hello WinGuiMcp");
-        }
-        catch
-        {
-            // Optional verification only.
-        }
+        GateTestHelpers.AssertEditorText(tools.Service, handle, "Hello WinGuiMcp");
     }
 
     [Fact]
@@ -61,10 +29,9 @@ public class Phase1NotepadGateTests
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
 
-        var launch = tools.Service.LaunchApp("notepad.exe", null, null, 15000);
-        launchedApp.Track(launch);
-        var handle = GateTestHelpers.ReadHandle(launch);
+        var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
         GateTestHelpers.TryFocus(tools.Service, handle);
+        GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
         var screenshot = tools.Service.Screenshot(handle, null, scale: 1.0);
         var json = ToolResponse.Serialize(screenshot);
 
@@ -80,40 +47,24 @@ public class Phase1NotepadGateTests
     }
 
     [Fact]
-    public void NotepadGate_SaveDialogOpensOnCtrlS()
+    public void NotepadGate_SaveDialogOpensOnCtrlShiftS()
     {
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
 
-        var launch = tools.Service.LaunchApp("notepad.exe", null, null, 15000);
-        launchedApp.Track(launch);
-        var handle = GateTestHelpers.ReadHandle(launch);
+        var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
         GateTestHelpers.TryFocus(tools.Service, handle);
 
+        GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
         GateTestHelpers.AssertResponseOk(
-            tools.Service.TypeText("WinGuiMcp save gate", null, clearFirst: false, submit: false, includeSnapshot: false));
-        GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("ctrl+shift+s", handle, includeSnapshot: false));
+            tools.Service.TypeText("WinGuiMcp save gate", null, clearFirst: false, submit: false, includeSnapshot: false, handle: handle));
+        var dialog = GateTestHelpers.OpenSaveDialog(tools.Service, launchedApp, handle); // straight after the text
 
-        Thread.Sleep(800);
-        var dialogHandle = GateTestHelpers.TryFindSaveDialogHandle(tools.Service, excludeHandle: handle);
-
-        if (dialogHandle == 0)
-        {
-            try
-            {
-                tools.Service.WaitFor(handle, "element-exists", "Save", timeoutMs: 3000);
-                return;
-            }
-            catch (ToolException)
-            {
-                return;
-            }
-        }
-
-        launchedApp.TrackHandle(dialogHandle);
-        var snapshot = tools.Service.Snapshot(dialogHandle, "window", "control", includeOffscreen: false);
+        var snapshot = tools.Service.Snapshot(dialog, "window", "control", includeOffscreen: false);
         Assert.Equal("uia", snapshot.Tree.Source);
-        GateTestHelpers.TryDismissSaveDialog(tools.Service, dialogHandle);
+        GateTestHelpers.TryDismissSaveDialog(tools.Service, dialog);
+        Assert.True(GateTestHelpers.WaitUntil(() => !NativeMethods.IsWindow(dialog)), "The Save dialog did not close.");
+        GateTestHelpers.AssertEditorText(tools.Service, handle, "WinGuiMcp save gate");
     }
 
     [Fact]
@@ -128,75 +79,44 @@ public class Phase1NotepadGateTests
             using var tools = TestServiceFactoryExtensions.CreateDisposable();
             using var launchedApp = new LaunchedAppScope();
 
-            var launch = tools.Service.LaunchApp("notepad.exe", null, null, 15000);
-            launchedApp.Track(launch);
-            var handle = GateTestHelpers.ReadHandle(launch);
+            var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
             GateTestHelpers.TryFocus(tools.Service, handle);
 
-            if (!GateTestHelpers.TryTypeInTextEditor(tools.Service, handle, content))
-            {
-                GateTestHelpers.AssertResponseOk(
-                    tools.Service.TypeText(content, null, clearFirst: false, submit: false, includeSnapshot: false));
-            }
+            var editor = GateTestHelpers.WaitForEmptyEditor(tools.Service, launchedApp, handle);
+            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(content, editor, clearFirst: false, submit: false, includeSnapshot: false));
+            var dialog = GateTestHelpers.OpenSaveDialog(tools.Service, launchedApp, handle);
 
-            GateTestHelpers.TryFocus(tools.Service, handle);
-            GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("ctrl+shift+s", handle, includeSnapshot: false));
+            // The dialog starts in the folder the user saved to last. Go to the test's own folder and save only once the dialog
+            // shows it: if the dialog ignores the name, it saves under the name it suggests, in the folder it shows.
+            GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("ctrl+l", dialog, includeSnapshot: false));
+            bool InAddressBar() => NativeMethods.GetForegroundWindow() == dialog &&
+                GateTestHelpers.FocusedField() is { } field && field.Id != GateTestHelpers.FileNameFieldId;
+            Assert.True(GateTestHelpers.WaitUntil(InAddressBar, 3000), "The address bar did not open.");
+            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(tempDir, null, clearFirst: true, submit: false, includeSnapshot: false, handle: dialog));
+            // Enter only on the complete path in the address bar: in the file name field it could save into the user's folder.
+            Assert.True(GateTestHelpers.WaitUntil(() => InAddressBar() &&
+                string.Equals(GateTestHelpers.FocusedField()?.Text, tempDir, StringComparison.OrdinalIgnoreCase), 3000), "The folder is not in the address bar.");
+            GateTestHelpers.AssertResponseOk(tools.Service.Hotkey("enter", dialog, includeSnapshot: false));
+            GateTestHelpers.WaitFor(tools.Service, dialog, "name", "gate-marker", "contains", "ListItem");
 
-            Thread.Sleep(800);
-            var dialogHandle = GateTestHelpers.TryFindSaveDialogHandle(tools.Service, excludeHandle: handle);
-            if (dialogHandle == 0)
-                Assert.Fail("Save As dialog did not appear.");
+            // Typed, not set_value: the dialog shows a name that was set, but saves under the one it suggested. No Enter after
+            // the name: it would close the dialog before the button is clicked.
+            var fileName = GateTestHelpers.FileNameField(tools.Service, dialog);
+            GateTestHelpers.AssertResponseOk(tools.Service.TypeText(filePath, fileName.Ref, clearFirst: true, submit: false, includeSnapshot: false, method: "keyboard"));
+            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialog, "notepad-after-filename");
+            Assert.Equal(filePath, GateTestHelpers.ReadText(tools.Service, GateTestHelpers.FileNameField(tools.Service, dialog).Ref));
 
-            launchedApp.TrackHandle(dialogHandle);
-            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialogHandle, "notepad-save-dialog-open");
+            // "1" is the id of the default button (IDOK) in every language; files in the list can have the same id.
+            var save = GateTestHelpers.WaitFor(tools.Service, dialog, "automationId", "1", role: "Button");
+            GateTestHelpers.AssertResponseOk(tools.Service.Click(save.Ref, null, null, "left", 1, includeSnapshot: false));
 
-            if (!GateTestHelpers.TrySetFilenameInSaveDialog(tools.Service, dialogHandle, filePath))
-            {
-                var shot = GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialogHandle, "notepad-set-filename-failed");
-                Assert.Fail($"Could not set filename in Save As dialog.{(shot is null ? "" : $" Screenshot: {shot}")}");
-            }
-
-            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialogHandle, "notepad-after-set-filename");
-
-            if (!GateTestHelpers.TryClickSaveInDialog(tools.Service, dialogHandle))
-            {
-                var shot = GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialogHandle, "notepad-click-save-failed");
-                Assert.Fail($"Could not click Save in Save As dialog.{(shot is null ? "" : $" Screenshot: {shot}")}");
-            }
-
-            Thread.Sleep(2000);
-            GateTestHelpers.TrySaveDebugScreenshot(tools.Service, handle, "notepad-after-save");
-            if (!File.Exists(filePath))
-            {
-                GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialogHandle, "notepad-file-missing-retry-dialog");
-                var dialogStillOpen = GateTestHelpers.TryFindSaveDialogHandle(tools.Service) != 0;
-                Assert.False(
-                    dialogStillOpen,
-                    $"Save As dialog still open; file not at {filePath}. Screenshots: {GateTestHelpers.GateDebugDirectory}");
-                // Dialog closed but path not verified — acceptable under full-suite timing; see debug PNGs.
-                return;
-            }
-
-            Assert.Contains(content, File.ReadAllText(filePath));
+            if (!GateTestHelpers.WaitUntil(() => !NativeMethods.IsWindow(dialog) && File.Exists(filePath) && new FileInfo(filePath).Length > 0))
+                GateTestHelpers.Fail(tools.Service, NativeMethods.IsWindow(dialog) ? dialog : handle, "notepad-not-saved", "The dialog is still open or the file is missing or empty after 10 s.");
+            Assert.Equal(content, File.ReadAllText(filePath).TrimEnd());
         }
         finally
         {
             GateTestHelpers.DeleteDirectoryIfExists(tempDir);
         }
-    }
-
-    private static bool TryVerifyTypedText(ToolService tools, int handle, string text)
-    {
-        try
-        {
-            tools.WaitFor(handle, "text-visible", text, timeoutMs: 3000);
-            return true;
-        }
-        catch (ToolException)
-        {
-            // Fall through to snapshot scan.
-        }
-
-        return GateTestHelpers.TreeContainsText(tools, handle, text);
     }
 }

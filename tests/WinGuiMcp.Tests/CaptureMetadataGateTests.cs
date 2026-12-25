@@ -112,30 +112,20 @@ public class CaptureMetadataGateTests(ITestOutputHelper output)
         var previous = SetThreadDpiAwarenessContext(PerMonitorV2);
         try
         {
-            using var tools = TestServiceFactoryExtensions.CreateDisposable();
-            using var launched = new LaunchedAppScope();
-            var target = Handle(tools.Service.LaunchApp("notepad.exe", null, null, 15000));
-            launched.TrackHandle(target);
-            ShowWindow(target, SwRestore);
-            SetWindowPos(target, 0, 120, 120, 700, 500, SwpShowWindow);
-
-            var coverLaunch = tools.Service.LaunchApp("calc.exe", null, null, 15000);
-            launched.Track(coverLaunch);
-            var cover = Handle(coverLaunch);
-            ShowWindow(cover, SwRestore);
-            SetWindowPos(cover, 0, 400, 300, 500, 500, SwpShowWindow);
-            GateTestHelpers.TryFocus(tools.Service, cover);
-            Thread.Sleep(800);
+            // Two windows of the test itself, both topmost: the second one is created above the first.
+            using var target = new MarkerWindow();
+            using var cover = new MarkerWindow();
+            Thread.Sleep(300);   // let the windows paint
 
             var capture = new WindowCapture();
-            var covered = capture.Capture(target, null, 1.0, forceMethod: WindowCapture.MethodDesktop);
+            var covered = capture.Capture(target.Handle, null, 1.0, forceMethod: WindowCapture.MethodDesktop);
             Assert.Equal(WindowCapture.MethodDesktop, covered.CaptureMethod);
             Assert.True(covered.Occluded);
 
-            var top = capture.Capture(cover, null, 1.0, forceMethod: WindowCapture.MethodDesktop);
-            Assert.False(top.Occluded);
+            var top = capture.Capture(cover.Handle, null, 1.0, forceMethod: WindowCapture.MethodDesktop);
+            Assert.False(top.Occluded, "Another always-on-top window covers the test window.");
 
-            var normal = capture.Capture(target, null, 1.0);
+            var normal = capture.Capture(target.Handle, null, 1.0);
             Assert.NotEqual(WindowCapture.MethodDesktop, normal.CaptureMethod);
             Assert.False(normal.Occluded);   // only the desktop fallback can show another window
         }
@@ -216,7 +206,6 @@ public class CaptureMetadataGateTests(ITestOutputHelper output)
     [Fact]
     public async Task Screenshot_OutputPathSavesTheWindowImage()
     {
-        var previous = SetThreadDpiAwarenessContext(PerMonitorV2);
         var root = Path.Combine(Path.GetTempPath(), "wgui-7zzf7-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -224,9 +213,12 @@ public class CaptureMetadataGateTests(ITestOutputHelper output)
             var handle = (int)window.Handle;
             Thread.Sleep(300);   // let the window paint
 
+            // Captures run on the dispatcher's thread. The real server is DPI-aware through its manifest, the test host is not.
+            using var dispatcher = new UiaDispatcher();
+            await dispatcher.InvokeAsync(() => SetThreadDpiAwarenessContext(PerMonitorV2));
             var windows = new WindowEnumerator();
             var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
-                new PatternExecutor(new InputSimulator(), windows), new InputSimulator(), new WindowCapture()) { CaptureRoot = root };
+                new PatternExecutor(new InputSimulator(), windows), new InputSimulator(), new WindowCapture(), dispatcher) { CaptureRoot = root };
             var result = await new Phase1Tools(service).Screenshot(handle, outputPath: "window.png");
             var json = Assert.IsType<JsonElement>(result.StructuredContent);
             Assert.False(result.IsError, json.GetRawText());
@@ -243,7 +235,7 @@ public class CaptureMetadataGateTests(ITestOutputHelper output)
             Assert.Equal((120, 120, 909, 609),
                 (rect.GetProperty("x").GetInt32(), rect.GetProperty("y").GetInt32(), rect.GetProperty("width").GetInt32(), rect.GetProperty("height").GetInt32()));
 
-            var shot = service.Screenshot(handle, null, 1.0);
+            var shot = await dispatcher.InvokeAsync(() => service.Screenshot(handle, null, 1.0));
             Assert.Equal(shot.CaptureMethod, json.GetProperty("captureMethod").GetString());
             using var saved = new Bitmap(path);
             using var returned = new Bitmap(new MemoryStream(Convert.FromBase64String(shot.ImageBase64)));
@@ -257,7 +249,6 @@ public class CaptureMetadataGateTests(ITestOutputHelper output)
         }
         finally
         {
-            SetThreadDpiAwarenessContext(previous);
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }

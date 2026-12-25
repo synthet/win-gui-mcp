@@ -17,15 +17,7 @@ public class Phase1GateTests
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
 
-        var launch = tools.Service.LaunchApp("calc.exe", null, null, 15000);
-        launchedApp.Track(launch);
-        var launchJson = JsonSerializer.Serialize(launch);
-        using var launchDoc = JsonDocument.Parse(launchJson);
-        Assert.True(launchDoc.RootElement.GetProperty("ok").GetBoolean());
-
-        var handle = launchDoc.RootElement.GetProperty("handle").GetInt32();
-        Assert.NotEqual(0, handle);
-
+        var handle = GateTestHelpers.LaunchCalculator(tools.Service, launchedApp);
         var snapshot = tools.Service.Snapshot(handle, "window", "control", false);
         Assert.False(string.IsNullOrWhiteSpace(snapshot.SnapshotId));
         Assert.NotNull(snapshot.Tree);
@@ -35,8 +27,6 @@ public class Phase1GateTests
         var windowsJson = JsonSerializer.Serialize(windows);
         using var windowsDoc = JsonDocument.Parse(windowsJson);
         Assert.True(windowsDoc.RootElement.GetProperty("ok").GetBoolean());
-
-        _ = GateTestHelpers.TryClickButton(tools.Service, handle, "2", "Two", "Два");
     }
 
     [Fact]
@@ -45,24 +35,20 @@ public class Phase1GateTests
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
 
-        var launch = tools.Service.LaunchApp("calc.exe", null, null, 15000);
-        launchedApp.Track(launch);
-        var handle = GateTestHelpers.ReadHandle(launch);
-
+        var handle = GateTestHelpers.LaunchCalculator(tools.Service, launchedApp);
         GateTestHelpers.TryFocus(tools.Service, handle);
-        tools.Service.Snapshot(handle, "window", "control", includeOffscreen: false);
 
-        if (!GateTestHelpers.TryClickButton(tools.Service, handle, "2", "Two", "Два"))
-            return;
+        foreach (var button in new[] { "num2Button", "plusButton", "num3Button", "equalButton" })
+        {
+            var found = GateTestHelpers.WaitFor(tools.Service, handle, "automationId", button);
+            GateTestHelpers.AssertResponseOk(tools.Service.Click(found.Ref, null, null, "left", 1, includeSnapshot: false));
+        }
 
-        Assert.True(GateTestHelpers.TryClickButton(tools.Service, handle, "+", "Plus", "Плюс"));
-        Assert.True(GateTestHelpers.TryClickButton(tools.Service, handle, "3", "Three", "Три"));
-        Assert.True(GateTestHelpers.TryClickButton(tools.Service, handle, "=", "Equals", "Равно"));
-
-        Assert.True(
-            GateTestHelpers.TreeContainsText(tools.Service, handle, "5") ||
-            GateTestHelpers.TreeContainsText(tools.Service, handle, "Display is 5"),
-            "Calculator result 5 not found in snapshot tree.");
+        // The display itself: a "5" anywhere in the window would also be the button.
+        var display = "";
+        if (!GateTestHelpers.WaitUntil(() => GateTestHelpers.ShowsNumber(
+                display = GateTestHelpers.FindNow(tools.Service, handle, "automationId", "CalculatorResults")?.Name ?? "", "5"), 3000))
+            GateTestHelpers.Fail(tools.Service, handle, "calculator-wrong-result", $"The display should show 5; its name is '{display}'.");
     }
 
     [Fact]
@@ -71,10 +57,7 @@ public class Phase1GateTests
         using var tools = TestServiceFactoryExtensions.CreateDisposable();
         using var launchedApp = new LaunchedAppScope();
 
-        var launch = tools.Service.LaunchApp("calc.exe", null, null, 15000);
-        launchedApp.Track(launch);
-        var handle = GateTestHelpers.ReadHandle(launch);
-
+        var handle = GateTestHelpers.LaunchCalculator(tools.Service, launchedApp);
         GateTestHelpers.TryFocus(tools.Service, handle);
         var snapshot = tools.Service.Snapshot(handle, "window", "control", includeOffscreen: false);
         var treeJson = ToolResponse.Serialize(snapshot.Tree);

@@ -16,7 +16,8 @@ public sealed class WindowCapture
     public CaptureResult Capture(nint? handle, CaptureRegion? region, double scale) =>
         Capture(handle, region, scale, forceMethod: null);
 
-    /// <param name="forceMethod">Tests only: skip to this method (<see cref="MethodDesktop"/>).</param>
+    /// <param name="forceMethod">Tests only: use just this method, <see cref="MethodWgc"/> or <see cref="MethodDesktop"/>. A failing
+    /// <see cref="MethodWgc"/> then throws instead of falling back.</param>
     internal CaptureResult Capture(nint? handle, CaptureRegion? region, double scale, string? forceMethod)
     {
         try
@@ -125,7 +126,7 @@ public sealed class WindowCapture
             var windowRect = NativeMethods.GetWindowRect(hwnd, out var wr) ? wr : default;
             var screenRect = new ScreenRect(windowRect.Left, windowRect.Top, windowRect.Width, windowRect.Height);
 
-            if (forceMethod is null)
+            if (forceMethod is null or MethodWgc)
             {
                 try
                 {
@@ -140,10 +141,13 @@ public sealed class WindowCapture
                         wgcBitmap.Dispose();
                     }
                 }
-                catch
+                catch when (forceMethod is null)
                 {
                     // Fall back to PrintWindow / Desktop BitBlt when WGC fails.
                 }
+
+                if (forceMethod is not null)
+                    throw new ToolException(ErrorCodes.CaptureFailed, "wgc returned no image.");
 
                 var printBitmap = TryPrintWindow(hwnd);
                 if (printBitmap is not null)

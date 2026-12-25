@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using WinGuiMcp.Common;
 using WinGuiMcp.Platform;
 
@@ -5,6 +6,12 @@ namespace WinGuiMcp.Action;
 
 public sealed class InputSimulator
 {
+    /// <summary>
+    /// The pause after each typed character. Without one, Windows 11 Notepad mixes up characters that are still waiting and
+    /// reads a following shortcut as text. It did so at 5 ms and not at 10 ms. With the usual Windows timer it takes about 30 ms.
+    /// </summary>
+    internal static readonly TimeSpan KeyPause = TimeSpan.FromMilliseconds(15);
+
     private readonly Func<NativeMethods.INPUT[], uint> _send;
 
     public InputSimulator() : this(inputs =>
@@ -14,6 +21,12 @@ public sealed class InputSimulator
 
     /// <summary>For tests: <paramref name="send"/> replaces SendInput and returns the number of events sent.</summary>
     internal InputSimulator(Func<NativeMethods.INPUT[], uint> send) => _send = send;
+
+    /// <summary>Lets the application take the last key. Replaced in tests.</summary>
+    internal System.Action Pause { get; init; } = WaitForKeyPause;
+
+    /// <summary>The window that gets the keys. Replaced in tests.</summary>
+    internal Func<nint> Foreground { get; init; } = NativeMethods.GetForegroundWindow;
 
     /// <summary>Grows with every input sent, so a caller can tell whether a failed call had already acted.</summary>
     internal int SentCount { get; private set; }
@@ -116,12 +129,14 @@ public sealed class InputSimulator
         SendInputs([input]);
     }
 
-    /// <param name="window">When given, checked before every character: typing stops with <c>FocusFailed</c> once it loses the foreground.</param>
-    public void TypeUnicode(string text, nint? window = null)
+    /// <summary>Types with a pause after each character, also after the last one, because Enter or a shortcut may follow.</summary>
+    /// <param name="window">The window to type into; by default the one in the foreground now. It is checked before every character: typing stops with <c>FocusFailed</c> once it loses the foreground.</param>
+    /// <param name="waitForCharacter">Runs after each character and its pause, to wait until the application has taken it.</param>
+    public void TypeUnicode(string text, nint? window = null, Action<char>? waitForCharacter = null)
     {
         InputBoundary.ThrowIfBlocked(NativeMethods.GetForegroundWindow());
 
-        TypeCharacters(text, window, NativeMethods.GetForegroundWindow, ch =>
+        TypeCharacters(text, window, Foreground, ch =>
         {
             var down = new NativeMethods.INPUT
             {
@@ -138,27 +153,44 @@ public sealed class InputSimulator
             var up = down;
             up.U.Keyboard.dwFlags = NativeMethods.KEYEVENTF_UNICODE | NativeMethods.KEYEVENTF_KEYUP;
             SendInputs([down, up]);
+            Pause();
+            waitForCharacter?.Invoke(ch);
         });
     }
 
-    internal static void TypeCharacters(string text, nint? window, Func<nint> foreground, Action<char> send) =>
+    private static void WaitForKeyPause()
+    {
+        // Thread.Sleep may return early or late, so it only fills the time.
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < KeyPause)
+            Thread.Sleep(1);
+        UiaCall.ReportProgress(); // a long text is slow, not stuck
+    }
+
+    internal static void TypeCharacters(string text, nint? window, Func<nint> foreground, Action<char> send)
+    {
+        var receiver = window ?? foreground();
         SendEach(text.Length, i =>
         {
-            var current = foreground();
-            if (window is not null && current != window.Value)
-            {
-                throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
-                    new Dictionary<string, object?>
-                    {
-                        ["handle"] = (int)window.Value,
-                        ["sentCount"] = i,
-                        ["foregroundHwnd"] = (int)current,
-                        ["foregroundTitle"] = current == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(current)
-                    });
-            }
-
+            ThrowIfNotInFront(receiver, foreground(), i);
             send(text[i]);
         });
+    }
+
+    private static void ThrowIfNotInFront(nint receiver, nint current, int sent)
+    {
+        if (current == receiver)
+            return;
+
+        throw new ToolException(ErrorCodes.FocusFailed, "Another window took the foreground while typing; the rest of the text was not sent.",
+            new Dictionary<string, object?>
+            {
+                ["handle"] = (int)receiver,
+                ["sentCount"] = sent,
+                ["foregroundHwnd"] = (int)current,
+                ["foregroundTitle"] = current == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(current)
+            });
+    }
 
     /// <summary>Runs <paramref name="send"/> for 0 to <paramref name="count"/> - 1. An error after the first one says that input was already sent.</summary>
     internal static void SendEach(int count, Action<int> send)
@@ -221,7 +253,13 @@ public sealed class InputSimulator
 
     public void SendEnter() => SendHotkey("enter");
 
-    public void SelectAll() => SendHotkey("ctrl+a");
+    /// <summary>Sends Ctrl+A, only while <paramref name="window"/> holds the foreground.</summary>
+    public void SelectAll(nint window)
+    {
+        ThrowIfNotInFront(window, Foreground(), 0);
+        SendHotkey("ctrl+a");
+        Pause(); // the text follows
+    }
 
     private void MoveMouse(int x, int y, bool finishing = false)
     {

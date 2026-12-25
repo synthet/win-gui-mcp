@@ -89,7 +89,7 @@ public sealed class ErrorAfterActingTests : IDisposable
     public void TypeText_SaysWhetherItActed_WhereverSendingFails(int failsAt, bool acted)
     {
         var inputs = 0;
-        var executor = new PatternExecutor(new InputSimulator(_ => ++inputs == failsAt ? 0u : 1u), new WindowEnumerator());
+        var executor = new PatternExecutor(new InputSimulator(_ => ++inputs == failsAt ? 0u : 1u) { Foreground = () => Target }, new WindowEnumerator());
         var ex = Assert.Throws<ToolException>(() => executor.TypeText(null, "ab", clearFirst: true, submit: true));
         Assert.Equal(failsAt, inputs);
         Assert.Equal(acted, ex.Error.Details?.GetValueOrDefault("outcomeUnknown") is true);
@@ -140,8 +140,8 @@ public sealed class ErrorAfterActingTests : IDisposable
         using var edit = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, className: "EDIT");
         using var worker = new UiaDispatcher();
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => 1);
-        var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
+        var input = new InputSimulator(_ => 1) { Foreground = () => edit.Handle };
+        var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture())
         {
             Foreground = () => edit.Handle,
             WindowUnder = (_, _) => edit.Handle

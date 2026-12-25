@@ -19,9 +19,9 @@ public sealed class SnapshotAfterInputTests
     private static ToolService Create(Func<NativeMethods.INPUT[], uint> send, nint window)
     {
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(send);
+        var input = new InputSimulator(send) { Foreground = () => window };
         return new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
-            new PatternExecutor(input, windows), input, new WindowCapture())
+            new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture())
         {
             Foreground = () => window,
             WindowUnder = (_, _) => window
