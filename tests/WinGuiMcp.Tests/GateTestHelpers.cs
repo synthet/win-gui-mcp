@@ -101,9 +101,9 @@ internal static class GateTestHelpers
     }
 
     /// <summary>Launches an application and fails if launch_app returns a window that was already open: it may hold someone's work.</summary>
-    public static int LaunchNew(ToolService tools, LaunchedAppScope scope, string path)
+    public static int LaunchNew(ToolService tools, LaunchedAppScope scope, string path, string? arguments = null)
     {
-        var launch = tools.LaunchApp(path, null, null, 15000);
+        var launch = tools.LaunchApp(path, null, arguments, 15000);
         scope.Track(launch);
         using var doc = JsonDocument.Parse(ToolResponse.Serialize(launch));
         Assert.True(doc.RootElement.GetProperty("isNew").GetBoolean(), $"{path} was already open. Close it before the gate run.");
@@ -148,7 +148,10 @@ internal static class GateTestHelpers
     private static Found? FindEditor(ToolService tools, int handle) =>
         FindNow(tools, handle, "role", "Document") ?? FindNow(tools, handle, "role", "Edit");
 
-    /// <summary>Presses the shortcut and waits for a new dialog of the same process, whatever its title is in the user's language.</summary>
+    /// <summary>
+    /// Presses the shortcut and waits for a new dialog of the same process, whatever its title is in the user's language,
+    /// and for its file name field.
+    /// </summary>
     public static int OpenSaveDialog(ToolService tools, LaunchedAppScope scope, int handle)
     {
         var windows = new WindowEnumerator();
@@ -161,8 +164,12 @@ internal static class GateTestHelpers
                 .FirstOrDefault(w => w.Pid == pid && !before.Contains(w.Handle) && WindowEnumerator.GetWindowClassName(w.Handle) == "#32770")?.Handle ?? 0) != 0))
             Fail(tools, handle, "notepad-no-save-dialog", "No Save dialog within 10 s.");
         scope.TrackHandle(dialog);
+        FileNameField(tools, dialog);
         return dialog;
     }
+
+    /// <summary>The text field itself. The box around it (FileNameControlHost) takes a value that the dialog may ignore. The address bar has the same id.</summary>
+    public static Found FileNameField(ToolService tools, int dialog) => WaitFor(tools, dialog, "automationId", "1001", role: "Edit");
 
     /// <summary>What to type for <paramref name="newName"/>: without the extension when Explorer hides it, or the file would get it twice.</summary>
     public static string NameToType(string shownName, string originalName, string newName) =>

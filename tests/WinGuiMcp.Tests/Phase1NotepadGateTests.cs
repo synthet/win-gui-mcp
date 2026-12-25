@@ -72,13 +72,17 @@ public class Phase1NotepadGateTests
         const string content = "WinGuiMcp save gate content";
         var tempDir = GateTestHelpers.CreateTempGateDirectory();
         var filePath = Path.Combine(tempDir, "gate-notepad.txt");
+        // Notepad's dialog starts in the folder of the open file. Without one it starts in the folder the user saved to last,
+        // and a name that the dialog ignores would put a file there.
+        var openedPath = Path.Combine(tempDir, "gate-opened.txt");
+        File.WriteAllText(openedPath, "");
 
         try
         {
             using var tools = TestServiceFactoryExtensions.CreateDisposable();
             using var launchedApp = new LaunchedAppScope();
 
-            var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe");
+            var handle = GateTestHelpers.LaunchNew(tools.Service, launchedApp, "notepad.exe", $"\"{openedPath}\"");
             GateTestHelpers.TryFocus(tools.Service, handle);
 
             var editor = GateTestHelpers.WaitForEmptyEditor(tools.Service, handle);
@@ -86,10 +90,10 @@ public class Phase1NotepadGateTests
             var dialog = GateTestHelpers.OpenSaveDialog(tools.Service, launchedApp, handle);
 
             // No Enter after the name: it would close the dialog before the button is clicked.
-            var fileName = GateTestHelpers.WaitFor(tools.Service, dialog, "automationId", "FileNameControlHost");
+            var fileName = GateTestHelpers.FileNameField(tools.Service, dialog);
             GateTestHelpers.AssertResponseOk(tools.Service.SetValue(fileName.Ref, filePath, includeSnapshot: false));
             GateTestHelpers.TrySaveDebugScreenshot(tools.Service, dialog, "notepad-after-set-filename");
-            Assert.Equal(filePath, GateTestHelpers.ReadText(tools.Service, fileName.Ref));
+            Assert.Equal(filePath, GateTestHelpers.ReadText(tools.Service, GateTestHelpers.FileNameField(tools.Service, dialog).Ref));
 
             // "1" is the id of the default button (IDOK) in every language; files in the list can have the same id.
             var save = GateTestHelpers.WaitFor(tools.Service, dialog, "automationId", "1", role: "Button");

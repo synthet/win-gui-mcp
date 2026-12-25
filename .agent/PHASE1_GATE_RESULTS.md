@@ -93,7 +93,8 @@ Scratch tests in Notepad only, to find a safe typing speed. A 38-character text 
 1. Decide whether `launch_app` or `focus_window` should wait until a new Notepad window takes keys; the first letter can be lost.
 2. Decide whether `launch_app` should wait until Calculator's frame holds the app.
 3. Run the repaired tests, see below. They were only compiled so far, not run on a desktop.
-4. Do the Settings check by hand.
+4. Decide how a file is selected in Explorer. [phases.md](../docs/phases.md) and `TR-P1-GATE-FileExplorer-004` ask for a `click`, but `click` invokes a file, which opens it. The repaired test uses `select`; either the requirement or `click` has to change before the Explorer gate can count as passed.
+5. Do the Settings check by hand.
 
 ### Test repairs after these sessions
 
@@ -101,13 +102,14 @@ Scratch tests in Notepad only, to find a safe typing speed. A 38-character text 
 |---|---|
 | Calculator (all three) | Wait, with a new snapshot each time, until the digit buttons are there. The sum is read from the display itself, not from a `5` anywhere in the window |
 | Notepad typing | Fails unless the typed text is in the editor |
-| Notepad Save dialog | Waits up to 10 s for a new dialog of the Notepad process, in any language, and fails without one |
-| Notepad save to disk | Sets the name, clicks Save without pressing Enter first, and compares the file on disk |
-| Explorer rename | Finds the file with or without its extension. Selects it with `select`, because `click` invokes a file, which opens it. Types only once the name is being edited |
+| Notepad Save dialog | Waits up to 10 s for a new dialog of the Notepad process, in any language, and for its file name field; fails without them |
+| Notepad save to disk | Opens an empty file in the test folder first, so that the dialog starts there and not in a folder of the user. Sets the name in the text field itself, reads it back, clicks Save without pressing Enter first, and compares the file on disk |
+| Explorer rename | Finds the file with or without its extension. Selects it with `select`, see item 4 above. Types only once the name is being edited |
 | `OpenCalculator_IsFoundByTheFallbackWithIsNewFalse` | Waits up to 10 s for the app instead of 1 s |
 | `Screenshot_DesktopFallbackFlagsACoveredWindow` | Uses two windows of the test instead of Notepad and Calculator. Why Calculator crashed in the run above stays open |
 | `Screenshot_OutputPathSavesTheWindowImage` | Captures on a DPI-aware thread, as the real server does |
 | `WtLaunch_ReturnsTheNewWindowsTerminalWindow` | Reported as skipped, not passed, when Windows Terminal is open or missing |
+| `SecondNotepadLaunch_ReturnsAWindowNotInThePreLaunchSet` | Unchanged: it still passes on `Timeout`, which `wgui-tjexv` AC-4 allows |
 
 The Calculator and Notepad gate tests stop if `launch_app` returns a window that was already open, or if Notepad opens with text in it.
 
