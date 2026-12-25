@@ -45,12 +45,18 @@ public sealed class SnapshotSession
         }
     }
 
+    /// <summary>Whether a window still exists. Replaced in tests.</summary>
+    internal Func<nint, bool> IsOpen { get; init; } = NativeMethods.IsWindow;
+
+    /// <summary>Runs before every tool: forgets everything after a long pause, and the refs of windows that have closed.</summary>
     public void EnsureNotExpired()
     {
         lock (_gate)
         {
             if (LastActivity != default && _clock.UtcNow - LastActivity > _idleTimeout)
                 Clear();
+            foreach (var closed in _handleToIndex.Keys.Where(handle => !IsOpen(handle)).ToList())
+                RemoveWindow(closed);
         }
     }
 
