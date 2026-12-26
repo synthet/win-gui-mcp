@@ -665,6 +665,8 @@ and key names, then send the sequence through SendInput. When Windows takes only
 keys that are down and fails with `InternalError` and `outcomeUnknown: true`. Errors:
 `InvalidArgument`, `WindowGone`, `FocusFailed`, `UIPIBlocked`.
 
+**Keys:** the modifiers `ctrl`, `alt`, `shift` and `win`, joined with `+`; then one of the letters A-Z, digits, `F1`-`F12`, `Enter`, `Tab`, `Escape`, `Space`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, the arrows (`Left` or `ArrowLeft`), `plus` (the key with `=` and `+`, because `+` joins keys), `minus`, and `` , . / ; ' [ ] \ - = ` ``. Punctuation names the key as on a US keyboard, so with another layout the key may type another character. Name the key without Shift: `shift+/`, not `?`. Any other character is `InvalidArgument`, and nothing is sent. To type characters, use [`type_text`](#type_text).
+
 Do not use `PostMessage` for keyboard simulation.
 
 ---
@@ -904,7 +906,7 @@ Output: `{ ok, handle, isMainWindowEnabled, hasModal, modalHandle?, modalTitle?,
 
 ### `press_key` (Implemented)
 
-Input: `{ key, handle?, count?, includeSnapshot? }`. Sends a single key (`Tab`, `Enter`, `Escape`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Delete`, `Backspace`, `F1`-`F12`) one or more times. `handle` and `target` work as in [`hotkey`](#hotkey).
+Input: `{ key, handle?, count?, includeSnapshot? }`. Sends a single key (`Tab`, `Enter`, `Escape`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Delete`, `Backspace`, `F1`-`F12`, or any other [key of `hotkey`](#hotkey)) one or more times. `handle` and `target` work as in [`hotkey`](#hotkey).
 
 The foreground window is checked before every repeat. With `handle`, a different foreground window stops the call with `FocusFailed`; with or without `handle`, a protected one stops it with `TargetNotAllowed` (unless `allowSelf`). Nothing more is sent, and `details.sentCount` is the number of presses already sent; when it is not 0, `outcomeUnknown` is `true`. An error raised before the first check (an invalid or protected `handle`, or one that cannot take the foreground) has no `sentCount`: nothing was sent. Without `handle`, a move to another unprotected window does not stop the repeats.
 

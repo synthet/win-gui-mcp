@@ -263,7 +263,8 @@ public sealed class InputSimulator
 
             key = TryGetKey(part);
             if (!key.HasValue)
-                throw new ToolException(ErrorCodes.InvalidArgument, $"Unknown key: {part}");
+                throw new ToolException(ErrorCodes.InvalidArgument, $"Unknown key: {part}."
+                    + (part.Length == 1 ? " To type a character, use type_text. In a shortcut, name the key as on a US keyboard and without Shift, such as shift+/ instead of ?." : ""));
         }
 
         if (!key.HasValue)
@@ -441,7 +442,18 @@ public sealed class InputSimulator
             "f10" => 0x79,
             "f11" => 0x7A,
             "f12" => 0x7B,
-            _ when normalized.Length == 1 => char.ToUpperInvariant(normalized[0]),
+            // Punctuation names the key as on a US keyboard.
+            "," => 0xBC,
+            "." => 0xBE,
+            "/" => 0xBF,
+            ";" => 0xBA,
+            "'" => 0xDE,
+            "[" => 0xDB,
+            "]" => 0xDD,
+            "\\" => 0xDC,
+            "`" => 0xC0,
+            // Only letters and digits have their own character as the key code. That of the full stop is Delete.
+            [var ch] when char.IsAsciiLetterOrDigit(ch) => char.ToUpperInvariant(ch),
             _ => null
         };
     }

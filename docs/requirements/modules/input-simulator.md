@@ -52,6 +52,7 @@
 
 **Acceptance criteria:**
 - [ ] Invalid chord → `InvalidArgument`.
+- [ ] Punctuation presses the key named as on a US keyboard; a character that names no key → `InvalidArgument`, and nothing is sent.
 - [ ] `submit: true` sends Enter after text.
 - [ ] Arrow keys, Home, End, Page Up, Page Down, Insert, Delete and Win carry `KEYEVENTF_EXTENDEDKEY`, so NumLock does not change them.
 - [ ] When Windows takes only a part of the events, the keys that are down are let go, and the error has `outcomeUnknown: true`.
