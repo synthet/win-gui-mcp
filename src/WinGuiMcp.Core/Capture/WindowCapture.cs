@@ -190,9 +190,11 @@ public sealed class WindowCapture
                 }
             }
 
+            // Asked before and after the copy: a window that closes in between is in the image, one that opens may be.
+            var covered = Overlaps(windowRect, WindowsAbove(hwnd));
             var desktopBitmap = CaptureWindowFromDesktop(hwnd);
             return new CaptureSource(desktopBitmap, MethodDesktop, windowRect.Left, windowRect.Top, screenRect,
-                Overlaps(windowRect, WindowsAbove(hwnd)));
+                covered || Overlaps(windowRect, WindowsAbove(hwnd)));
         }
 
         return new CaptureSource(CaptureFullDesktop(), MethodDesktop, 0, 0, null, false);

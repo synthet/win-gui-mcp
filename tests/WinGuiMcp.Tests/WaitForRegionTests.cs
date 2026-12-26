@@ -228,6 +228,11 @@ public sealed class WaitForRegionTests
     public void AWindowThatIsGone_IsNoCaptureError() =>
         Assert.Equal(ErrorCodes.WindowGone, Assert.Throws<ToolException>(() => new WindowCapture().Look(1, null)).Error.Code);
 
+    /// <summary>A high window handle is negative as an int. It is no request for the full desktop.</summary>
+    [Fact]
+    public void ANegativeHandle_IsAWindow() =>
+        Assert.Equal(ErrorCodes.WindowGone, Assert.Throws<ToolException>(() => new WindowCapture().Capture(-2, null, 1.0)).Error.Code);
+
     [Fact]
     public async Task ACaptureError_EndsTheWait()
     {
