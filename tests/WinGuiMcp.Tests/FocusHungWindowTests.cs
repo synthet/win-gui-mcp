@@ -43,7 +43,7 @@ public sealed class FocusHungWindowTests
         Assert.True(SpinWait.SpinUntil(() => GetForegroundWindow() == front.Handle, 5000));
 
         var result = Focus(hung.Handles[0], mustAnswer: front.Handle);
-        Assert.True(!result.StartsWith("no answer") && !result.Contains(" after ") && result.EndsWith("the healthy window always answered"), result);
+        Assert.True(result == "Timeout; in front: the other window; the healthy window always answered", result);
     }
 
     /// <summary>Brings the application to the front and makes it hang there.</summary>
@@ -63,7 +63,7 @@ public sealed class FocusHungWindowTests
         {
             try { new WindowEnumerator().FocusWindow(handle); outcome = "focused"; }
             catch (ToolException ex) { outcome = ex.Error.Code; }
-            outcome += watch.ElapsedMilliseconds < 3000 ? "" : $" after {watch.ElapsedMilliseconds} ms";
+            outcome += watch.ElapsedMilliseconds < 8000 ? "" : $" after {watch.ElapsedMilliseconds} ms";
         }) { IsBackground = true };
         call.Start();
 

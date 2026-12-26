@@ -111,8 +111,8 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 | `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `InvalidState`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `type_text` also `TextMismatch`; `InternalError` with `outcomeUnknown` when the application answered with another error; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument`; `WindowGone` also with `includeSnapshot` when the action closed the window |
 | `expand`, `collapse`, `toggle`, `select` | `ElementNotFound`, `PatternNotSupported`, `InvalidState`, `Timeout`, `TargetNotAllowed`; `InternalError` with `outcomeUnknown` as for `click` |
 | `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`, `InternalError`; with `handle`, or with `includeSnapshot` when the action closed the window, also `WindowGone` |
-| `hotkey`, `press_key` | `InvalidArgument`, `WindowGone`, `FocusFailed` (`details.sentCount` once sending has started), `UIPIBlocked`, `TargetNotAllowed`, `InternalError` |
-| `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked` |
+| `hotkey`, `press_key` | `InvalidArgument`, `WindowGone`, `FocusFailed` (`details.sentCount` once sending has started), `UIPIBlocked`, `TargetNotAllowed`, `InternalError`; `Timeout` as for `focus_window` |
+| `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked`, `Timeout` when the window does not respond |
 | `launch_app` | `LaunchFailed`, `Timeout` |
 | `wait_for` | `Timeout`, `WindowGone`, `InvalidArgument`, `CaptureFailed` (`region-*`) |
 | `screenshot` | `WindowGone`, `CaptureFailed`, `InvalidArgument` (partial region, or a region value or `handle` that is not a number; `outputPath` outside the capture root or not `.png`) |

@@ -75,10 +75,6 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
-
     [LibraryImport("user32.dll", SetLastError = true)]
     public static partial nint SendMessageTimeoutW(IntPtr hWnd, uint msg, nint wParam, nint lParam, uint flags, uint timeoutMs, out nint result);
 
@@ -355,7 +351,6 @@ internal static partial class NativeMethods
     public const int SW_MINIMIZE = 6;
     public const int SW_MAXIMIZE = 3;
     public const uint WM_NULL = 0x0000;
-    public const uint SMTO_ABORTIFHUNG = 0x0002;
     public const uint WM_CLOSE = 0x0010;
     public const uint PW_RENDERFULLCONTENT = 0x00000002;
     public const uint MOUSEEVENTF_WHEEL = 0x0800;
