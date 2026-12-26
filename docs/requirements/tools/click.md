@@ -51,6 +51,7 @@ Schema: [tools.md#click](../../tools.md#click).
 
 **Acceptance criteria:**
 - [ ] ref and point mutually exclusive per oneOf schema.
+- [ ] A point from an outdated screenshot sends nothing ([ADR-0004](../../adr/0004-outdated-screenshots.md)). Verified by `ScreenViewsTests`, `OutdatedPointTests` and `OutdatedScreenshotWindowTests`.
 
 **Verification:** `(manual)` point click; gate docs forbid for acceptance.
 

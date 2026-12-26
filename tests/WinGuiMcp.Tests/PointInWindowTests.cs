@@ -172,9 +172,9 @@ public sealed class PointInWindowTests
     }
 
     /// <summary>Never shown. It lives on the thread of the test.</summary>
-    private sealed class HiddenWindow(uint style = HiddenWindow.TitleBar, nint owner = 0) : IDisposable
+    internal sealed class HiddenWindow(uint style = HiddenWindow.TitleBar, nint owner = 0) : IDisposable
     {
-        internal const uint TitleBar = 0x00C00000, Popup = 0x80000000;
+        internal const uint TitleBar = 0x00C00000, Popup = 0x80000000, Child = 0x40000000;
 
         public nint Handle { get; } = CreateWindowExW(0, "STATIC", "WinGuiMcp point test", style, 0, 0, 10, 10, owner, 0, 0, 0);
 

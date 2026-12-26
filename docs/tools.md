@@ -466,6 +466,20 @@ Clicks an element by ref or physical point.
 
 With `handle`, the point must also be in that window: when another window is there, or none, the call fails with `VisibilityMismatch` and sends nothing. The error names the window that is there. A window without a title bar that belongs to the `handle` window or to the same application counts as part of it, such as a menu, a drop-down list or a tooltip; one that belongs to another window with a title bar does not, unless that window also owns the `handle` window. Dialogs and other windows with a title bar need their own `handle`. A protected window at the point gives `TargetNotAllowed` as always. Both the `handle` window and the window under the point are checked for protection. Without `handle` the input goes to whatever is at the point.
 
+**Outdated screenshots** *([ADR-0004](adr/0004-outdated-screenshots.md))*: the server remembers which windows the last 20 screenshots showed, and where. Before `click` and `scroll` at a point, and at a start point of `drag`, it compares the window at the point with the newest screenshot that showed the point. When the check fails for more than 200 ms, the call fails with `VisibilityMismatch` and `details.stale: true`, and nothing is sent. `details.reason` says why:
+
+| `reason` | Meaning | What to do |
+|---|---|---|
+| `moved` | The window has another position or size than in the screenshot. `seenRect` and `currentRect` show both | Take a new screenshot |
+| `otherWindow` | The screenshot showed another window there, for example before a dialog opened | Pass the `handle` of the window you mean, or take a new screenshot that shows this one |
+| `closed` | The window that the screenshot showed there is closed or hidden | Take a new screenshot |
+
+- **With `handle`** only `moved` is possible. A screenshot that showed another window at the point is skipped, and the next older one counts.
+- **When the window seen there has closed,** the next older screenshot of the point counts. So after a dialog you can go on in the window behind it when an earlier screenshot showed it.
+- **It compares windows, not pixels.** A page that scrolled or another tab in the same window is not noticed. Take a new screenshot after such a change.
+- **Not checked:** a point that no screenshot showed, a point given by a `ref`, the end of a drag, steps of a scenario, and the Start menu, Search and notifications. An image that was cropped counts only for its part.
+- **No screenshot, no new position:** when you move a window and work out the new point yourself, for example from `list_windows`, the call is refused when a screenshot showed that point. Take a new one first. A menu that is open while you take a screenshot with `handle` is not in that image: pass `handle` to the click, or take a screenshot without `handle`.
+
 Never use deprecated `mouse_event`.
 
 ---
@@ -690,6 +704,8 @@ The MCP result has two content blocks: an `image` block with the PNG, then a tex
 
 **`frameHash`** *(ADR-0002)*: 256-bit dHash of the returned image (17×16 grayscale), 64 hex chars. Two frames whose Hamming distance is ≤ 3 count as unchanged (`region-stable`, `scroll.changed`). Compare only screenshots of the same window, region, `scale` and `captureMethod`. A blinking caret is normally no change, but in an image of about 300×200 pixels or less it can be one. A scroll by one notch is normally a change; in a very large window with little text it can stay within the distance. The hash does not see a small change in a large image, such as a clock, a spinner or one word, nor an even area that only gets another colour. So the same hash does not prove that nothing changed: crop to the part that matters.
 
+**Later clicks:** the server remembers which windows the image showed, and refuses a [`click`](#click), `scroll` or `drag` at a point of it when the window there has changed since *([ADR-0004](adr/0004-outdated-screenshots.md))*. This also applies with `outputPath`. When a window moves, opens or closes in the image while it is taken, the screenshot is not remembered.
+
 **`outputPath`** *(ADR-0002)*: writes the PNG instead of returning the `image` block. The path must end in `.png`; relative paths resolve under the capture root (`WINGUI_CAPTURE_ROOT`, default `%LOCALAPPDATA%\WinGuiMcp\captures`); after full-path normalization the file must lie inside that root, else `InvalidArgument` and nothing is written. An existing file is overwritten. The result has no `image` block and adds `path`, `bytes` and `sha256`; other fields are unchanged. Scenario steps apply the same `.png` rule; relative paths go in the run folder and must stay inside it after normalization (no `..` escape), and an absolute path must lie inside the capture root ([scenarios.md](scenarios.md)).
 
 **Execution:** Windows.Graphics.Capture (WGC) per-window, then `PrintWindow(PW_RENDERFULLCONTENT)`, then a crop of the desktop at the window rect when both come back blank. A minimized window skips WGC, because it draws no frame. The mouse pointer is not in a `handle` capture, except by WGC before Windows 10 version 2004. While WGC captures a window, Windows can show a coloured border around it on the screen; the image does not contain it. Phase 2: DXGI for full-screen games.
@@ -816,11 +832,11 @@ Input: `{ x, y }`. Uses `AutomationElement.FromPoint` for interactive element de
 
 Input: `{ ref?, x?, y?, direction: "up"|"down"|"left"|"right", amount: number, includeSnapshot?, handle? }`. Uses `ScrollPattern` or mouse wheel SendInput. The wheel is not used for a `ref` that another window covers (`VisibilityMismatch`). When the pattern fails partway, the wheel sends only the steps that are left; after a UIA timeout nothing more is sent.
 
-ADR-0002 additions: `handle` on the `x,y` form, as for [`click`](#click). Units *(ADR-0002; not yet implemented — `wgui-xm3lj`)*: on the `ScrollPattern` path one unit of `amount` is one `SmallIncrement` / `SmallDecrement` step; on the wheel path it is one notch, sent as a separate 120-unit wheel input. The result adds `changed`: whether the target window's `frameHash` differs before and after (`null` when it could not be captured).
+ADR-0002 additions: `handle` on the `x,y` form, as for [`click`](#click). Outdated screenshots are refused as there. Units *(ADR-0002; not yet implemented — `wgui-xm3lj`)*: on the `ScrollPattern` path one unit of `amount` is one `SmallIncrement` / `SmallDecrement` step; on the wheel path it is one notch, sent as a separate 120-unit wheel input. The result adds `changed`: whether the target window's `frameHash` differs before and after (`null` when it could not be captured).
 
 ### `drag` (Implemented)
 
-Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, includeSnapshot?, handle? }`. SendInput drag sequence. With refs, both ends are checked before the button goes down: when another window covers one, `VisibilityMismatch` and nothing is dragged. Only the source window is brought forward, so place the windows so that the target stays visible. `handle` *(ADR-0002)* works as for [`click`](#click): the window is focused and verified before the button goes down, and any `sourceRef` or `targetRef` must belong to it. Of two points only the start must be in that window; the end is not checked, because moving a window or dropping into another one ends outside it.
+Input: `{ sourceRef?, startX?, startY?, targetRef?, endX?, endY?, button?, includeSnapshot?, handle? }`. SendInput drag sequence. With refs, both ends are checked before the button goes down: when another window covers one, `VisibilityMismatch` and nothing is dragged. Only the source window is brought forward, so place the windows so that the target stays visible. `handle` *(ADR-0002)* works as for [`click`](#click): the window is focused and verified before the button goes down, and any `sourceRef` or `targetRef` must belong to it. A start point from an outdated screenshot is refused as for `click`. Of two points only the start must be in that window; the end is not checked, because moving a window or dropping into another one ends outside it.
 
 ### `close_window` (Implemented)
 

@@ -20,6 +20,10 @@ public sealed class SnapshotSession
     }
 
     public RefTable RefTable { get; } = new();
+
+    /// <summary>What the last screenshots showed.</summary>
+    internal ScreenViews Views { get; init; } = new();
+
     public DateTimeOffset LastActivity { get; private set; }
 
     private readonly object _gate = new();
@@ -69,6 +73,7 @@ public sealed class SnapshotSession
             _windowRegistry.Clear();
             _handleToIndex.Clear();
             RefTable.Clear();
+            Views.Clear();
             LastActivity = _clock.UtcNow;
         }
     }

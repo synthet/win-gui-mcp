@@ -10,7 +10,7 @@ Most clicks of agents use coordinates that they read from a screenshot. If a win
 
 ## Decision
 
-1. **The server remembers what the last 20 screenshots showed:** the area of the image, and its windows with their positions. Before `click`, `scroll` or `drag` by coordinates it compares the window at the point with them. If another window is there, or the window has moved or changed its size, it sends nothing.
+1. **The server remembers what the last 20 screenshots showed:** the area of the image, and its windows with their positions. Before `click`, `scroll` or `drag` by coordinates it compares the window at the point with them. It sends nothing when the window has moved or changed its size. Without `handle`, it also sends nothing when another window is there, or when the window that was seen there has closed.
 2. **It compares windows, not pixels.** A page that scrolled inside its window is not noticed.
 3. **Not checked:** points given by a `ref`, the end of a drag, steps of a scenario, and points that no screenshot showed.
 4. **`tools.md` changes together with the code,** in one pull request. From then on it is the authority; the specification stays as the reasoning behind it.

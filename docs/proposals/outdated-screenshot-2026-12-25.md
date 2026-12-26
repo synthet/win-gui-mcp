@@ -90,7 +90,7 @@ Without `handle`, unless it says otherwise:
 | The same, but with a screenshot of another part of the screen before the click | V5 in the older view | Refused |
 | Screenshot of the main window, screenshot with the dialog, OK, click in the main window where the dialog was | V3, then V1 | Sent, with `handle` screenshots and with full-screen ones |
 | Screenshot with a dialog, the dialog closes, click on its button | V3, then E2 | Refused, unless an earlier view shows the window behind it at that point |
-| Screenshot, the window moves away or is minimised, click where it was | V5, or V3 for a window that is also cloaked | Refused, unless an earlier view shows the window behind it at that point |
+| Screenshot, the window moves away or is minimised, click where it was | V5, or V3 for a window that is also cloaked | Refused. Only for a cloaked window: sent when an earlier view shows the window behind it at that point |
 | Screenshot, the window moves a little, click, with or without `handle` | V2 | Refused, `moved` |
 
 ### 4.5 When a read fails during the comparison

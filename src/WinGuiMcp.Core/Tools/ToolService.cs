@@ -65,17 +65,19 @@ public sealed class ToolService
     }
 
     [ThreadStatic] private static Action<nint>? _checkTarget;
+    [ThreadStatic] private static bool _inScenario;
 
     /// <summary>
     /// Runs a tool that must also pass <paramref name="check"/> for every window it is about to act on, looked up right
     /// before the action. Only for this call: another one runs without it.
     /// </summary>
-    internal static T WithTargetCheck<T>(Action<nint>? check, Func<T> action)
+    /// <param name="scenarioStep">Its points and screenshots have nothing to do with what the agent has seen.</param>
+    internal static T WithTargetCheck<T>(Action<nint>? check, Func<T> action, bool scenarioStep = false)
     {
-        var previous = _checkTarget;
-        _checkTarget = check;
+        var (previous, wasInScenario) = (_checkTarget, _inScenario);
+        (_checkTarget, _inScenario) = (check, scenarioStep);
         try { return action(); }
-        finally { _checkTarget = previous; }
+        finally { (_checkTarget, _inScenario) = (previous, wasInScenario); }
     }
 
     // Replaced by tests, which have no window.
@@ -85,6 +87,7 @@ public sealed class ToolService
 
     internal Func<int, int, nint> WindowUnder { get; init; } = WindowAt;
     internal Action<nint> Focus { get; init; }
+    internal Action<int> Pause { get; init; } = Thread.Sleep;
 
     internal Func<nint, CaptureRegion?, FrameLook> Look { get; init; }
 
@@ -166,33 +169,78 @@ public sealed class ToolService
     }
 
     /// <summary>
-    /// Refuses input at a point that is not in the window given by <paramref name="handle"/> or in one of its popups, because
-    /// another window would get it. Runs after the focus change, which can change the order of the windows.
+    /// Checks the point right before mouse input and returns the top-level window that will get it. Runs after the focus
+    /// change, which can change the order of the windows. The order may still be settling then, so it tries again for a short
+    /// time. Each try makes every check, because another window, also a protected one, can come to the point in between.
     /// </summary>
-    private void EnsurePointInWindow(int? handle, int x, int y, bool allowSelf, string tool)
+    /// <param name="handle">The point must be in this window or in one of its popups, because another window would get the input.</param>
+    /// <param name="alsoCheck">Another check of the caller that is more important than an outdated screenshot.</param>
+    private nint CheckPoint(int? handle, int x, int y, bool allowSelf, string tool, System.Action? alsoCheck = null)
     {
-        if (handle is null)
-            return;
-        var root = NativeMethods.GetAncestor(handle.Value, NativeMethods.GA_ROOT);
-        var window = root != 0 ? root : handle.Value;
-        nint top;
-        for (var waited = 0; ; waited += 50)
+        nint? wanted = handle is null ? null : NativeMethods.GetAncestor(handle.Value, NativeMethods.GA_ROOT) is var root and not 0 ? root : handle.Value;
+        for (var waited = 0; ; waited += PointRetryMs)
         {
-            top = _patternExecutor.TopWindowAt(x, y);
-            if (top != 0 && (top == window || RelatedWindows.IsPopupOf(top, window)))
-                return;
-            if (waited >= 200)
-                break;
-            Thread.Sleep(50); // the order may still be settling after the focus change
+            var last = waited >= PointWaitMs;
+            nint top = 0;
+            if (wanted is null || IsInWindow(wanted.Value, x, y, out top))
+            {
+                var hit = GuardPoint(x, y, allowSelf, tool);
+                alsoCheck?.Invoke();
+                if (Outdated(x, y, hit, wanted) is not { } outdated)
+                    return hit;
+                if (last)
+                    throw OutdatedError(outdated, x, y);
+            }
+            else if (last)
+            {
+                GuardPoint(x, y, allowSelf, tool); // a window that may not be touched at all is the more important answer
+                throw NotInWindow(top, wanted.Value, x, y);
+            }
+            Pause(PointRetryMs);
         }
-        GuardPoint(x, y, allowSelf, tool); // a window that may not be touched at all is the more important answer
-        NativeMethods.GetWindowThreadProcessId(top, out var pid);
-        throw new ToolException(ErrorCodes.VisibilityMismatch,
+    }
+
+    private const int PointRetryMs = 50;
+    private const int PointWaitMs = 200;
+
+    private bool IsInWindow(nint window, int x, int y, out nint top)
+    {
+        top = _patternExecutor.TopWindowAt(x, y);
+        return top != 0 && (top == window || RelatedWindows.IsPopupOf(top, window));
+    }
+
+    /// <summary>ADR-0004. The points in a scenario come from its file and not from a screenshot that the agent looked at.</summary>
+    private OutdatedPoint? Outdated(int x, int y, nint hit, nint? wanted) =>
+        _inScenario || _patternExecutor.TopWindowAt(x, y) == 0 ? null : _session.Views.Check(x, y, hit, wanted);
+
+    private static ToolException OutdatedError(OutdatedPoint outdated, int x, int y)
+    {
+        var details = new Dictionary<string, object?> { ["stale"] = true, ["reason"] = outdated.Reason, ["handle"] = (int)outdated.Window };
+        if (outdated.Seen is not null)
+        {
+            details["seenRect"] = outdated.Seen;
+            details["currentRect"] = outdated.Current;
+        }
+        return new ToolException(ErrorCodes.VisibilityMismatch, outdated.Reason switch
+        {
+            "moved" => $"Window {outdated.Window} has moved or changed its size since the screenshot that showed this point, so no mouse input was sent. Take a new screenshot and read the position again.",
+            "closed" => $"The window that the screenshot showed at ({x}, {y}) is closed or hidden, so no mouse input was sent. Take a new screenshot.",
+            _ => $"{Described(outdated.Window)} is at ({x}, {y}), but the last screenshot of this point showed another window, so no mouse input was sent. Pass the handle of the window you mean, or take a new screenshot that shows this one."
+        }, RelatedWindows.Explain(outdated.Window, details));
+    }
+
+    private static string Described(nint window)
+    {
+        NativeMethods.GetWindowThreadProcessId(window, out var pid);
+        return $"Window {window} '{WindowEnumerator.GetWindowTitle(window)}' ({WindowEnumerator.GetProcessName((int)pid)})";
+    }
+
+    private static ToolException NotInWindow(nint top, nint window, int x, int y) =>
+        new(ErrorCodes.VisibilityMismatch,
             top == 0
                 ? $"No window is at ({x}, {y}), so no mouse input was sent."
-                : $"Window {top} '{WindowEnumerator.GetWindowTitle(top)}' ({WindowEnumerator.GetProcessName((int)pid)}) is at ({x}, {y}), not window {window}, so no mouse input was sent. If you mean that window, pass its handle.",
+                : $"{Described(top)} is at ({x}, {y}), not window {window}, so no mouse input was sent. If you mean that window, pass its handle.",
             RelatedWindows.Explain(window));
-    }
 
     /// <summary>A pointer action's optional <c>handle</c> must be a live, allowed window, also when a ref is given.</summary>
     private void CheckPointerHandle(int? handle, bool allowSelf, string tool)
@@ -473,11 +521,7 @@ public sealed class ToolService
         else if (pointX.HasValue && pointY.HasValue)
         {
             SendToFocusedWindow(handle, Focus, Foreground,
-                () =>
-                {
-                    EnsurePointInWindow(handle, pointX.Value, pointY.Value, allowSelf, "click");
-                    window = GuardPoint(pointX.Value, pointY.Value, allowSelf, "click");
-                },
+                () => window = CheckPoint(handle, pointX.Value, pointY.Value, allowSelf, "click"),
                 () =>
                 {
                     Indicate(pointX.Value, pointY.Value);
@@ -534,18 +578,24 @@ public sealed class ToolService
         SendToFocusedWindow(complete ? handle : null, Focus, Foreground,
             () =>
             {
+                if (sourceEntry is null && complete)
+                {
+                    under = CheckPoint(handle, startX!.Value, startY!.Value, allowSelf, "drag", GuardEnd); // not the end: a drag may lead out of the window
+                    return;
+                }
                 if (sourceEntry is not null)
                     GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
                 else if (startX.HasValue && startY.HasValue)
-                {
-                    if (complete)
-                        EnsurePointInWindow(handle, startX.Value, startY.Value, allowSelf, "drag"); // not the end: a drag may lead out of the window
                     under = GuardPoint(startX.Value, startY.Value, allowSelf, "drag");
+                GuardEnd();
+
+                void GuardEnd()
+                {
+                    if (targetEntry is not null)
+                        GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
+                    else if (endX.HasValue && endY.HasValue)
+                        GuardPoint(endX.Value, endY.Value, allowSelf, "drag");
                 }
-                if (targetEntry is not null)
-                    GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
-                else if (endX.HasValue && endY.HasValue)
-                    GuardPoint(endX.Value, endY.Value, allowSelf, "drag");
             },
             () =>
             {
@@ -598,10 +648,7 @@ public sealed class ToolService
                 if (entry is not null)
                     GuardTarget(entry.Hwnd, allowSelf, "scroll");
                 else if (byPoint)
-                {
-                    EnsurePointInWindow(handle, pointX!.Value, pointY!.Value, allowSelf, "scroll");
-                    under = GuardPoint(pointX.Value, pointY.Value, allowSelf, "scroll");
-                }
+                    under = CheckPoint(handle, pointX!.Value, pointY!.Value, allowSelf, "scroll");
             },
             () =>
             {
@@ -738,6 +785,12 @@ public sealed class ToolService
     private static object KeyboardTarget(nint window) =>
         new { handle = (int)window, title = window == 0 ? string.Empty : WindowEnumerator.GetWindowTitle(window) };
 
+    private void Remember(ScreenView? view)
+    {
+        if (view is not null && !_inScenario)
+            _session.Views.Add(view);
+    }
+
     public ScreenshotResponse Screenshot(int? handle, CaptureRegion? region, double scale)
     {
         _session.EnsureNotExpired();
@@ -748,6 +801,7 @@ public sealed class ToolService
 
         UiaCall.SetTarget(handle ?? 0);
         var result = _windowCapture.Capture(handle, region, scale);
+        Remember(result.View);
         return new ScreenshotResponse
         {
             ImageBase64 = result.ImageBase64,
@@ -775,6 +829,7 @@ public sealed class ToolService
         var path = CapturePaths.ResolveToolOutput(outputPath, CaptureRoot);
         UiaCall.SetTarget(handle ?? 0);
         var result = _windowCapture.CaptureToFile(handle, region, scale, path);
+        Remember(result.View);
         return new ScreenshotFileResponse
         {
             Path = result.Path,

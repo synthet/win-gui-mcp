@@ -113,6 +113,7 @@ public sealed class UiaRecoveryTests : IDisposable
                 ("register window", () => _session.RegisterWindow(777)),
                 ("new snapshot", () => _session.SetSnapshotId(1, Guid.NewGuid())),
                 ("add ref", () => AddRef()),
+                ("remember screenshot", () => _session.Views.Add(new ScreenView(new ScreenRect(0, 0, 10, 10), []))),
                 ("clear session", _session.Clear)
             };
             var notStopped = new List<string>();
