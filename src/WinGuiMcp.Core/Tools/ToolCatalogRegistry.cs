@@ -613,7 +613,7 @@ public static class ToolCatalogRegistry
         "select" => tools.Select(GetString(args, "ref")!, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "expand" => tools.Expand(GetString(args, "ref")!, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
         "collapse" => tools.Collapse(GetString(args, "ref")!, GetBool(args, "includeSnapshot") ?? false, AllowSelf(args)),
-        "get_text" => tools.GetText(GetString(args, "ref")!),
+        "get_text" => tools.GetText(GetString(args, "ref")!, GetWholeNumber(args, "start"), GetWholeNumber(args, "limit")),
         "inspect_at" => tools.InspectAt(GetInt(args, "x")!.Value, GetInt(args, "y")!.Value),
         _ => throw new ToolException(ErrorCodes.InvalidArgument, $"Unsupported tool '{name}'.")
     };
@@ -708,6 +708,16 @@ public static class ToolCatalogRegistry
             ? null
             : GetInt(args, "handle") ?? throw new ToolException(ErrorCodes.InvalidArgument, "handle must be an integer HWND.");
 
+    /// <summary>A value that is present but unreadable must fail: with the default instead, a reader would get the first part of a text again and again.</summary>
+    private static int? GetWholeNumber(JsonObject args, string key)
+    {
+        if (args[key] is not { } node)
+            return null;
+        return ScenarioExpression.TryNum(node, out var value) && value == Math.Floor(value) && value is >= int.MinValue and <= int.MaxValue
+            ? (int)value
+            : throw new ToolException(ErrorCodes.InvalidArgument, $"{key} must be a whole number.");
+    }
+
     private static long? GetLong(JsonObject args, string key) =>
         args[key] is JsonValue v && v.TryGetValue<long>(out var l) ? l :
         args[key] is JsonValue vd && vd.TryGetValue<double>(out var d) ? (long)d : null;
@@ -797,7 +807,7 @@ public static class ToolCatalogRegistry
             Make("select", "action", false, "Selects a list item, tab item, or radio button via SelectionItemPattern.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),
             Make("expand", "action", false, "Expands a combo box, tree item, or expander via ExpandCollapsePattern.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),
             Make("collapse", "action", false, "Collapses a combo box, tree item, or expander via ExpandCollapsePattern.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),
-            Make("get_text", "perception", true, "Reads text from an element via TextPattern, ValuePattern, or Name.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"}}}""", refAlias),
+            Make("get_text", "perception", true, "Reads text from an element via TextPattern, ValuePattern, or Name. A long text comes in parts of up to limit characters (default 10000). truncated: true means that more follows: pass nextStart as start. total is the length, so start near it to see the end, for example after typing there.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"start":{"type":"integer"},"limit":{"type":"integer"}}}""", refAlias),
             Make("inspect_at", "perception", true, "Inspects the UIA element at the given screen coordinates.", """{"type":"object","required":["x","y"],"properties":{"x":{"type":"integer"},"y":{"type":"integer"}}}"""),
             Make("search_tools", "discovery", true, "Searches WinGuiMcp tools, plugins, and UIA pattern/property aliases using BM25 and keyword ranking.", """{"type":"object","required":["query"],"properties":{"query":{"type":"string"},"category":{"type":"string"},"readOnlyOnly":{"type":"boolean"},"includeSchemas":{"type":"boolean"},"limit":{"type":"integer"}}}"""),
             Make("describe_tool", "discovery", true, "Returns full inputSchema, plugin metadata, tool aliases, and UIA parameter aliases for a selected tool.", """{"type":"object","required":["tool"],"properties":{"tool":{"type":"string"}}}"""),

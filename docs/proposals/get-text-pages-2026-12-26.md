@@ -1,6 +1,6 @@
 # Spec: long text in parts (`get_text`)
 
-**Status:** Accepted by the owner on 2026-12-26 for the default (section 7), see [ADR-0006](../adr/0006-get-text-pages.md). Not built yet; until then [tools.md](../tools.md#get_text-implemented) describes the tool as it is.
+**Status:** Accepted by the owner on 2026-12-26 for the default (section 7), see [ADR-0006](../adr/0006-get-text-pages.md). Built; [tools.md](../tools.md#get_text-implemented) is the authority.
 **Date:** 2026-12-26
 **Phase:** 2
 **Related:** [adoption proposal](computer-use-landscape-2026-12-24.md) section 3, feature 5
@@ -83,7 +83,9 @@ A step gets the first part as well. A scenario that needs everything sets a high
 
 [`notepad-roundtrip`](../../samples/scenarios/notepad-roundtrip.scenario.yaml) gets an explicit `limit`.
 
-**Secrets.** A scenario replaces its secrets with `***` in every text that contains one. A cut can leave only a piece of a secret in a part, and that piece would not be found. So when a part does not hold the whole text, the engine also hides the piece of a secret at its beginning or end, and a part that lies inside a secret. As for whole secrets, fewer than 3 characters are not hidden. The piece is then hidden in the whole report, like a secret of its own. This covers scenarios only: a direct call has no secrets.
+**Secrets.** A scenario replaces its secrets with `***` in every text that contains one. A cut can leave only a piece of a secret in a part, and that piece would not be found. So when a part does not hold the whole text, the engine also hides the piece of a secret at its beginning or end, and a part that lies inside a secret. As for whole secrets, fewer than 3 characters are not hidden. The piece is then hidden in the whole report, like a secret of its own, and so is an ordinary word that is equal to it. Only a side that was really cut is checked: the beginning when `start` is above 0, the end when `truncated` is set. This covers scenarios only: a direct call has no secrets.
+
+Two gaps remain, and [scenarios.md](../scenarios.md) names them: a `limit` of 1 or 2, and a secret that only a scenario called after the read declares. A high `limit` avoids both.
 
 ## 4. How
 
@@ -91,7 +93,7 @@ A step gets the first part as well. A scenario that needs everything sets a high
 - The cut is a pure function on the text, `start` and `limit`, used in `ToolService.GetText`. `PatternExecutor.GetText` keeps returning the whole text. So all three sources (`TextPattern`, `ValuePattern`, `Name`) behave the same.
 - Another host of `WinGuiMcp.Core` that calls `ToolService.GetText(ref)` gets the new default too.
 - A dry run does not check the values of `start` and `limit`, as with most other arguments. It says `valid: true` for them.
-- The engine adds the pieces of 3.7 to the texts that it already hides in a run. They are saved at a checkpoint with the others, encrypted.
+- The engine adds the pieces of 3.7 to the texts that it already hides in a run. It does so before the output of the step is shortened for the receipt. They are saved at a checkpoint with the others, encrypted.
 
 ## 5. Not part of this
 
@@ -112,7 +114,7 @@ A step gets the first part as well. A scenario that needs everything sets a high
 | AC-6 | WHEN the text comes from `TextPattern`, `ValuePattern` or `Name` THEN the parts are the same; WHEN a real text box holds more than 10,000 characters THEN `get_text` reads all of it in parts (window test, CI only) |
 | AC-7 | The direct tool, `execute_tool` and a scenario step accept the arguments and give the same result. The golden tool surface changes only for `get_text` |
 | AC-8 | [tools.md](../tools.md), [errors.md](../errors.md) (with `total` and a row for `get_text`), [scenarios.md](../scenarios.md), [requirements/tools/get_text.md](../requirements/tools/get_text.md), the server instructions and the description of the tool say what 3.1 to 3.7 require of them, and `notepad-roundtrip` passes a `limit` |
-| AC-9 | WHEN a cut leaves 3 or more characters of a scenario secret in a part, at its beginning, at its end or as the whole part, THEN neither the receipt nor the returned variables nor a checkpoint message contain that piece, also after a checkpoint; WHEN nothing was cut THEN nothing more is hidden than today |
+| AC-9 | WHEN a cut leaves 3 or more characters of a scenario secret that is known at that moment in a part, at its beginning, at its end or as the whole part, THEN neither the receipt nor the returned variables nor a checkpoint message contain that piece, also after a checkpoint; WHEN nothing was cut THEN nothing more is hidden than today |
 
 All but the window test in AC-6 can be tested without a desktop.
 

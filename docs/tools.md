@@ -838,7 +838,22 @@ Input: `{ ref, includeSnapshot? }`. Uses `SelectionItemPattern.Select()`. Return
 
 ### `get_text` (Implemented)
 
-Input: `{ ref }`. Uses `TextPattern`, `ValuePattern`, or element `Name`. Returns `{ ok: true, ref, text }`. For a password field (`IsPassword`) it returns `{ ok: true, ref, protected: true }` without `text`, because an empty `text` would look like an empty field.
+Input: `{ ref, start?, limit? }`. Uses `TextPattern`, `ValuePattern`, or element `Name`. Returns `{ ok: true, ref, text }`. For a password field (`IsPassword`) it returns `{ ok: true, ref, protected: true }` without `text`, because an empty `text` would look like an empty field. It says nothing about the length then.
+
+**Long text comes in parts** ([ADR-0006](adr/0006-get-text-pages.md)):
+
+| Field | Meaning |
+|---|---|
+| `start` (input) | Position of the first character to return, from 0. Default 0 |
+| `limit` (input) | How many characters to return at most, from 1, without an upper bound. Default 10000 |
+| `truncated: true`, `nextStart` | Only when more follows. Pass `nextStart` as `start` to read on |
+| `start`, `total` | When the text was cut, or when `start` or `limit` was passed: where this part begins, and the length of the whole text |
+
+- **Text at the end** is only in the last part. After typing at the end of a long document, read again with `start` near `total`.
+- Positions count UTF-16 units, so an emoji counts as two. A part never splits one: it can be one unit shorter than `limit`, or one longer with `limit: 1`, and it begins one earlier when `start` points into the middle.
+- `start` equal to `total` gives an empty `text`. Above it: `InvalidArgument` with `details.total`; the text has become shorter. A `start` below 0 or a `limit` below 1 is `InvalidArgument` too, and so is a value that is not a whole number, through `execute_tool` and in a scenario. In a direct call the MCP SDK refuses a value that it cannot read, with an error of its own.
+- Every call reads the text of that moment, and all of it, so each part takes as long as a full read. When `total` changes between two parts, they may not fit together. Read a log that only grows up to the first `total`; read any other changing text in one call with a high `limit`.
+- `snapshot` and `get_properties` return long values whole.
 
 ### `inspect_at` (Implemented)
 

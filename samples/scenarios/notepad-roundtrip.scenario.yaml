@@ -27,7 +27,7 @@ steps:
   - type_text: { ref: "${doc}", text: "${params.text}" }
     guard: { process: notepad.exe, titleLike: "${params.fileTitle}", waitMs: 2000 }
     retry: { attempts: 3, backoffMs: [200, 500] }
-  - get_text: { ref: "${doc}" }
+  - get_text: { ref: "${doc}", limit: 1000000 }   # the default is the first 10,000 characters
     save: { got: $.text }
   - assert: { expression: "contains(got, params.text)", message: "Notepad shows '${got}'" }
   - screenshot: { handle: "${hwnd}", outputPath: notepad.png }

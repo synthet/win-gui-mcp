@@ -82,6 +82,7 @@ Errors may include machine-readable context for agents and trajectory logs:
 | `foregroundHwnd`, `foregroundTitle` | Errors from direct tool calls that go through `Phase1Tools.Execute` (not `wait_for` or `execute_tool`): the window holding the foreground when the error was returned. Catalog and scenario paths omit them ([ADR-0001](adr/0001-core-library-and-scenarios.md)) |
 | `stale`, `reason`, `handle` | `VisibilityMismatch` for a point from an outdated screenshot (ADR-0004): `stale` is `true`, `reason` is `"moved"`, `"otherWindow"` or `"closed"`. `handle` is the window that moved, else the one at the point now |
 | `seenRect`, `currentRect` | With `reason: "moved"`: the window's position and size in the screenshot and now, as `{ x, y, width, height }` in physical pixels |
+| `total` | `InvalidArgument` of `get_text` for a `start` behind the end (ADR-0006): how long the text is now |
 | `protectedHandle`, `reason` | `TargetNotAllowed` for a protected window (ADR-0002): the handle, and `"host-window"` or `"configured"` |
 
 ### Research terminology aliases
@@ -106,6 +107,7 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 | `snapshot` | `WindowGone`, `Timeout`, `CaptureFailed`, `UIPIBlocked` |
 | `find_element` | `ElementNotFound`, `Ambiguous`, `WindowGone`, `Timeout` |
 | `get_properties` | `ElementNotFound` |
+| `get_text` | `ElementNotFound`, `InvalidArgument` (`start` or `limit`), `Timeout`, `InvalidState` |
 | `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `InvalidState`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; `type_text` also `TextMismatch`; `InternalError` with `outcomeUnknown` when the application answered with another error; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument`; `WindowGone` also with `includeSnapshot` when the action closed the window |
 | `expand`, `collapse`, `toggle`, `select` | `ElementNotFound`, `PatternNotSupported`, `InvalidState`, `Timeout`, `TargetNotAllowed`; `InternalError` with `outcomeUnknown` as for `click` |
 | `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`; with `handle`, or with `includeSnapshot` when the action closed the window, also `WindowGone` |
