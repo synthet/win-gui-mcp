@@ -930,17 +930,39 @@ public sealed class ToolService
         return BuildActionResponse(before, result.Method, entry.Hwnd, includeSnapshot);
     }
 
-    public object GetText(string refValue)
+    /// <summary>ADR-0006: a part of the text, by default the first <see cref="TextPart.DefaultLimit"/> characters.</summary>
+    public object GetText(string refValue, int? start = null, int? limit = null)
     {
+        if (start < 0 || limit < 1)
+            throw new ToolException(ErrorCodes.InvalidArgument, "start must be 0 or more, and limit 1 or more.");
+
         _session.EnsureNotExpired();
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
         var text = Refusable(entry.Hwnd, () => UiaSnapshotBuilder.IsPassword(entry.Element) ? null : _patternExecutor.GetText(entry));
         _session.TouchActivity();
+
         if (text is null)
-            return new { ok = true, @ref = refValue, @protected = true };
-        return new { ok = true, @ref = refValue, text };
+            return new { ok = true, @ref = refValue, @protected = true }; // before start is compared: an error would tell the length
+        if (start > text.Length)
+            throw new ToolException(ErrorCodes.InvalidArgument, $"start is {start}, but the text has only {text.Length} characters now.",
+                new Dictionary<string, object?> { ["total"] = text.Length });
+
+        var part = TextPart.Of(text, start ?? 0, limit ?? TextPart.DefaultLimit);
+        var more = part.End < text.Length;
+        if (!more && start is null && limit is null)
+            return new { ok = true, @ref = refValue, text };
+        return new
+        {
+            ok = true,
+            @ref = refValue,
+            text = text[part.Start..part.End],
+            start = part.Start,
+            total = text.Length,
+            truncated = more ? true : (bool?)null,
+            nextStart = more ? part.End : (int?)null
+        };
     }
 
     public object InspectAt(int x, int y)

@@ -480,6 +480,7 @@ public sealed class ScenarioEngine
         if (result2.OutcomeUnknown)
             state.Calls.UnknownOutcomes++;
 
+        AddPiecesOfSecrets(result2.Output, state.Calls.Secrets);
         entry["output"] = Truncate(result2.Output, secrets);
         if (raw["id"]?.ToString() is { } id)
             state.StepOutputs[id] = new JsonObject { ["ok"] = result2.Ok, ["output"] = result2.Output?.DeepClone() };
@@ -636,6 +637,36 @@ public sealed class ScenarioEngine
         foreach (var s in secrets.Where(s => s.Length >= MinSecretLength).OrderByDescending(s => s.Length))
             text = text.Replace(s, "***", StringComparison.Ordinal);
         return text;
+    }
+
+    /// <summary>
+    /// A part of a long text (<c>get_text</c>, ADR-0006) can begin or end inside a secret. The piece in it counts as a secret
+    /// of its own from then on, because the whole one is not found there.
+    /// </summary>
+    private static void AddPiecesOfSecrets(JsonNode? output, HashSet<string> secrets)
+    {
+        if (output is not JsonObject part || part["text"] is not JsonValue value || !value.TryGetValue(out string? text))
+            return;
+        var cutBefore = ScenarioExpression.TryNum(part["start"], out var start) && start > 0;
+        var cutAfter = part["nextStart"] is not null;
+        foreach (var secret in secrets.ToList())
+        {
+            if (cutBefore && cutAfter && text.Length >= MinSecretLength && secret.Contains(text, StringComparison.Ordinal))
+                secrets.UnionWith(SecretTexts(text));
+            var longest = Math.Min(secret.Length - 1, text.Length);
+            for (var length = longest; cutBefore && length >= MinSecretLength; length--)
+                if (text.StartsWith(secret[^length..], StringComparison.Ordinal))
+                {
+                    secrets.UnionWith(SecretTexts(secret[^length..]));
+                    break;
+                }
+            for (var length = longest; cutAfter && length >= MinSecretLength; length--)
+                if (text.EndsWith(secret[..length], StringComparison.Ordinal))
+                {
+                    secrets.UnionWith(SecretTexts(secret[..length]));
+                    break;
+                }
+        }
     }
 
     /// <summary>A shorter secret would turn up by chance all over a receipt.</summary>

@@ -238,9 +238,9 @@ public sealed class Phase1Tools
         Execute(() => _tools.Collapse(@ref, includeSnapshot, allowSelf));
 
     [McpServerTool(Name = "get_text", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Reads text from an element via TextPattern, ValuePattern, or Name.")]
-    public Task<CallToolResult> GetText(string @ref) =>
-        Execute(() => _tools.GetText(@ref));
+    [Description("Reads text from an element via TextPattern, ValuePattern, or Name. A long text comes in parts of up to limit characters (default 10000). truncated: true means that more follows: pass nextStart as start. total is the length, so start near it to see the end, for example after typing there.")]
+    public Task<CallToolResult> GetText(string @ref, int? start = null, int? limit = null) =>
+        Execute(() => _tools.GetText(@ref, start, limit));
 
     [McpServerTool(Name = "inspect_at", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Inspects the UIA element at the given screen coordinates.")]

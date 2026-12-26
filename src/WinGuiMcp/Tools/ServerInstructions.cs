@@ -23,7 +23,7 @@ internal static class ServerInstructions
     public const string ReadOnlyText = """
         WinGuiMcp reads Windows desktop apps through UI Automation. This server is read-only: it can look at windows, but it refuses every tool that clicks, types, scrolls, or opens, moves or closes a window. No argument changes that. When a task needs a change, tell the user, who can make it or turn the mode off (`WINGUI_READ_ONLY`). If a tool named here is not in your tool list, call it through `execute_tool`.
 
-        Loop: `list_windows`, then `snapshot` or `find_element`, then `get_text` or `screenshot`. An app must already be open. A minimized window may give an incomplete tree or a useless image: ask the user to restore it.
+        Loop: `list_windows`, then `snapshot` or `find_element`, then `get_text` or `screenshot`. `get_text` returns a long text in parts: `truncated` means that more follows from `nextStart`. An app must already be open. A minimized window may give an incomplete tree or a useless image: ask the user to restore it.
 
         Refs come from the latest snapshot of a window. Take a new `snapshot` after the window changes. Use `get_active_modal` for dialogs.
 
@@ -39,7 +39,7 @@ internal static class ServerInstructions
     public const string Text = """
         WinGuiMcp drives Windows desktop apps through UI Automation. Work from refs, not pixels, when the app exposes them. If a tool named here is not in your tool list, call it through `execute_tool`.
 
-        Loop: `list_windows` or `launch_app`, then `snapshot` or `find_element`, act by ref, then verify with `get_text`, `snapshot` or `screenshot`.
+        Loop: `list_windows` or `launch_app`, then `snapshot` or `find_element`, act by ref, then verify with `get_text`, `snapshot` or `screenshot`. `get_text` returns a long text in parts: `truncated` means that more follows from `nextStart`, and what you typed at the end is in the last part.
 
         Keyboard:
         - Pass `handle` to `type_text`, `hotkey` and `press_key`. The server focuses that window and checks it before sending.

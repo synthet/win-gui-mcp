@@ -356,12 +356,24 @@
       "destructive": false,
       "openWorld": false,
       "structured": true,
-      "description": "Reads text from an element via TextPattern, ValuePattern, or Name.",
+      "description": "Reads text from an element via TextPattern, ValuePattern, or Name. A long text comes in parts of up to limit characters (default 10000). truncated: true means that more follows: pass nextStart as start. total is the length, so start near it to see the end, for example after typing there.",
       "parameters": [
         {
           "name": "ref",
           "type": "String",
           "optional": false,
+          "default": null
+        },
+        {
+          "name": "start",
+          "type": "Int32?",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "limit",
+          "type": "Int32?",
+          "optional": true,
           "default": null
         }
       ]
@@ -1471,7 +1483,7 @@
       "name": "get_text",
       "plugin": "perception",
       "readOnly": true,
-      "description": "Reads text from an element via TextPattern, ValuePattern, or Name.",
+      "description": "Reads text from an element via TextPattern, ValuePattern, or Name. A long text comes in parts of up to limit characters (default 10000). truncated: true means that more follows: pass nextStart as start. total is the length, so start near it to see the end, for example after typing there.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1480,6 +1492,12 @@
         "properties": {
           "ref": {
             "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
           }
         }
       }

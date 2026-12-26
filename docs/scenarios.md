@@ -24,7 +24,7 @@ Names resolve under the scenario roots: `./scenarios` and `<exe>/scenarios`. `--
 
 Every run writes `receipt.json`, plus any captures, to `%LOCALAPPDATA%\WinGuiMcp\runs\<runId>\` (override with `WINGUI_SCENARIO_RUNS`). The receipt records each step's interpolated arguments, outputs (cut at 4,000 characters, with inline images stripped), timing and status.
 
-**Secrets** are replaced with `***` in the receipt, the returned variables and the checkpoint message: in every text that contains one, and in place of a number that is equal to one. In a secret `object` or `array`, each text and number counts as a secret; the property names do not. The secrets of called scenarios count too, also after a checkpoint. If another value is passed for a secret on resume, the earlier value is no longer known: a variable that holds it shows it. A secret of fewer than 3 characters is not replaced, and neither is a JSON `true` or `false`.
+**Secrets** are replaced with `***` in the receipt, the returned variables and the checkpoint message: in every text that contains one, and in place of a number that is equal to one. In a secret `object` or `array`, each text and number counts as a secret; the property names do not. The secrets of called scenarios count too, also after a checkpoint. If another value is passed for a secret on resume, the earlier value is no longer known: a variable that holds it shows it. A secret of fewer than 3 characters is not replaced, and neither is a JSON `true` or `false`. When a part of a long text from `get_text` begins or ends inside a secret, the piece in it is replaced as well, everywhere in the report, if it has 3 characters or more. An ordinary word that is equal to such a piece is replaced too. Not covered: a `limit` of 1 or 2, and a secret that only a scenario called later declares. Read the whole text with a high `limit` when it may contain a secret.
 
 **Nesting:** JSON readers stop at 64 levels, so deeper parts of the receipt and of the returned variables are replaced with `(left out: nested too deep)`. The run itself keeps the whole value.
 
@@ -86,6 +86,14 @@ Limits; a file beyond them is `ScenarioInvalid`:
 | `when` | Expression; the step is skipped when false |
 | `guard` | Foreground check before acting: `{ process?, class?, titleLike? (regex), handle?, waitMs? }`. Fails with `GuardFailed`, and nothing is sent |
 | `continueOnError` | `true` records a failure and keeps going |
+
+### Long texts
+
+[`get_text`](tools.md#get_text-implemented) returns the first 10,000 characters by default, in a step too.
+
+- To get everything, pass a high `limit`: `get_text: { ref: "${doc}", limit: 1000000 }`.
+- Do so above all before you assert that a text is **absent**. Otherwise the assertion passes when the text comes later. `result.truncated` says that something was left out.
+- The last part has no `nextStart`, so `save: { next: $.nextStart }` gives `null` there, and `start: "${next}"` would begin again with the first part. A `wait_until` that reads on must also stop at `next == null`.
 
 ### Expressions and interpolation
 

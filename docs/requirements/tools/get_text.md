@@ -14,6 +14,7 @@ Schema: [tools.md#get_text](../../tools.md#get_text).
 
 **Acceptance criteria:**
 - [ ] Document text readable without full content snapshot when possible.
+- [x] Long text is returned in parts: AC-1 to AC-9 of the [specification](../../proposals/get-text-pages-2026-12-26.md) (`GetTextPartsTests`, `GetTextWindowTests`).
 
 **Verification:** `(manual)` get_text on Edit control.
 

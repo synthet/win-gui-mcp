@@ -263,7 +263,7 @@ public sealed class RepeatedInputTests : IDisposable
     /// <summary>A focusable element with ValuePattern, ScrollPattern and WindowPattern, behind the COM interfaces that FlaUI calls.</summary>
     internal sealed class FakeElement
     {
-        private const int InvokePattern = 10000, ValuePattern = 10002, RangeValuePattern = 10003, ScrollPattern = 10004, WindowPattern = 10009, EditControl = 50004, ControlTypeProperty = 30003, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, EnabledProperty = 30010, IsPasswordProperty = 30019, OffscreenProperty = 30022, ValueProperty = 30045, ReadOnlyProperty = 30046;
+        private const int InvokePattern = 10000, ValuePattern = 10002, RangeValuePattern = 10003, ScrollPattern = 10004, WindowPattern = 10009, TextPattern = 10014, EditControl = 50004, ControlTypeProperty = 30003, NameProperty = 30005, HasFocusProperty = 30008, KeyboardFocusableProperty = 30009, EnabledProperty = 30010, IsPasswordProperty = 30019, OffscreenProperty = 30022, ValueProperty = 30045, ReadOnlyProperty = 30046;
 
         public System.Action OnFocus { get; set; } = () => { };
         public System.Action OnReadFocus { get; set; } = () => { };
@@ -275,6 +275,9 @@ public sealed class RepeatedInputTests : IDisposable
         public System.Action OnWrite { get; set; } = () => { };
         public Func<bool> OnReadIsPassword { get; init; } = () => false;
         public Func<string> OnReadValue { get; init; } = () => "old";
+        /// <summary>Set for an element with a TextPattern.</summary>
+        public Func<string>? OnReadText { get; init; }
+        public string? Name { get; init; }
         public bool HasValuePattern { get; init; } = true;
         public bool HasWindowPattern { get; init; } = true;
         public bool HasInvokePattern { get; init; }
@@ -322,10 +325,12 @@ public sealed class RepeatedInputTests : IDisposable
                 OnClose();
                 return null;
             });
+            var range = ComStub.Create<IUIAutomationTextRange>((method, _) => method == "GetText" ? OnReadText!() : throw new NotSupportedException(method));
+            var text = ComStub.Create<IUIAutomationTextPattern>((method, _) => method == "get_DocumentRange" ? range : throw new NotSupportedException(method));
             var native = ComStub.Create<IUIAutomationElement>((method, args) => method switch
             {
                 "SetFocus" => Focus(),
-                "GetCurrentPattern" => (int)args[0]! switch { InvokePattern => HasInvokePattern ? invoke : null, RangeValuePattern => OnSetNumber is null ? null : number, ValuePattern => HasValuePattern ? value : null, ScrollPattern => scroll, WindowPattern => GetWindowPattern(window), _ => null },
+                "GetCurrentPattern" => (int)args[0]! switch { InvokePattern => HasInvokePattern ? invoke : null, RangeValuePattern => OnSetNumber is null ? null : number, ValuePattern => HasValuePattern ? value : null, TextPattern => OnReadText is null ? null : text, ScrollPattern => scroll, WindowPattern => GetWindowPattern(window), _ => null },
                 "GetCurrentPropertyValue" or "GetCurrentPropertyValueEx" => (int)args[0]! switch
                 {
                     ControlTypeProperty => EditControl,
@@ -334,6 +339,7 @@ public sealed class RepeatedInputTests : IDisposable
                     EnabledProperty => true,
                     ReadOnlyProperty or OffscreenProperty => false,
                     ValueProperty => OnReadValue(),
+                    NameProperty when Name is not null => Name,
                     IsPasswordProperty => OnReadIsPassword(),
                     _ => automation.NotSupportedValue // also the window handle, so FlaUI focuses through SetFocus
                 },
