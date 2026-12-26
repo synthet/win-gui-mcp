@@ -43,6 +43,41 @@ public sealed class InputEventsTests
         Assert.Equal([true, false, false, true], sent.Select(i => (i.U.Keyboard.dwFlags & ExtendedKey) != 0));
     }
 
+    /// <summary>Windows turns the position back into a pixel by rounding down; seen on a real desktop in RealInputWindowTests.</summary>
+    [Theory]
+    [InlineData(768)]
+    [InlineData(1080)]
+    [InlineData(1366)]
+    [InlineData(1920)]
+    [InlineData(2560)]
+    [InlineData(3840)]
+    public void EveryPixel_SurvivesTheWayThroughTheUnitsOfSendInput(int size)
+    {
+        var wrong = Enumerable.Range(0, size).Where(p => (long)InputSimulator.ToAbsolute(p, size) * size / 65536 != p);
+        Assert.Empty(wrong);
+        Assert.InRange(InputSimulator.ToAbsolute(size - 1, size), 0, 65535);
+    }
+
+    [Theory]
+    [InlineData("left", false, NativeMethods.MOUSEEVENTF_LEFTDOWN, NativeMethods.MOUSEEVENTF_LEFTUP)]
+    [InlineData("right", false, NativeMethods.MOUSEEVENTF_RIGHTDOWN, NativeMethods.MOUSEEVENTF_RIGHTUP)]
+    [InlineData("middle", false, NativeMethods.MOUSEEVENTF_MIDDLEDOWN, NativeMethods.MOUSEEVENTF_MIDDLEUP)]
+    [InlineData("left", true, NativeMethods.MOUSEEVENTF_RIGHTDOWN, NativeMethods.MOUSEEVENTF_RIGHTUP)]
+    [InlineData("right", true, NativeMethods.MOUSEEVENTF_LEFTDOWN, NativeMethods.MOUSEEVENTF_LEFTUP)]
+    [InlineData("middle", true, NativeMethods.MOUSEEVENTF_MIDDLEDOWN, NativeMethods.MOUSEEVENTF_MIDDLEUP)]
+    public void ClickAndDrag_UseTheOtherButton_WhenTheButtonsAreSwapped(string button, bool swapped, uint down, uint up)
+    {
+        var sent = new List<uint>();
+        var input = new InputSimulator(inputs => { sent.AddRange(inputs.Select(i => i.U.Mouse.dwFlags)); return (uint)inputs.Length; }) { ButtonsSwapped = () => swapped };
+
+        input.ClickAt(5, 5, button, 1);
+        Assert.Equal([down, up], sent.Where(f => (f & NativeMethods.MOUSEEVENTF_MOVE) == 0));
+
+        sent.Clear();
+        input.Drag(5, 5, 9, 9, button);
+        Assert.Equal([down, up], sent.Where(f => (f & NativeMethods.MOUSEEVENTF_MOVE) == 0));
+    }
+
     /// <summary>Ctrl+Shift+End is six events. Windows takes only the first ones, so the keys that are down must be let go.</summary>
     [Theory]
     [InlineData(1, new[] { Ctrl })]

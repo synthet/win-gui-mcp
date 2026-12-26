@@ -46,7 +46,7 @@ public sealed class ReadOnlyModeWindowTests
     {
         using var worker = new UiaDispatcher();
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => 1);
+        var input = new InputSimulator(inputs => (uint)inputs.Length);
         var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input,
             new WindowCapture(), worker, options: new WinGuiCoreOptions { ReadOnly = readOnly });
         var results = new Dictionary<string, string>();
@@ -89,7 +89,7 @@ public sealed class ReadOnlyModeWindowTests
             using var worker = new UiaDispatcher();
             using var app = new WpfTestWindow(dialog: true);
             var windows = new WindowEnumerator();
-            var input = new InputSimulator(_ => 1);
+            var input = new InputSimulator(inputs => (uint)inputs.Length);
             var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input,
                 new WindowCapture(), worker, options: new WinGuiCoreOptions { ReadOnly = true }) { CaptureRoot = dir };
             async Task<JsonNode> Call(string tool, JsonObject arguments) =>

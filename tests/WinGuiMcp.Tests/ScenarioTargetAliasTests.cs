@@ -29,7 +29,7 @@ public sealed class ScenarioTargetAliasTests
     private async Task<StepResult> Run(string tool, JsonObject args, int foreground = Allowed)
     {
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { _sent++; return 1; });
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; });
         var capture = new WindowCapture();
         using var dispatcher = new UiaDispatcher();
         var tools = new ToolService(_session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, capture, dispatcher);

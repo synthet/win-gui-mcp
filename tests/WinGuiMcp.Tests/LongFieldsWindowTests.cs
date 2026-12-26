@@ -31,7 +31,7 @@ public sealed class LongFieldsWindowTests
             main.UpdateLayout();
         });
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => 1);
+        var input = new InputSimulator(inputs => (uint)inputs.Length);
         var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(), worker);
         async Task<JsonNode> Call(string tool, JsonObject arguments) =>
             JsonNode.Parse(ToolResponse.Serialize(await ToolCatalogRegistry.ExecuteToolAsync(tools, tool, arguments)))!;

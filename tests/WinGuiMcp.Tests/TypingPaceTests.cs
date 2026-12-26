@@ -23,7 +23,7 @@ public sealed class TypingPaceTests
     public void EveryCharacterAndCtrlA_AreFollowedByAPause()
     {
         var log = "";
-        var input = new InputSimulator(_ => { log += "s"; return 1; }) { Foreground = () => Target, Pause = () => log += "p" };
+        var input = new InputSimulator(events => { log += "s"; return (uint)events.Length; }) { Foreground = () => Target, Pause = () => log += "p" };
 
         var result = new PatternExecutor(input, new WindowEnumerator()).TypeText(null, "ab", clearFirst: true, submit: true);
 
@@ -35,7 +35,7 @@ public sealed class TypingPaceTests
     public void ThePause_IsNotShorterThanItSays()
     {
         var watch = Stopwatch.StartNew();
-        new InputSimulator(_ => 1) { Foreground = () => Target }.TypeUnicode("0123456789");
+        new InputSimulator(inputs => (uint)inputs.Length) { Foreground = () => Target }.TypeUnicode("0123456789");
         Assert.True(watch.Elapsed >= 10 * InputSimulator.KeyPause, $"{watch.ElapsedMilliseconds} ms");
     }
 
@@ -44,7 +44,7 @@ public sealed class TypingPaceTests
     public void WithoutAWindow_TypingStopsWhenTheForegroundChanges()
     {
         var sent = 0;
-        var input = new InputSimulator(_ => { sent++; return 1; }) { Foreground = () => sent < 2 ? Target : Thief, Pause = () => { } };
+        var input = new InputSimulator(events => { sent++; return (uint)events.Length; }) { Foreground = () => sent < 2 ? Target : Thief, Pause = () => { } };
 
         var ex = Assert.Throws<ToolException>(() => input.TypeUnicode("abc"));
 
@@ -59,7 +59,7 @@ public sealed class TypingPaceTests
     public void Enter_DoesNotGoToAnotherWindowThanTheText()
     {
         var sent = 0;
-        var input = new InputSimulator(_ => { sent++; return 1; }) { Foreground = () => sent < 2 ? Target : Thief, Pause = () => { } };
+        var input = new InputSimulator(events => { sent++; return (uint)events.Length; }) { Foreground = () => sent < 2 ? Target : Thief, Pause = () => { } };
 
         var result = new PatternExecutor(input, new WindowEnumerator()).TypeText(null, "ab", clearFirst: false, submit: true);
 
@@ -74,7 +74,7 @@ public sealed class TypingPaceTests
         UiaWarmUp.Once();
         using var automation = new UIA3Automation();
         var sent = 0;
-        var input = new InputSimulator(_ => { sent++; return 1; }) { Foreground = () => sent < 1 ? Target : Thief, Pause = () => { } };
+        var input = new InputSimulator(events => { sent++; return (uint)events.Length; }) { Foreground = () => sent < 1 ? Target : Thief, Pause = () => { } };
         var executor = new PatternExecutor(input, new WindowEnumerator()) { HasFocus = _ => true, BringToFront = _ => { } };
 
         var ex = Assert.Throws<ToolException>(() =>
@@ -93,7 +93,7 @@ public sealed class TypingPaceTests
     {
         var sent = 0;
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { sent++; return 1; }) { Foreground = () => Thief, Pause = () => { } };
+        var input = new InputSimulator(events => { sent++; return (uint)events.Length; }) { Foreground = () => Thief, Pause = () => { } };
         var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture())
         {
             Foreground = () => Target
@@ -110,7 +110,7 @@ public sealed class TypingPaceTests
     {
         using var dispatcher = new UiaDispatcher(TimeSpan.FromMilliseconds(500));
         var sent = 0;
-        var input = new InputSimulator(_ => { sent++; return 1; }) { Foreground = () => Target };
+        var input = new InputSimulator(events => { sent++; return (uint)events.Length; }) { Foreground = () => Target };
 
         await dispatcher.InvokeAsync(() => { input.TypeUnicode(new string('a', 80)); return true; }); // at least 1.2 s
 

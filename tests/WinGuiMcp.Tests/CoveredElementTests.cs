@@ -30,7 +30,7 @@ public sealed class CoveredElementTests : IDisposable
     private ToolException? Run(string action, Func<nint> top, Func<nint>? windowOf = null, FakeElement? element = null, Func<nint, bool>? isInPopup = null)
     {
         element ??= new FakeElement { OnScroll = () => throw new InvalidOperationException() }; // so that scroll uses the wheel
-        var executor = new PatternExecutor(new InputSimulator(_ => { _sent++; return 1; }), new WindowEnumerator())
+        var executor = new PatternExecutor(new InputSimulator(events => { _sent++; return (uint)events.Length; }), new WindowEnumerator())
         {
             HasFocus = _ => false,
             BringToFront = _ => _log.Add("front"),
@@ -151,7 +151,7 @@ public sealed class CoveredElementTests : IDisposable
     {
         var element = new FakeElement();
         element.OnScroll = () => { if (element.Scrolled > 1) throw new InvalidOperationException(); };
-        var executor = new PatternExecutor(new InputSimulator(_ => 1), new WindowEnumerator())
+        var executor = new PatternExecutor(new InputSimulator(inputs => (uint)inputs.Length), new WindowEnumerator())
         {
             BringToFront = _ => { }, Wheel = (_, _, _, _) => _sent++, TopWindowAt = (_, _) => Cover, WindowOf = _ => FakeElement.Window
         };

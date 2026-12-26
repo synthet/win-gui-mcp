@@ -22,7 +22,7 @@ public sealed class PointInWindowTests
     private ToolException? Run(string action, nint handle, Func<nint> top, bool withHandle = true, nint protectedWindow = 0)
     {
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { _sent++; return 1; });
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; });
         var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
             new PatternExecutor(input, windows) { TopWindowAt = (x, _) => x == 5 ? top() : 0 }, input, new WindowCapture(),
             protectedWindows: new ProtectedWindows(new Dictionary<nint, string> { [protectedWindow] = ProtectedWindows.ReasonHostWindow }, [], h => h, _ => ""))

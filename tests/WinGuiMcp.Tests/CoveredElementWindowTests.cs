@@ -170,7 +170,7 @@ public sealed class CoveredElementWindowTests
         }
     }
 
-    private PatternExecutor Executor() => new(new InputSimulator(_ => { _sent++; return 1; }), new WindowEnumerator()) { BringToFront = _ => { } };
+    private PatternExecutor Executor() => new(new InputSimulator(events => { _sent++; return (uint)events.Length; }), new WindowEnumerator()) { BringToFront = _ => { } };
 
     private static RefEntry Entry(nint window, AutomationElement element)
     {

@@ -219,7 +219,7 @@ public sealed class ActionEffectsTests : IDisposable
     private static ToolService Service(ActionEffects effects, Func<uint> send, SnapshotSession session)
     {
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => send()) { Foreground = () => Main };
+        var input = new InputSimulator(events => send() == 0 ? 0u : (uint)events.Length) { Foreground = () => Main };
         return new ToolService(session, windows, new UiaSnapshotBuilder(),
             new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture())
         {
@@ -270,7 +270,7 @@ public sealed class ActionEffectsTests : IDisposable
         session.RefTable.Add(new RefEntry { Ref = "w1e1", Hwnd = end, Element = null!, Bbox = new Bbox(2, 2, 4, 4), Source = "uia", Patterns = [], SnapshotId = Guid.Empty, Node = null! });
         var windows = new WindowEnumerator();
         var front = Other;
-        var input = new InputSimulator(_ => { front = Main; return 1; });
+        var input = new InputSimulator(events => { front = Main; return (uint)events.Length; });
         var service = new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { TopWindowAt = (_, _) => end }, input, new WindowCapture())
         {
             WindowUnder = (_, _) => Main,

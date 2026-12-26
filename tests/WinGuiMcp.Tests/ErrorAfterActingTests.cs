@@ -89,7 +89,7 @@ public sealed class ErrorAfterActingTests : IDisposable
     public void TypeText_SaysWhetherItActed_WhereverSendingFails(int failsAt, bool acted)
     {
         var inputs = 0;
-        var executor = new PatternExecutor(new InputSimulator(_ => ++inputs == failsAt ? 0u : 1u) { Foreground = () => Target }, new WindowEnumerator());
+        var executor = new PatternExecutor(new InputSimulator(events => ++inputs == failsAt ? 0u : (uint)events.Length) { Foreground = () => Target }, new WindowEnumerator());
         var ex = Assert.Throws<ToolException>(() => executor.TypeText(null, "ab", clearFirst: true, submit: true));
         Assert.Equal(failsAt, inputs);
         Assert.Equal(acted, ex.Error.Details?.GetValueOrDefault("outcomeUnknown") is true);
@@ -121,7 +121,7 @@ public sealed class ErrorAfterActingTests : IDisposable
         using var edit = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, className: "EDIT");
         var inputs = 0;
         using var worker = new UiaDispatcher();
-        var service = CreateForElement(_ => { inputs++; return 1; }, hasFocus: false, edit.Handle);
+        var service = CreateForElement(events => { inputs++; return (uint)events.Length; }, hasFocus: false, edit.Handle);
         var target = await worker.InvokeAsync(() => service.Snapshot((int)edit.Handle, "window", "control", includeOffscreen: true).Tree.Ref);
 
         var ex = await Assert.ThrowsAsync<ToolException>(() => worker.InvokeAsync(() => service.TypeText("new", target, false, false, false, "keyboard")));
@@ -140,7 +140,7 @@ public sealed class ErrorAfterActingTests : IDisposable
         using var edit = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, className: "EDIT");
         using var worker = new UiaDispatcher();
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => 1) { Foreground = () => edit.Handle };
+        var input = new InputSimulator(inputs => (uint)inputs.Length) { Foreground = () => edit.Handle };
         var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture())
         {
             Foreground = () => edit.Handle,
@@ -170,7 +170,7 @@ public sealed class ErrorAfterActingTests : IDisposable
         using var control = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, parent: window.Handle);
         using var worker = new UiaDispatcher();
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { control.Dispose(); return 1; });
+        var input = new InputSimulator(events => { control.Dispose(); return (uint)events.Length; });
         var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture())
         {
             WindowUnder = (_, _) => control.Handle
@@ -197,7 +197,7 @@ public sealed class ErrorAfterActingTests : IDisposable
         using var control = new UiaRecoveryTests.HiddenWindow(pumpsMessages: true, parent: window.Handle);
         var sent = 0;
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { sent++; return 1; });
+        var input = new InputSimulator(events => { sent++; return (uint)events.Length; });
         // Only the control is protected, not its window.
         var service = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(),
             protectedWindows: new ProtectedWindows(new Dictionary<nint, string> { [control.Handle] = ProtectedWindows.ReasonHostWindow }, [], h => h == control.Handle ? window.Handle : h, _ => ""))

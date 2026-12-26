@@ -53,6 +53,8 @@
 **Acceptance criteria:**
 - [ ] Invalid chord → `InvalidArgument`.
 - [ ] `submit: true` sends Enter after text.
+- [ ] Arrow keys, Home, End, Page Up, Page Down, Insert, Delete and Win carry `KEYEVENTF_EXTENDEDKEY`, so NumLock does not change them.
+- [ ] When Windows takes only a part of the events, the keys that are down are let go, and the error has `outcomeUnknown: true`.
 - [ ] At least 15 ms pass after each character, and a long text is not cut off by the call deadline.
 - [ ] Where the focused field can be read, the server waits after each character until the field has changed, for 0.5 s per character and 30 s per call at most, and no longer after two characters in a row without a change.
 - [ ] Typing stops with `FocusFailed` when another window takes the foreground, with or without `handle`.
@@ -72,7 +74,8 @@
 **Requirement:** `click` with `point` `{x,y}` SHALL use SendInput only (no ref lookup). This path is for debugging, not gate acceptance.
 
 **Acceptance criteria:**
-- [ ] Point clicks work in physical pixels.
+- [ ] Point clicks work in physical pixels, and the pointer lands on the exact pixel of the main monitor.
+- [ ] `left` and `right` arrive as asked when the user has swapped the mouse buttons.
 - [ ] With `handle`, point `click`, `scroll` and `drag` send nothing unless that window holds the foreground (`FocusFailed`, ADR-0002) and is the one at the (start) point, or owns the popup there (`VisibilityMismatch`).
 - [ ] Point `click`, `scroll` and `drag` send nothing when the window at the (start) point has moved or is another one than in the newest screenshot that showed the point (`VisibilityMismatch` with `stale: true`, ADR-0004).
 - [ ] Gate docs forbid point-only flows.

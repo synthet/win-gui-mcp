@@ -49,7 +49,7 @@ Successful calls may include warnings (not failures):
 | `CaptureFailed` | recoverable | Screenshot or WGC capture error | Retry; check if window is occluded. A covered window is not an error: `screenshot` reports `occluded: true` (ADR-0002) |
 | `LaunchFailed` | recoverable | `launch_app` could not start process | Verify path/AUMID and permissions |
 | `ConfirmationRequired` | hard | Phase 4: destructive action blocked pending user ack | User confirms via client; retry with `confirmationId` |
-| `InternalError` | hard | Unexpected server exception, or an application that answered an action with an error other than a refusal | With `outcomeUnknown: true` the action may have been carried out: take a new snapshot before you decide whether to send it again. Otherwise log and retry once; report if persistent |
+| `InternalError` | hard | Unexpected server exception, or an application that answered an action with an error other than a refusal, or Windows took no mouse or keyboard input, or only a part of it | With `outcomeUnknown: true` the action may have been carried out: take a new snapshot before you decide whether to send it again. Otherwise log and retry once; report if persistent |
 | `ScenarioInvalid` | client | Scenario file, params or expression malformed or beyond the limits in [scenarios.md](scenarios.md); unknown param | Fix the file or params; `validate_scenario` lists every problem |
 | `StepNotFound` | client | A step names a tool or `ns.step` no provider serves | Check `list_scenarios` / tools.md names |
 | `AssertionFailed` | recoverable | An `assert`, `expect` or `fail` step was false | Inspect the receipt; adjust the app state or the scenario |
