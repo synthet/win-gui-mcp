@@ -11,6 +11,8 @@ This turns what is still open in the [adoption proposal](computer-use-landscape-
 
 ## 2. Scope
 
+Built so far: T-1 ([ADR-0007](../adr/0007-long-fields.md)).
+
 | Task | Feature of the proposal | Follow this pattern |
 |---|---|---|
 | T-1 | Not in the proposal: `snapshot` and `get_properties` still return long values whole ([ADR-0006](../adr/0006-get-text-pages.md)) | `TextPart.cs`, `GetTextPartsTests.cs` |

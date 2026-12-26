@@ -339,7 +339,7 @@
       "destructive": false,
       "openWorld": false,
       "structured": true,
-      "description": "Returns full UEM record for a ref.",
+      "description": "Returns full UEM record for a ref. A value above 10000 characters is shortened, and fullLength says how long it is: read it with get_text.",
       "parameters": [
         {
           "name": "ref",
@@ -812,7 +812,7 @@
       "destructive": false,
       "openWorld": false,
       "structured": true,
-      "description": "Returns a pruned UIA accessibility tree with stable refs.",
+      "description": "Returns a pruned UIA accessibility tree with stable refs. A name or value above 1000 characters is shortened, and fullLength says how long it is: read a value with get_text, a name with get_properties.",
       "parameters": [
         {
           "name": "handle",
@@ -1466,7 +1466,7 @@
       "name": "get_properties",
       "plugin": "perception",
       "readOnly": true,
-      "description": "Returns full UEM record for a ref.",
+      "description": "Returns full UEM record for a ref. A value above 10000 characters is shortened, and fullLength says how long it is: read it with get_text.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1803,7 +1803,7 @@
       "name": "snapshot",
       "plugin": "perception",
       "readOnly": true,
-      "description": "Returns a pruned UIA accessibility tree with stable refs.",
+      "description": "Returns a pruned UIA accessibility tree with stable refs. A name or value above 1000 characters is shortened, and fullLength says how long it is: read a value with get_text, a name with get_properties.",
       "inputSchema": {
         "type": "object",
         "required": [

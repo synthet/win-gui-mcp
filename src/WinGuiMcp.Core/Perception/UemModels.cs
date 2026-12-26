@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using WinGuiMcp.Capture;
+using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Perception;
 
@@ -34,6 +35,11 @@ public sealed class UemNode
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Value { get; init; }
 
+    /// <summary>For a result that shortens long texts (ADR-0007): how long each shortened field really is, by its name in JSON.</summary>
+    [JsonPropertyName("fullLength")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? FullLength { get; init; }
+
     [JsonPropertyName("enabled")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Enabled { get; init; }
@@ -58,21 +64,38 @@ public sealed class UemNode
         : levels > 0 ? Copy(States, Children.Select(child => child.CutAt(levels - 1)).ToList())
         : Copy([.. States ?? [], "truncated"], null);
 
-    private UemNode Copy(List<string>? states, List<UemNode>? children) => new()
+    /// <summary>The tree with the first part of every longer name and value (ADR-0007). This one stays whole, for the search.</summary>
+    internal UemNode Shorten(int longestName, int longestValue) =>
+        Copy(States, Children?.Select(child => child.Shorten(longestName, longestValue)).ToList(), longestName, longestValue);
+
+    private UemNode Copy(List<string>? states, List<UemNode>? children, int longestName = int.MaxValue, int longestValue = int.MaxValue)
     {
-        PatternValues = PatternValues is null ? null : new(PatternValues),
-        Ref = Ref,
-        Source = Source,
-        Role = Role,
-        Name = Name,
-        AutomationId = AutomationId,
-        ClassName = ClassName,
-        Value = Value,
-        Enabled = Enabled,
-        States = states,
-        Patterns = Patterns is null ? null : new List<string>(Patterns),
-        Children = children
-    };
+        var fullLength = FullLength is null ? [] : new Dictionary<string, int>(FullLength);
+        string? Part(string field, string? text, int longest)
+        {
+            if (text is null || text.Length <= longest)
+                return text;
+            fullLength[field] = text.Length;
+            return text[..TextPart.Of(text, 0, longest).End];
+        }
+
+        return new()
+        {
+            PatternValues = PatternValues is null ? null : new(PatternValues),
+            Ref = Ref,
+            Source = Source,
+            Role = Role,
+            Name = Part("name", Name, longestName),
+            AutomationId = AutomationId,
+            ClassName = ClassName,
+            Value = Part("value", Value, longestValue),
+            FullLength = fullLength.Count > 0 ? fullLength : null,
+            Enabled = Enabled,
+            States = states,
+            Patterns = Patterns is null ? null : new List<string>(Patterns),
+            Children = children
+        };
+    }
 }
 
 public sealed class GetPropertiesEnvelope
@@ -109,6 +132,11 @@ public sealed class GetPropertiesEnvelope
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Value { get; init; }
 
+    /// <inheritdoc cref="UemNode.FullLength"/>
+    [JsonPropertyName("fullLength")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? FullLength { get; init; }
+
     [JsonPropertyName("enabled")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Enabled { get; init; }
@@ -131,6 +159,7 @@ public sealed class GetPropertiesEnvelope
         AutomationId = node.AutomationId,
         ClassName = node.ClassName,
         Value = node.Value,
+        FullLength = node.FullLength is null ? null : new(node.FullLength),
         Enabled = node.Enabled,
         States = node.States is null ? null : new List<string>(node.States),
         Patterns = node.Patterns is null ? null : new List<string>(node.Patterns)

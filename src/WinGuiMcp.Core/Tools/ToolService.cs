@@ -464,9 +464,12 @@ public sealed class ToolService
     /// </summary>
     internal const int MaxReturnedDepth = 27;
 
+    /// <summary>How long a name or a value can be in a tree and in the result of <see cref="FindElement"/> (ADR-0007).</summary>
+    internal const int MaxReturnedField = 1_000;
+
     /// <summary>
-    /// For a result: a deeper tree is cut at <see cref="MaxReturnedDepth"/> and marked there. The refs below are kept, so
-    /// <see cref="FindElement"/> still finds them.
+    /// For a result: a deeper tree is cut at <see cref="MaxReturnedDepth"/> and marked there, and so are names and values above
+    /// <see cref="MaxReturnedField"/>. The refs below and the whole texts are kept, so <see cref="FindElement"/> still finds them.
     /// </summary>
     public SnapshotEnvelope Snapshot(
         int handle,
@@ -477,7 +480,7 @@ public sealed class ToolService
         int maxDepth = 32)
     {
         var whole = WholeSnapshot(handle, scope, detail, includeOffscreen, rootRef, maxDepth);
-        return whole.With(whole.Tree.CutAt(MaxReturnedDepth));
+        return whole.With(whole.Tree.CutAt(MaxReturnedDepth).Shorten(MaxReturnedField, MaxReturnedField));
     }
 
     private SnapshotEnvelope WholeSnapshot(int handle, string scope, string detail, bool includeOffscreen, string? rootRef = null, int maxDepth = 32)
@@ -501,7 +504,18 @@ public sealed class ToolService
             ?? throw new ToolException(ErrorCodes.WindowGone, "The window closed during the search.");
 
         var entry = _session.RefTable.FindElement(registeredIndex, snapshotId, by, value, match, nth, out var matchCount);
-        return new { ok = true, entry.Ref, role = entry.Node.Role, name = entry.Node.Name, matchCount };
+        var name = entry.Node.Name;
+        if (name is null || name.Length <= MaxReturnedField)
+            return new { ok = true, entry.Ref, role = entry.Node.Role, name, matchCount };
+        return new
+        {
+            ok = true,
+            entry.Ref,
+            role = entry.Node.Role,
+            name = name[..TextPart.Of(name, 0, MaxReturnedField).End],
+            fullLength = new { name = name.Length },
+            matchCount
+        };
     }
 
     public GetPropertiesEnvelope GetProperties(string refValue)
@@ -512,7 +526,8 @@ public sealed class ToolService
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var node = _snapshotBuilder.ReadProperties(_session.RefTable.Resolve(refValue, snapshotId));
-        return GetPropertiesEnvelope.From(node);
+        // The name stays whole: get_text gives a text or a value first, so this is the only way to read a long name.
+        return GetPropertiesEnvelope.From(node.Shorten(int.MaxValue, TextPart.DefaultLimit));
     }
 
     public object Click(string? refValue, int? pointX, int? pointY, string button, int clickCount, bool includeSnapshot, bool allowSelf = false, int? handle = null)
