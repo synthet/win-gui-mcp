@@ -134,6 +134,16 @@ public sealed class ReadOnlyModeTests : IDisposable
         Assert.Equal(0, _sent);
     }
 
+    /// <summary>From the plugin manifests, which <c>describe_tool</c> does not list as aliases of the tool.</summary>
+    [Theory]
+    [InlineData("Button.Click", "click")]
+    [InlineData("Edit.TypeText", "type_text")]
+    public async Task ExecuteTool_IsRefused_UnderAPluginAlias(string alias, string tool)
+    {
+        Assert.Equal(tool, ToolCatalogRegistry.ResolveToolAndArguments(alias, null).ResolvedTool);
+        AssertRefused(await Assert.ThrowsAsync<ToolException>(() => ToolCatalogRegistry.ExecuteToolAsync(Tools(), alias)), tool);
+    }
+
     [Theory]
     [MemberData(nameof(EveryWriteTool))]
     public void WithTheModeOff_NothingIsRefusedForIt(string tool)

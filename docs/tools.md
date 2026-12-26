@@ -98,7 +98,7 @@ With `WINGUI_READ_ONLY=1` (also `true`, `on` or `yes`) in the server's environme
 
 **Refused tools:** `launch_app`, `focus_window`, `close_window`, `set_window_state`, `click`, `drag`, `scroll`, `type_text`, `set_value`, `hotkey`, `press_key`, `toggle`, `select`, `expand` and `collapse`.
 
-- They fail with [`WritesNotAllowed`](errors.md) and `details: { readOnlyServer: true, setting: "WINGUI_READ_ONLY" }` before their arguments are checked. Nothing is sent and no window gets the focus. This holds for direct calls, for `execute_tool` under every name (also with `dryRun`) and for scenario steps. The MCP library may refuse a call first if its arguments do not fit the schema.
+- They fail with [`WritesNotAllowed`](errors.md) and `details: { readOnlyServer: true, setting: "WINGUI_READ_ONLY" }` before their arguments are checked. Nothing is sent and no window gets the focus. This holds for direct calls, for `execute_tool` under every name (also with `dryRun`) and for scenario steps; the result of a scenario has the code and the message, but no `details`. The MCP library may refuse a call first if its arguments do not fit the schema.
 - `tools/list` leaves them out, and so does `search_tools`. `describe_tool` still describes them, with `available: false`. `execute_tool` stays, for the tools that read. The compact list is the same as without the mode.
 - The server instructions are a shorter text about reading.
 - Scenarios run without `allowWrites`, and stop as `blocked` at the first step that writes. See [scenarios.md](scenarios.md#safety).

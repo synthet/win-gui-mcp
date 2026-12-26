@@ -36,6 +36,7 @@ public sealed class ReadOnlyModeWindowTests
 
             await Call("screenshot", new JsonObject { ["handle"] = window, ["outputPath"] = "look.png" });
             Assert.True(new FileInfo(Path.Combine(dir, "look.png")).Length > 0);
+            Assert.NotEqual(window, ForegroundInfo.Get().Item1); // reading did not bring it to the front
         }
         finally
         {

@@ -11,7 +11,7 @@ namespace WinGuiMcp.Tests;
 [Collection("ServerStart")]
 public sealed class ReadOnlyServerTests
 {
-    private sealed record Answers(string Instructions, List<string> Tools, JsonNode Click, string Stderr);
+    private sealed record Answers(string Instructions, List<string> Tools, JsonNode Click, JsonNode Described, JsonNode Found, string Stderr);
 
     private static ProcessStartInfo Server(string? readOnly, params string[] arguments)
     {
@@ -58,9 +58,12 @@ public sealed class ReadOnlyServerTests
             await Send("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
             var tools = await Request(2, "tools/list", "{}");
             var click = await Request(3, "tools/call", """{"name":"click","arguments":{"ref":"w9999e1"}}""");
+            var described = await Request(4, "tools/call", """{"name":"describe_tool","arguments":{"tool":"click"}}""");
+            var found = await Request(5, "tools/call", """{"name":"search_tools","arguments":{"query":"window","limit":50}}""");
             server.Kill();
             return new Answers(hello["instructions"]!.ToString().ReplaceLineEndings("\n"),
-                tools["tools"]!.AsArray().Select(t => t!["name"]!.ToString()).Order(StringComparer.Ordinal).ToList(), click, await stderr.WaitAsync(timeout.Token));
+                tools["tools"]!.AsArray().Select(t => t!["name"]!.ToString()).Order(StringComparer.Ordinal).ToList(), click,
+                described["structuredContent"]!, found["structuredContent"]!, await stderr.WaitAsync(timeout.Token));
         }
         finally
         {
@@ -86,6 +89,13 @@ public sealed class ReadOnlyServerTests
         Assert.Contains("WritesNotAllowed", readOnly.Click.ToJsonString());
         Assert.Contains("readOnlyServer", readOnly.Click.ToJsonString());
         Assert.DoesNotContain("WritesNotAllowed", normal.Click.ToJsonString());
+        Assert.False(readOnly.Described["available"]!.GetValue<bool>());
+        Assert.Null(normal.Described["available"]);
+        static IEnumerable<string> Names(JsonNode found) => found["tools"]!.AsArray().Select(t => t!["name"]!.ToString());
+        Assert.Contains(Names(normal.Found), ToolCatalogRegistry.IsWriteTool);
+        Assert.NotEmpty(Names(readOnly.Found));
+        Assert.DoesNotContain(Names(readOnly.Found), ToolCatalogRegistry.IsWriteTool);
+
         Assert.DoesNotContain("WINGUI_READ_ONLY has the unknown value", readOnly.Stderr);
     }
 
