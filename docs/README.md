@@ -33,7 +33,7 @@ Read [errors.md](errors.md) and [security.md](security.md) alongside `tools.md` 
 | [proposals/computer-use-landscape-2026-12-24.md](proposals/computer-use-landscape-2026-12-24.md) | Proposal, not normative: what to adopt from other computer-use projects |
 | [proposals/action-effects-2026-12-24.md](proposals/action-effects-2026-12-24.md) | Spec accepted by [ADR-0003](adr/0003-action-effects.md): report which windows an action opened or closed |
 | [proposals/outdated-screenshot-2026-12-25.md](proposals/outdated-screenshot-2026-12-25.md) | Spec accepted by [ADR-0004](adr/0004-outdated-screenshots.md): refuse a click on an outdated screenshot |
-| [proposals/read-only-mode-2026-12-25.md](proposals/read-only-mode-2026-12-25.md) | Draft spec: a server that reads windows but never changes them |
+| [proposals/read-only-mode-2026-12-25.md](proposals/read-only-mode-2026-12-25.md) | Spec accepted by [ADR-0005](adr/0005-read-only-mode.md), not built yet: a server that reads windows but never changes them |
 | [guides/README.md](guides/README.md) | Generic desktop automation patterns and sibling MCP integration |
 | [dxo-photolab/README.md](dxo-photolab/README.md) | Redirect to canonical PhotoLab docs in `<projects-root>\dxo-photolab-mcp\docs\photolab-automation\` |
 | [cross-project/DXO_BOUNDARIES_CONSTITUTION.md](cross-project/DXO_BOUNDARIES_CONSTITUTION.md) | Normative boundaries vs sibling `dxo-photolab-mcp` |
