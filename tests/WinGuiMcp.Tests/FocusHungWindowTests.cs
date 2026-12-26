@@ -22,9 +22,10 @@ public sealed class FocusHungWindowTests
     private static void SwitchAwayFromAHungWindow(int hungForMs)
     {
         using var hung = OtherProcess.ThatHangsOnClick();
-        using var target = new WpfTestWindow(dialog: true);
-        Hang(hung.Handles[0], target.Handle);
+        Hang(hung.Handles[0]);
+        using var target = new WpfTestWindow(dialog: true); // opens in the background, over the other one
         Thread.Sleep(hungForMs);
+        Assert.True(Answers(target.Handle, 1000), "The healthy window does not answer.");
         Assert.Equal(hung.Handles[0], GetForegroundWindow());
 
         Assert.Equal(Good, Focus(target.Handle, mustAnswer: target.Handle));
@@ -35,8 +36,8 @@ public sealed class FocusHungWindowTests
     public void WhenTheTargetHangs_TheWindowInFrontStaysUsable()
     {
         using var hung = OtherProcess.ThatHangsOnClick();
+        Hang(hung.Handles[0]);
         using var front = new WpfTestWindow(dialog: true);
-        Hang(hung.Handles[0], front.Handle);
         Assert.True(SetForegroundWindow(front.Handle) || GetForegroundWindow() == front.Handle, "The healthy window did not come to the front.");
         Assert.True(SpinWait.SpinUntil(() => GetForegroundWindow() == front.Handle, 5000));
 
@@ -44,13 +45,11 @@ public sealed class FocusHungWindowTests
     }
 
     /// <summary>Brings the application to the front and makes it hang there.</summary>
-    private static void Hang(nint window, nint other)
+    private static void Hang(nint window)
     {
-        SetWindowPos(other, 0, 500, 300, 0, 0, 0x0015 /* NOSIZE | NOZORDER | NOACTIVATE */);
         Assert.True(GetWindowRect(window, out var r));
         new InputSimulator().ClickAt((r.Left + r.Right) / 2, r.Top + (r.Bottom - r.Top) * 2 / 3, "left", 1);
         Assert.True(SpinWait.SpinUntil(() => !Answers(window, 300), 10000), "The application does not hang.");
-        Assert.True(Answers(other, 1000), "The healthy window does not answer.");
     }
 
     /// <summary>What happens during and after the call, in words, so that a failure shows all of it.</summary>
@@ -92,10 +91,6 @@ public sealed class FocusHungWindowTests
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(nint window, out NativeRect rect);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 
     [DllImport("user32.dll")]
     private static extern nint SendMessageTimeoutW(nint window, uint message, nint wParam, nint lParam, uint flags, uint timeoutMs, out nint result);
