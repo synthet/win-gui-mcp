@@ -264,7 +264,7 @@ public sealed class InputSimulator
             key = TryGetKey(part);
             if (!key.HasValue)
                 throw new ToolException(ErrorCodes.InvalidArgument, $"Unknown key: {part}."
-                    + (part.Length == 1 ? " Name the key itself, such as shift+/ for a question mark, or type the character with type_text." : ""));
+                    + (part.Length == 1 ? " To type a character, use type_text. In a shortcut, name the key as on a US keyboard and without Shift, such as shift+/ instead of ?." : ""));
         }
 
         if (!key.HasValue)

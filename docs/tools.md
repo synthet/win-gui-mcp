@@ -665,7 +665,7 @@ and key names, then send the sequence through SendInput. When Windows takes only
 keys that are down and fails with `InternalError` and `outcomeUnknown: true`. Errors:
 `InvalidArgument`, `WindowGone`, `FocusFailed`, `UIPIBlocked`.
 
-**Keys:** letters, digits, `F1`-`F12`, `Enter`, `Tab`, `Escape`, `Space`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, the arrows (`Left` or `ArrowLeft`), `plus`, `minus`, and `` , . / ; ' [ ] \ - = ` ``. Punctuation names the key as on a US keyboard, so with another layout the key may type another character. Name the key without Shift: `shift+/`, not `?`. Any other character is `InvalidArgument`, and nothing is sent. To type characters, use [`type_text`](#type_text).
+**Keys:** the modifiers `ctrl`, `alt`, `shift` and `win`, joined with `+`; then one of the letters A-Z, digits, `F1`-`F12`, `Enter`, `Tab`, `Escape`, `Space`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, the arrows (`Left` or `ArrowLeft`), `plus` (the key with `=` and `+`, because `+` joins keys), `minus`, and `` , . / ; ' [ ] \ - = ` ``. Punctuation names the key as on a US keyboard, so with another layout the key may type another character. Name the key without Shift: `shift+/`, not `?`. Any other character is `InvalidArgument`, and nothing is sent. To type characters, use [`type_text`](#type_text).
 
 Do not use `PostMessage` for keyboard simulation.
 
