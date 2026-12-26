@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
@@ -87,6 +88,17 @@ public sealed class ReadOnlyModeTests : IDisposable
         Assert.Equal(warns, warning is not null);
         if (warns)
             Assert.Contains($"WINGUI_READ_ONLY has the unknown value '{value}'", warning);
+    }
+
+    /// <summary>For a host that sets it in code.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheOption_ReachesTheToolsAndTheEngine(bool readOnly)
+    {
+        using var services = new ServiceCollection().AddWinGuiCore(o => o.ReadOnly = readOnly).AddScenarioEngine().BuildServiceProvider();
+        Assert.Equal(readOnly, services.GetRequiredService<ToolService>().ReadOnly);
+        Assert.Equal(readOnly, services.GetRequiredService<ScenarioEngine>().Options.ReadOnly);
     }
 
     // ------------------------------------------------------------- the tools
