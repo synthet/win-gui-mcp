@@ -207,6 +207,11 @@ public sealed class WindowCapture
 
             // Asked before and after the copy: a window that closes in between is in the image, one that opens may be.
             var listed = ScreenViews.VisibleWindows();
+            if (NativeMethods.GetWindowRect(hwnd, out var now)) // it may have moved during the attempts above
+            {
+                windowRect = now;
+                screenRect = new ScreenRect(now.Left, now.Top, now.Width, now.Height);
+            }
             var covered = Overlaps(windowRect, WindowsAbove(hwnd));
             var desktopBitmap = CaptureWindowFromDesktop(hwnd);
             return new CaptureSource(desktopBitmap, MethodDesktop, windowRect.Left, windowRect.Top, screenRect,

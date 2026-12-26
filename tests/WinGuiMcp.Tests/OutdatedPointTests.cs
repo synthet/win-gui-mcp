@@ -6,6 +6,7 @@ using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
 using WinGuiMcp.Session;
 using WinGuiMcp.Tools;
+using HiddenWindow = WinGuiMcp.Tests.PointInWindowTests.HiddenWindow;
 
 namespace WinGuiMcp.Tests;
 
@@ -24,6 +25,7 @@ public sealed class OutdatedPointTests : IDisposable
     private readonly UiaDispatcher _worker = new();
     private readonly SnapshotSession _session;
     private readonly ToolService _tools;
+    private nint _main = Main;
     private ScreenRect _position = Moved;
     private nint _top = Main, _topAtEnd = Main;
     private System.Action<int> _afterPauses = _ => { };
@@ -35,7 +37,7 @@ public sealed class OutdatedPointTests : IDisposable
     {
         _session = new SnapshotSession(new SystemClock())
         {
-            Views = new ScreenViews { ReadWindows = () => [new(Terminal, 1, new(0, 0, 90, 90)), new(Main, 7, _position)], IsGone = _ => false }
+            Views = new ScreenViews { ReadWindows = () => [new(Terminal, 1, new(0, 0, 90, 90)), new(_main, 7, _position)], IsGone = _ => false }
         };
         _session.Views.Add(new ScreenView(Seen, [new(Main, 7, Seen)]));
 
@@ -44,7 +46,8 @@ public sealed class OutdatedPointTests : IDisposable
         _tools = new ToolService(_session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { TopWindowAt = At }, input, new WindowCapture(),
             _worker, new ProtectedWindows(new Dictionary<nint, string> { [Terminal] = ProtectedWindows.ReasonHostWindow }, [], h => h, _ => ""))
         {
-            Foreground = () => Main,
+            Focus = _ => { },
+            Foreground = () => _main,
             WindowUnder = At,
             Pause = ms => _afterPauses(_pauses += ms)
         };
@@ -54,15 +57,25 @@ public sealed class OutdatedPointTests : IDisposable
 
     private nint At(int x, int y) => x == X ? _top : _topAtEnd;
 
-    private ToolException? Run(string action, bool complete = true)
+    /// <summary>With <c>handle</c> the server asks Windows about the window, so it has to exist.</summary>
+    private HiddenWindow RealMain()
+    {
+        var window = new HiddenWindow();
+        _main = _top = _topAtEnd = window.Handle;
+        _session.Views.Clear();
+        _session.Views.Add(new ScreenView(Seen, [new(_main, 7, Seen)]));
+        return window;
+    }
+
+    private ToolException? Run(string action, bool complete = true, nint? handle = null)
     {
         try
         {
             _ = action switch
             {
-                "click" => _tools.Click(null, X, Y, "left", 1, false),
-                "scroll" => _tools.Scroll(null, X, Y, "down", 1, false),
-                _ => _tools.Drag(null, X, Y, null, EndX, complete ? Y : null, "left", false)
+                "click" => _tools.Click(null, X, Y, "left", 1, false, handle: (int?)handle),
+                "scroll" => _tools.Scroll(null, X, Y, "down", 1, false, handle: (int?)handle),
+                _ => _tools.Drag(null, X, Y, null, EndX, complete ? Y : null, "left", false, handle: (int?)handle)
             };
             return null;
         }
@@ -144,6 +157,75 @@ public sealed class OutdatedPointTests : IDisposable
         }
         AssertGotToTheInput(error);
         Assert.True(looks > 0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Actions))]
+    public void WithHandle_AWindowThatMoved_GetsNothing(string action)
+    {
+        using var window = RealMain();
+        var ex = Run(action, handle: window.Handle);
+        Assert.Equal((ErrorCodes.VisibilityMismatch, "moved", (int)window.Handle), (ex?.Error.Code, ex?.Error.Details!["reason"], ex?.Error.Details!["handle"]));
+        Assert.Equal(0, _sent);
+    }
+
+    /// <summary>Without <c>handle</c> the same point is refused, because the image showed another window there.</summary>
+    [Theory]
+    [MemberData(nameof(Actions))]
+    public void WithHandle_AnImageOfAnotherWindow_DoesNotStopTheInput(string action)
+    {
+        using var window = RealMain();
+        _position = Seen;
+        _session.Views.Add(new ScreenView(Seen, [new(5, 7, Seen)]));
+        Assert.Equal("otherWindow", Run(action)?.Error.Details!["reason"]);
+        Assert.Equal(0, _sent);
+        AssertGotToTheInput(Run(action, handle: window.Handle));
+    }
+
+    [Theory]
+    [MemberData(nameof(Actions))]
+    public void WithHandle_AProtectedWindowThatLeavesInTime_DoesNotStopTheInput(string action)
+    {
+        using var window = RealMain();
+        _position = Seen;
+        _top = Terminal;
+        _afterPauses = waited => _top = waited >= 100 ? _main : Terminal;
+        AssertGotToTheInput(Run(action, handle: window.Handle));
+        Assert.Equal(100, _pauses);
+
+        _sent = 0;
+        _top = Terminal;
+        _afterPauses = _ => { };
+        Assert.Equal(ErrorCodes.TargetNotAllowed, Run(action, handle: window.Handle)?.Error.Code);
+        Assert.Equal(0, _sent);
+    }
+
+    /// <summary>Many controls are windows of their own. The screenshot remembers the top-level window.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AControlInTheWindow_CountsAsTheWindow(bool withHandle)
+    {
+        using var window = RealMain();
+        using var control = new HiddenWindow(HiddenWindow.Child, window.Handle);
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(_ => { _sent++; return 1; });
+        var tools = new ToolService(_session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { TopWindowAt = (_, _) => window.Handle },
+            input, new WindowCapture(), _worker) { Focus = _ => { }, Foreground = () => window.Handle, WindowUnder = (_, _) => control.Handle, Pause = _ => { } };
+
+        var ex = Assert.Throws<ToolException>(() => tools.Click(null, X, Y, "left", 1, false, handle: withHandle ? (int)control.Handle : null));
+        Assert.Equal((true, "moved"), (ex.Error.Details!.GetValueOrDefault("stale"), ex.Error.Details!.GetValueOrDefault("reason")));
+        Assert.Equal(0, _sent);
+    }
+
+    [Fact]
+    public void ADragToARef_IsCheckedAtItsStart()
+    {
+        _session.RefTable.Add(new RefEntry { Ref = "w1e1", Hwnd = Main, Element = null!, Bbox = new Bbox(EndX, Y, 10, 10), Source = "uia", Patterns = [], SnapshotId = Guid.Empty, Node = null! });
+
+        var ex = Assert.Throws<ToolException>(() => _tools.Drag(null, X, Y, "w1e1", null, null, "left", false));
+        Assert.Equal((ErrorCodes.VisibilityMismatch, "moved"), (ex.Error.Code, ex.Error.Details!["reason"]));
+        Assert.Equal(0, _sent);
     }
 
     [Fact]

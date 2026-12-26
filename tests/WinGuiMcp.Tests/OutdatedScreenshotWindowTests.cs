@@ -147,6 +147,53 @@ public sealed class OutdatedScreenshotWindowTests : IDisposable
         Assert.Equal(scenarioStep, _sent > 0);
     });
 
+    /// <summary>What Windows says about a real window: minimised is not gone, but cloaked, hidden and another process are.</summary>
+    [Fact]
+    public void WhichWindowsAreGone() => Run(app =>
+    {
+        var isGone = new ScreenViews().IsGone;
+        var seen = ScreenViews.Read(app.Dialog)!.Value;
+        Assert.False(isGone(seen));
+        Assert.True(isGone(seen with { Process = seen.Process + 1 }));
+
+        ShowWindow(app.Dialog, 7); // minimised, without taking the focus
+        Assert.True(IsIconic(app.Dialog));
+        Assert.False(isGone(seen));
+        Assert.Null(ScreenViews.Read(app.Dialog));
+        ShowWindow(app.Dialog, 4); // restored, without taking the focus
+        Assert.False(isGone(seen));
+
+        const int cloak = 13;
+        int on = 1, off = 0;
+        Assert.Equal(0, DwmSetWindowAttribute(app.Dialog, cloak, in on, sizeof(int)));
+        Assert.True(isGone(seen));
+        Assert.Null(ScreenViews.Read(app.Dialog));
+        Assert.Equal(0, DwmSetWindowAttribute(app.Dialog, cloak, in off, sizeof(int)));
+        Assert.False(isGone(seen));
+
+        ShowWindow(app.Dialog, 0);
+        Assert.True(isGone(seen));
+    });
+
+    /// <summary>Such as the overlay of another application. Only both styles together let a click through.</summary>
+    [Theory]
+    [InlineData(0x00080000u, true)] // layered
+    [InlineData(0x00080020u, false)] // layered and transparent
+    public void AWindowThatLetsClicksThrough_IsNotListed(uint style, bool listed)
+    {
+        const uint noActivate = 0x08000000, popup = 0x80000000, visible = 0x10000000;
+        var window = CreateWindowExW(style | noActivate, "STATIC", "WinGuiMcp overlay test", popup | visible, 100, 100, 50, 50, 0, 0, 0, 0);
+        try
+        {
+            Assert.NotNull(ScreenViews.Read(window));
+            Assert.Equal(listed, ScreenViews.VisibleWindows()!.Any(w => w.Handle == window));
+        }
+        finally
+        {
+            DestroyWindow(window);
+        }
+    }
+
     private void Shoot(WpfTestWindow app, bool screen) => _tools.Screenshot(screen ? null : (int)app.Dialog, null, 1.0);
 
     private void Send(string action, int x, int y) => _ = action switch
@@ -192,5 +239,10 @@ public sealed class OutdatedScreenshotWindowTests : IDisposable
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, in int value, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowExW(uint exStyle, string className, string title, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
     [DllImport("user32.dll")] private static extern nint SetThreadDpiAwarenessContext(nint context);
 }

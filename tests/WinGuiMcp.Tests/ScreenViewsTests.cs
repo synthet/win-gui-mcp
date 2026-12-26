@@ -194,13 +194,55 @@ public sealed class ScreenViewsTests
         Assert.Null(Reason(Dialog, wanted: Main));
     }
 
+    /// <summary>Its popup opened after the image, or has moved since.</summary>
+    [Fact]
+    public void WithHandle_APopupAtThePoint_GetsTheInput_WhileTheWindowIsInItsPlace()
+    {
+        var dialogMoved = Dialog with { Position = new(130, 120, 100, 100) };
+        SawScreen(Main);
+        Now(Dialog, Main);
+        Assert.Null(Reason(Dialog, wanted: Main));
+        SawScreen(Dialog, Main);
+        Now(dialogMoved, Main);
+        Assert.Null(Reason(Dialog, wanted: Main));
+
+        Now(Dialog, MainMoved);
+        _views.Clear();
+        SawScreen(Main);
+        Assert.Equal("moved", Reason(Dialog, wanted: Main));
+    }
+
+    /// <summary>The window behind a popup was not at the point of the image, so its old position says nothing.</summary>
+    [Fact]
+    public void WithHandle_AMovedPopup_DoesNotCountAsClickThrough()
+    {
+        SawScreen(Dialog with { Position = new(130, 120, 100, 100) }, MainMoved);
+        Now(Dialog, Main);
+        Assert.Null(Reason(Dialog, wanted: Main));
+    }
+
     [Fact]
     public void AWindowThatWindowsDoesNotList_IsNotCompared()
     {
         SawScreen(Main);
         Now(Main);
         Assert.Null(Reason(Dialog));
+        Now(MainMoved);
         Assert.Null(Reason(Main, wanted: Dialog));
+    }
+
+    [Theory]
+    [InlineData(X, Y, true)] // the first pixel of the image
+    [InlineData(X - 9, Y - 9, true)] // the last one
+    [InlineData(X - 10, Y, false)]
+    [InlineData(X, Y - 10, false)]
+    [InlineData(X + 1, Y, false)]
+    [InlineData(X, Y + 1, false)]
+    public void TheEdgesOfAnImage(int left, int top, bool shown)
+    {
+        SawPart(new ScreenRect(left, top, 10, 10), Main);
+        Now(MainMoved);
+        Assert.Equal(shown ? "moved" : null, Reason(Main));
     }
 
     [Fact]
