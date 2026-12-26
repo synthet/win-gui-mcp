@@ -46,7 +46,8 @@ public sealed class WindowCapture
                 CaptureMethod = source.Method,
                 WindowRect = source.WindowRect,
                 Occluded = source.Occluded,
-                FrameHash = FrameHash.Of(scaled).Hash
+                FrameHash = FrameHash.Of(scaled).Hash,
+                View = source.ViewOf(originX, originY, cropped)
             };
         }
         catch (ToolException)
@@ -100,7 +101,8 @@ public sealed class WindowCapture
                     CaptureMethod = source.Method,
                     WindowRect = source.WindowRect,
                     Occluded = source.Occluded,
-                    FrameHash = FrameHash.Of(scaled).Hash
+                    FrameHash = FrameHash.Of(scaled).Hash,
+                    View = source.ViewOf(originX, originY, cropped)
                 };
             }
         }
@@ -145,7 +147,19 @@ public sealed class WindowCapture
     }
 
     /// <summary>A captured bitmap plus where its pixel (0, 0) sits on the screen, in physical pixels.</summary>
-    private sealed record CaptureSource(Bitmap Bitmap, string Method, int OriginX, int OriginY, ScreenRect? WindowRect, bool Occluded);
+    /// <param name="Before">The windows in the image, read before the capture; <paramref name="After"/> after it. Null when they could not be read.</param>
+    private sealed record CaptureSource(Bitmap Bitmap, string Method, int OriginX, int OriginY, ScreenRect? WindowRect, bool Occluded,
+        IReadOnlyList<SeenWindow>? Before, IReadOnlyList<SeenWindow>? After)
+    {
+        public ScreenView? ViewOf(int x, int y, Bitmap image) => ScreenView.From(new ScreenRect(x, y, image.Width, image.Height), Before, After);
+    }
+
+    /// <summary>The window that an image of <paramref name="hwnd"/> itself shows; null when it is not on the screen.</summary>
+    private static IReadOnlyList<SeenWindow>? OnlyWindow(nint hwnd)
+    {
+        var root = NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT);
+        return ScreenViews.Read(root != 0 ? root : hwnd) is { } window ? [window] : null;
+    }
 
     private static CaptureSource CaptureBitmap(nint? handle, string? forceMethod)
     {
@@ -157,6 +171,7 @@ public sealed class WindowCapture
 
             var windowRect = NativeMethods.GetWindowRect(hwnd, out var wr) ? wr : default;
             var screenRect = new ScreenRect(windowRect.Left, windowRect.Top, windowRect.Width, windowRect.Height);
+            var itself = OnlyWindow(hwnd);
 
             if (forceMethod is null or MethodWgc)
             {
@@ -168,7 +183,7 @@ public sealed class WindowCapture
                         if (!IsBlankBitmap(wgcBitmap))
                         {
                             var (ox, oy) = WgcOrigin(wgcBitmap.Width, wgcBitmap.Height, ExtendedFrameBounds(hwnd), windowRect);
-                            return new CaptureSource(wgcBitmap, MethodWgc, ox, oy, screenRect, false);
+                            return new CaptureSource(wgcBitmap, MethodWgc, ox, oy, screenRect, false, itself, OnlyWindow(hwnd));
                         }
                         wgcBitmap.Dispose();
                     }
@@ -185,19 +200,21 @@ public sealed class WindowCapture
                 if (printBitmap is not null)
                 {
                     if (!IsBlankBitmap(printBitmap))
-                        return new CaptureSource(printBitmap, MethodPrintWindow, windowRect.Left, windowRect.Top, screenRect, false);
+                        return new CaptureSource(printBitmap, MethodPrintWindow, windowRect.Left, windowRect.Top, screenRect, false, itself, OnlyWindow(hwnd));
                     printBitmap.Dispose();
                 }
             }
 
             // Asked before and after the copy: a window that closes in between is in the image, one that opens may be.
+            var listed = ScreenViews.VisibleWindows();
             var covered = Overlaps(windowRect, WindowsAbove(hwnd));
             var desktopBitmap = CaptureWindowFromDesktop(hwnd);
             return new CaptureSource(desktopBitmap, MethodDesktop, windowRect.Left, windowRect.Top, screenRect,
-                covered || Overlaps(windowRect, WindowsAbove(hwnd)));
+                covered || Overlaps(windowRect, WindowsAbove(hwnd)), listed, ScreenViews.VisibleWindows());
         }
 
-        return new CaptureSource(CaptureFullDesktop(), MethodDesktop, 0, 0, null, false);
+        var before = ScreenViews.VisibleWindows();
+        return new CaptureSource(CaptureFullDesktop(), MethodDesktop, 0, 0, null, false, before, ScreenViews.VisibleWindows());
     }
 
     internal static NativeMethods.RECT? ExtendedFrameBounds(nint hwnd)
@@ -429,6 +446,9 @@ public sealed class CaptureResult
     public ScreenRect? WindowRect { get; init; }
     public bool Occluded { get; init; }
     public required string FrameHash { get; init; }
+
+    /// <summary>Null when it is not known which windows the image shows.</summary>
+    internal ScreenView? View { get; init; }
 }
 
 /// <summary>A screen rectangle in physical pixels.</summary>
@@ -488,4 +508,7 @@ public sealed class CaptureFileResult
     public ScreenRect? WindowRect { get; init; }
     public required bool Occluded { get; init; }
     public required string FrameHash { get; init; }
+
+    /// <summary>Null when it is not known which windows the image shows.</summary>
+    internal ScreenView? View { get; init; }
 }

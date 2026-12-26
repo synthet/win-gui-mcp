@@ -165,7 +165,7 @@ public static class RelatedWindows
         return new StuckWindow((int)window, WindowEnumerator.GetWindowTitle(window), WindowEnumerator.GetProcessName((int)pid));
     }
 
-    private static bool IsOnScreen(nint hwnd, out NativeMethods.RECT rect)
+    internal static bool IsOnScreen(nint hwnd, out NativeMethods.RECT rect)
     {
         rect = default;
         return NativeMethods.IsWindowVisible(hwnd) && !NativeMethods.IsIconic(hwnd) && !WindowEnumerator.IsCloaked(hwnd) &&

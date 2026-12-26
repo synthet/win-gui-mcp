@@ -547,7 +547,7 @@ public static class ToolCatalogRegistry
         if (descriptor.Name is "list_windows" or "get_active_modal")
             return await Task.Run(() => DispatchSync(tools, descriptor.Name, normArgs));
 
-        return await tools.Dispatcher.InvokeAsync(() => ToolService.WithTargetCheck(checkTarget, () => DispatchSync(tools, descriptor.Name, normArgs)));
+        return await tools.Dispatcher.InvokeAsync(() => ToolService.WithTargetCheck(checkTarget, () => DispatchSync(tools, descriptor.Name, normArgs), scenarioStep));
     }
 
     private static object DispatchSync(ToolService tools, string name, JsonObject args) => name switch

@@ -33,7 +33,7 @@ internal static class ServerInstructions
         After an action, `effect` lists the windows that opened or closed and the foreground window. `unchanged` or `unknown` does not mean that the action failed: look before you repeat it.
         Refs come from the latest snapshot of a window. Take a new `snapshot` after the window moves, resizes, navigates or opens a dialog.
 
-        Screenshots: `screenshot` returns an image block plus `origin` and `scale`. For image pixel (px, py): x = origin.x + round(px / scale), y = origin.y + round(py / scale). Use `scale` and the `regionX` / `regionY` / `regionWidth` / `regionHeight` crop to keep images small. Confirm a point with `inspect_at` before clicking it.
+        Screenshots: `screenshot` returns an image block plus `origin` and `scale`. For image pixel (px, py): x = origin.x + round(px / scale), y = origin.y + round(py / scale). Use `scale` and the `regionX` / `regionY` / `regionWidth` / `regionHeight` crop to keep images small. Confirm a point with `inspect_at` before clicking it. A click at a point is refused with `stale` when the window there has moved or is another one than in your last screenshot of it: take a new `screenshot`.
 
         `wait_for` conditions: `element-exists`, `element-enabled`, `text-visible`, `element-gone`, `element-hidden`, `value-equals`, `window-active`, `window-closed`, `process-exists`, `file-exists`, `file-stable`, `region-stable`, `region-changed`. The last two compare images, for apps without readable elements: pass the region to watch.
 
