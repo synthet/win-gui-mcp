@@ -939,7 +939,14 @@ public sealed class ToolService
                     {
                         UiaCall.SetTarget(handle);
                         var start = stopwatch.Elapsed.TotalMilliseconds; // the look may have waited for its turn
-                        return (Look(handle, region), start);
+                        try
+                        {
+                            return (Look(handle, region), start);
+                        }
+                        catch (ToolException ex) when (ex.Error.Code == ErrorCodes.CaptureFailed && !NativeMethods.IsWindow(handle))
+                        {
+                            throw new ToolException(ErrorCodes.WindowGone, "Window closed while waiting.");
+                        }
                     }, cancellationToken);
                     if (regionWait.Observe(look, began, stopwatch.Elapsed.TotalMilliseconds))
                         return new { ok = true, condition, elapsedMs = (int)stopwatch.ElapsedMilliseconds, frameHash = look.Frame.Hash };

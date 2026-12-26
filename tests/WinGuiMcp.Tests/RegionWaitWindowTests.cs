@@ -43,9 +43,10 @@ public sealed class RegionWaitWindowTests
         {
             var panel = new Border { Background = Brushes.White };
             window.Content = panel;
-            var flip = false;
+            Brush[] colours = [Brushes.Navy, Brushes.White, Brushes.Red, Brushes.Yellow, Brushes.Green]; // hard to hit the same one each time
+            var next = 0;
             var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(120), DispatcherPriority.Render,
-                (_, _) => panel.Background = (flip = !flip) ? Brushes.Navy : Brushes.White, window.Dispatcher);
+                (_, _) => panel.Background = colours[next++ % colours.Length], window.Dispatcher);
             timer.Start();
         });
 
@@ -60,6 +61,20 @@ public sealed class RegionWaitWindowTests
         Assert.True(SpinWait.SpinUntil(() => IsIconic(app.Handle), TimeSpan.FromSeconds(5)));
 
         Assert.Equal(ErrorCodes.CaptureFailed, Assert.Throws<ToolException>(() => Wait(app, "region-stable", 5000)).Error.Code);
+    });
+
+    [Fact]
+    public void AWindowThatClosesDuringACapture_IsGone() => Run(app =>
+    {
+        var service = TestServiceFactory.Create(look: (_, _) =>
+        {
+            app.Dispose();
+            throw new ToolException(ErrorCodes.CaptureFailed, "Could not read window bounds.");
+        });
+
+        var error = Assert.Throws<ToolException>(() =>
+            service.WaitForAsync((int)app.Handle, "region-changed", null, 5000).GetAwaiter().GetResult());
+        Assert.Equal(ErrorCodes.WindowGone, error.Error.Code);
     });
 
     [Fact]

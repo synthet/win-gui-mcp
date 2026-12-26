@@ -116,13 +116,15 @@ public sealed class WindowCapture
 
     /// <summary>
     /// Looks at a window, or at a part of it, without making a PNG. The hash is the one that <see cref="Capture"/> returns
-    /// for the same window and region at scale 1.
+    /// for the same window and region at scale 1, unless the image is translucent.
     /// </summary>
     internal FrameLook Look(nint handle, CaptureRegion? region)
     {
+        if (!NativeMethods.IsWindow(handle))
+            throw new ToolException(ErrorCodes.WindowGone, "Window handle is no longer valid.");
         // It draws nothing, and the desktop at its place shows something else: that would look like a window at rest.
-        if (NativeMethods.IsIconic(handle))
-            throw new ToolException(ErrorCodes.CaptureFailed, "The window is minimized, so there is no image to compare. Restore it first.");
+        if (NativeMethods.IsIconic(handle) || !NativeMethods.IsWindowVisible(handle))
+            throw new ToolException(ErrorCodes.CaptureFailed, "The window is minimized or hidden, so there is no image to compare. Restore it first.");
 
         try
         {
@@ -132,7 +134,9 @@ public sealed class WindowCapture
                 throw new ToolException(ErrorCodes.InvalidArgument,
                     $"The region starts at ({region.X}, {region.Y}), outside the image of the window ({bitmap.Width} x {bitmap.Height}).");
             using var cropped = ApplyRegion(bitmap, region);
-            return new FrameLook(FrameHash.Of(cropped), cropped.Width, cropped.Height, source.Method, source.Occluded);
+            // A cloaked window, for example on another virtual desktop, is not in a copy of the desktop.
+            var occluded = source.Occluded || (source.Method == MethodDesktop && WindowEnumerator.IsCloaked(handle));
+            return new FrameLook(FrameHash.Of(cropped), cropped.Width, cropped.Height, source.Method, occluded);
         }
         catch (Exception ex) when (ex is not ToolException)
         {
@@ -145,7 +149,7 @@ public sealed class WindowCapture
 
     private static CaptureSource CaptureBitmap(nint? handle, string? forceMethod)
     {
-        if (handle is > 0)
+        if (handle is not null) // a high HWND is negative as an int
         {
             var hwnd = (nint)handle.Value;
             if (!NativeMethods.IsWindow(hwnd))

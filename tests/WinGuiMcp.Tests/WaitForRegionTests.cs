@@ -1,10 +1,7 @@
 using System.Text.Json.Nodes;
-using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
-using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
-using WinGuiMcp.Session;
 using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
@@ -47,6 +44,28 @@ public sealed class WaitForRegionTests
 
         Assert.False(wait.Observe(Look(A), 0, 10));
         Assert.True(wait.Observe(Look(A), 11, 20));
+    }
+
+    /// <summary>With longer pauses each look can hit the same moment of the blinking.</summary>
+    [Theory]
+    [InlineData(200, 40)]
+    [InlineData(200, 60)]
+    [InlineData(1000, 40)]
+    [InlineData(1000, 50)]
+    [InlineData(1000, 60)]
+    public void Stable_IsNotFooledByBlinking(int settleMs, int captureMs)
+    {
+        for (var phase = 0; phase < 240; phase += 5)
+        {
+            var wait = new RegionWait(stable: true, settleMs);
+            for (double now = phase; now < 5000;)
+            {
+                var shown = (int)(now + captureMs / 2.0) / 120 % 2 == 0 ? A : B;
+                Assert.False(wait.Observe(Look(shown), now, now + captureMs), $"phase {phase}, at {now}");
+                now += captureMs;
+                now += wait.NextPause(now);
+            }
+        }
     }
 
     /// <summary>Each step is too small to count as a change; all of them together are one.</summary>
@@ -98,6 +117,18 @@ public sealed class WaitForRegionTests
         }
     }
 
+    /// <summary>Nobody knows what the window did while it was covered.</summary>
+    [Fact]
+    public void ACoveredMoment_EndsTheQuietTime()
+    {
+        var wait = new RegionWait(stable: true, settleMs: 200);
+
+        Assert.False(wait.Observe(Look(A), 0, 0));
+        Assert.False(wait.Observe(Look(A, occluded: true), 100, 100));
+        Assert.False(wait.Observe(Look(A), 250, 250));
+        Assert.True(wait.Observe(Look(A), 450, 450));
+    }
+
     [Fact]
     public void ThePauses_GrowUntilAChange_AndEndWithTheQuietTime()
     {
@@ -105,11 +136,11 @@ public sealed class WaitForRegionTests
         changed.Observe(Look(A), 0, 0);
         Assert.Equal([50, 100, 200, 400, 500, 500], Enumerable.Range(0, 6).Select(_ => changed.NextPause(0)));
 
-        var stable = new RegionWait(stable: true, settleMs: 200);
+        var stable = new RegionWait(stable: true, settleMs: 3000);
         stable.Observe(Look(A), 0, 0);
-        Assert.Equal([50, 100, 20], new[] { 0, 60, 180 }.Select(now => stable.NextPause(now)));
-        stable.Observe(Look(B), 1000, 1000);
-        Assert.Equal(50, stable.NextPause(1000));
+        Assert.Equal([50, 50, 50, 100, 200, 10], new[] { 0, 500, 1000, 1100, 1300, 2990 }.Select(now => stable.NextPause(now)));
+        stable.Observe(Look(B), 5000, 5000);
+        Assert.Equal(50, stable.NextPause(5000));
     }
 
     [Fact]
@@ -170,7 +201,7 @@ public sealed class WaitForRegionTests
         Assert.Equal(ErrorCodes.InvalidArgument, error.Error.Code);
     }
 
-    /// <summary>A dry run refuses what the real call refuses.</summary>
+    /// <summary>A dry run looks only at whether the region is complete and readable.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -183,6 +214,19 @@ public sealed class WaitForRegionTests
 
         Assert.Equal(ErrorCodes.InvalidArgument, error.Error.Code);
     }
+
+    [Fact]
+    public async Task ACancelledWait_Ends()
+    {
+        using var cancel = new CancellationTokenSource(200);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Service((_, _) => Look(A))
+            .WaitForAsync(Window, "region-changed", null, 60000, cancellationToken: cancel.Token));
+    }
+
+    [Fact]
+    public void AWindowThatIsGone_IsNoCaptureError() =>
+        Assert.Equal(ErrorCodes.WindowGone, Assert.Throws<ToolException>(() => new WindowCapture().Look(1, null)).Error.Code);
 
     [Fact]
     public async Task ACaptureError_EndsTheWait()
@@ -198,7 +242,5 @@ public sealed class WaitForRegionTests
 
     private static JsonObject Json(object result) => JsonNode.Parse(ToolResponse.Serialize(result))!.AsObject();
 
-    private static ToolService Service(Func<nint, CaptureRegion?, FrameLook> look) =>
-        new(new SnapshotSession(new SystemClock()), new WindowEnumerator(), new UiaSnapshotBuilder(),
-            new PatternExecutor(new InputSimulator(), new WindowEnumerator()), new InputSimulator(), new WindowCapture()) { Look = look };
+    private static ToolService Service(Func<nint, CaptureRegion?, FrameLook> look) => TestServiceFactory.Create(look);
 }

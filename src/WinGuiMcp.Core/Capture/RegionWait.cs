@@ -18,6 +18,12 @@ internal sealed class RegionWait(bool stable, int settleMs)
     private const int FirstPauseMs = 50;
     private const int LongestPauseMs = 500;
 
+    /// <summary>
+    /// In the first part of a quiet time the pauses stay short. Longer ones could hit the same moment of something that
+    /// blinks each time, and it would look quiet.
+    /// </summary>
+    private const int CloseLookMs = 1000;
+
     private readonly Dictionary<string, FrameLook> _atStart = [];
     private FrameLook? _runStart;
     private double _runSince;
@@ -48,10 +54,10 @@ internal sealed class RegionWait(bool stable, int settleMs)
     /// <summary>How long to wait before the next look: longer each time, but not past the end of the quiet time.</summary>
     public int NextPause(double now)
     {
+        var inRun = stable && _runStart is not null;
         var pause = _pauseMs;
-        _pauseMs = Math.Min(_pauseMs * 2, LongestPauseMs);
-        return stable && _runStart is not null
-            ? (int)Math.Clamp(Math.Ceiling(_runSince + settleMs - now), 1, pause)
-            : pause;
+        if (!inRun || now - _runSince >= CloseLookMs)
+            _pauseMs = Math.Min(_pauseMs * 2, LongestPauseMs);
+        return inRun ? (int)Math.Clamp(Math.Ceiling(_runSince + settleMs - now), 1, pause) : pause;
     }
 }

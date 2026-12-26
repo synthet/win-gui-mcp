@@ -213,7 +213,9 @@ public sealed class ScreenshotRegionTests : IDisposable
     }
 
     /// <summary>Dry-runs a scenario in the real engine: the first step saves values, the second takes a screenshot with them.</summary>
-    private async Task<RunOutcome> DryRunScenario(string screenshotArgs)
+    private Task<RunOutcome> DryRunScenario(string screenshotArgs) => DryRunStep($"screenshot: {{ {screenshotArgs} }}");
+
+    private async Task<RunOutcome> DryRunStep(string step)
     {
         var dir = Directory.CreateTempSubdirectory("wgui-hapkw-").FullName;
         try
@@ -229,7 +231,7 @@ public sealed class ScreenshotRegionTests : IDisposable
                   - id: list
                     list_windows: {}
                     save: { hwnd: "$.windows[0].handle", n: "$.windows[0].pid", win: "$.windows[0]" }
-                  - screenshot: { {{screenshotArgs}} }
+                  - {{step}}
                 """);
             var outcome = await new ScenarioEngine([provider], options).RunAsync(
                 ScenarioLoader.Load(path), new ScenarioRunOptions { DryRun = true, Params = new() }, CancellationToken.None);
@@ -272,6 +274,18 @@ public sealed class ScreenshotRegionTests : IDisposable
         var outcome = await DryRunScenario(args);
         Assert.Equal(ScenarioStatus.Failed, outcome.Status);
         Assert.Equal(ErrorCodes.InvalidArgument, outcome.ErrorCode);
+    }
+
+    /// <summary>wgui-2x3n5: the region of wait_for is read in the same way.</summary>
+    [Theory]
+    [InlineData("""regionX: "${win.x}", regionY: 0, regionWidth: 8, regionHeight: 8""", true)]
+    [InlineData("""regionX: "${win.x}", regionY: 0, regionWidth: 8""", false)]
+    [InlineData("""regionX: "${win.x}", regionY: 0, regionWidth: 8, regionHeight: wide""", false)]
+    public async Task A_scenario_dry_run_checks_the_region_of_wait_for(string region, bool valid)
+    {
+        var outcome = await DryRunStep($"wait_for: {{ handle: \"${{hwnd}}\", condition: region-stable, {region} }}");
+        Assert.Equal(valid ? ScenarioStatus.Passed : ScenarioStatus.Failed, outcome.Status);
+        Assert.Equal(valid ? null : ErrorCodes.InvalidArgument, outcome.ErrorCode);
     }
 
     [Theory]
