@@ -33,7 +33,7 @@ The transcripts do not show how many clicks hit the wrong window.
 | Position | Left, top, width and height of `GetWindowRect`, in physical pixels |
 | Window list | The visible windows that `EnumWindows` returns, topmost first, including the desktop and the taskbar. Left out are cloaked and minimised windows, and windows that never get a click (`WS_EX_LAYERED` with `WS_EX_TRANSPARENT`), such as the cursor overlay of the server |
 | View | What one `screenshot` showed: the screen area of the returned image, and the windows in it with their positions, topmost first |
-| Gone | Closed, hidden or cloaked. A window that no longer exists is gone. That is not a failed read as in 4.5. A minimised window is not gone |
+| Gone | Closed, hidden or cloaked. A window that no longer exists is gone. That is not a failed read as in 4.5. A minimised window that is not cloaked is not gone |
 
 ## 4. Behaviour
 
@@ -52,8 +52,8 @@ The transcripts do not show how many clicks hit the wrong window.
 
 After the focus change and before the input, where the `handle` check runs today. A refusal is final only after 200 ms, because windows may still be settling. **Each try starts from the beginning:** find the exact window at the point and its top-level window, check that neither is protected, check `handle`, then compare with the views.
 
-- The earlier checks keep their errors and their timing. A protected window at the point is refused at once without `handle`. With `handle` it is refused when it is still there after the 200 ms. In no try is input sent to it.
-- A point given by a `ref` is not checked, because a ref has its own rules.
+- The earlier checks keep their errors and their timing. A protected window at the point is refused at once without `handle`. With `handle`, a protected window that is not part of the `handle` window is refused when it is still there after the 200 ms. In no try is input sent to it.
+- A point given by a `ref` is not checked, because a ref has its own rules. A `drag` without a complete start and end is not compared and stays `InvalidArgument`. A protected end point is reported before an outdated start point.
 
 Nothing is compared, and the call behaves as today, when
 
@@ -66,7 +66,7 @@ Go through the views whose area contains the point, newest first. In each view, 
 
 | # | The window in the view | Without `handle` | With `handle` |
 |---|---|---|---|
-| V1 | It is the wanted window, at the same position as now | Send | Send |
+| V1 | It is the wanted window or the hit window, at the same position as now | Send | Send. The hit window can be a menu of the `handle` window that the image showed |
 | V2 | It is the wanted window, at a different position | Refuse, reason `moved` | Refuse, reason `moved` |
 | V3 | It is gone | Next older view | Next older view |
 | V4 | It is above the hit window at the point now, so it lets the click through | Next window in this view | Next window in this view |
@@ -103,13 +103,14 @@ The server sends the input as today, because the check must not block an action 
 {
   "ok": false,
   "code": "VisibilityMismatch",
-  "message": "Window 264532 has moved or changed its size since the last screenshot, so no mouse input was sent. Take a new screenshot and read the position again.",
+  "message": "Window 264532 has moved or changed its size since the screenshot that showed this point, so no mouse input was sent. Take a new screenshot and read the position again.",
   "details": {
     "stale": true,
     "reason": "moved",
     "handle": 264532,
     "seenRect": { "x": 100, "y": 80, "width": 800, "height": 600 },
-    "currentRect": { "x": 340, "y": 80, "width": 800, "height": 600 }
+    "currentRect": { "x": 340, "y": 80, "width": 800, "height": 600 },
+    "relatedWindows": []
   }
 }
 ```
@@ -137,6 +138,7 @@ Two reads of the window list per desktop copy, two of one position per window ca
 | The newest view shows a window at the point that is now behind the one the agent clicks, for example after `focus_window`, or because the agent took a `handle` screenshot of a window in the background | `handle` |
 | The newest view shows a window that the agent has moved away since, and the agent clicks what was behind it | `handle` |
 | A menu, list or tooltip is open and the agent takes a screenshot with `handle`. Such an image does not contain it | `handle`. On the primary monitor also a full-screen screenshot |
+| A window opens, closes or moves while a full-screen screenshot is taken, also one that has nothing to do with the click. Then this screenshot makes no view, and an older one decides | A new screenshot, or one with `handle` |
 | A window that keeps moving | A `ref` |
 
 ## 6. Non-goals
@@ -154,10 +156,10 @@ The comparison is a function of the views, the point, `handle`, the hit window a
 | # | Criterion |
 |---|---|
 | AC-1 | WHEN no view contains the point (E1), no window is at the point, or the hit window is not in the window list THEN the call behaves as before |
-| AC-2 | WHEN the wanted window was at the point in the newest view that decides and is still at that position (V1) THEN the input is sent, also after other actions, and with `handle` also in a popup |
+| AC-2 | WHEN the wanted window was at the point in the newest view that decides and is still at that position (V1) THEN the input is sent, also after other actions, and with `handle` also in a popup; WHEN the `handle` window has moved and a later desktop copy shows its open menu at the point THEN a click there with `handle` is sent |
 | AC-3 | WHEN left, top, width or height differs from that view (V2) THEN the reason is `moved`, with and without `handle`, also when a newer view has the window at its new position but does not contain the point |
 | AC-4 | WHEN another window was at the point (V5) THEN without `handle` the reason is `otherWindow`. One test each for a new dialog, a new list without a title bar, a covering window, a window that was minimised or moved away, and a view with no more windows at the point. With `handle` the next older view decides |
-| AC-5 | WHEN the window seen at the point is closed, hidden or cloaked, or its handle has another process id, THEN the next older view decides (V3). Without one the reason is `closed` without `handle`, also after a screenshot of an unrelated window, and the input is sent with `handle` (E2) |
+| AC-5 | WHEN the window seen at the point is closed, hidden or cloaked, or its handle has another process id, THEN the next older view decides (V3). Without one the reason is `closed` without `handle`, also after a screenshot of an unrelated window, and the input is sent with `handle` (E2), also when V5 left the views |
 | AC-6 | WHEN the sequence is main window, dialog, OK, main window THEN the click is sent, with window captures, with desktop copies and with one of each |
 | AC-7 | WHEN a window above lets the click through (V4), or the cursor overlay was in the image and is hidden now, THEN the input is sent |
 | AC-8 | WHEN a dialog has opened over the point and a later screenshot was cropped to another place THEN the click is refused; WHEN a window has moved and a later desktop copy shows it fully covered THEN a click with `handle` at the old point is refused with `moved` |
