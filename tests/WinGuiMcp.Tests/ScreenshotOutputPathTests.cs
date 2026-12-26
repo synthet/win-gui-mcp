@@ -111,11 +111,23 @@ public sealed class ScreenshotOutputPathTests : IDisposable
     public async Task The_other_fields_match_the_result_without_outputPath()
     {
         var tools = new Phase1Tools(Service());
-        var image = Json(await tools.Screenshot(regionX: 10, regionY: 20, regionWidth: 31, regionHeight: 17, scale: 0.5));
+        var shot = await tools.Screenshot(regionX: 10, regionY: 20, regionWidth: 31, regionHeight: 17, scale: 0.5);
+        var image = Json(shot);
         var file = Json(await tools.Screenshot(regionX: 10, regionY: 20, regionWidth: 31, regionHeight: 17, scale: 0.5, outputPath: "shot.png"));
         Assert.Equal(10, file.GetProperty("origin").GetProperty("x").GetInt32());
-        foreach (var field in image.EnumerateObject())
+        foreach (var field in image.EnumerateObject().Where(field => field.Name != "frameHash"))
             Assert.Equal(field.Value.GetRawText(), file.GetProperty(field.Name).GetRawText());
+
+        // The screen can change between the two captures, so each hash is compared with its own image.
+        Assert.Equal(HashOf(Assert.Single(shot.Content.OfType<ImageContentBlock>()).DecodedData.ToArray()), image.GetProperty("frameHash").GetString());
+        Assert.Equal(HashOf(File.ReadAllBytes(Path.Combine(_root, "shot.png"))), file.GetProperty("frameHash").GetString());
+    }
+
+    private static string HashOf(byte[] png)
+    {
+        using var stream = new MemoryStream(png);
+        using var image = new System.Drawing.Bitmap(stream);
+        return FrameHash.Of(image).Hash;
     }
 
     [Fact]
