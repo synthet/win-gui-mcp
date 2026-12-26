@@ -45,7 +45,8 @@ public sealed class WindowCapture
                 Scale = EffectiveScale(scale),
                 CaptureMethod = source.Method,
                 WindowRect = source.WindowRect,
-                Occluded = source.Occluded
+                Occluded = source.Occluded,
+                FrameHash = FrameHash.Of(scaled).Hash
             };
         }
         catch (ToolException)
@@ -98,7 +99,8 @@ public sealed class WindowCapture
                     Scale = EffectiveScale(scale),
                     CaptureMethod = source.Method,
                     WindowRect = source.WindowRect,
-                    Occluded = source.Occluded
+                    Occluded = source.Occluded,
+                    FrameHash = FrameHash.Of(scaled).Hash
                 };
             }
         }
@@ -109,6 +111,32 @@ public sealed class WindowCapture
         catch (Exception ex)
         {
             throw new ToolException(ErrorCodes.CaptureFailed, $"Screenshot capture failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Looks at a window, or at a part of it, without making a PNG. The hash is the one that <see cref="Capture"/> returns
+    /// for the same window and region at scale 1.
+    /// </summary>
+    internal FrameLook Look(nint handle, CaptureRegion? region)
+    {
+        // It draws nothing, and the desktop at its place shows something else: that would look like a window at rest.
+        if (NativeMethods.IsIconic(handle))
+            throw new ToolException(ErrorCodes.CaptureFailed, "The window is minimized, so there is no image to compare. Restore it first.");
+
+        try
+        {
+            var source = CaptureBitmap(handle, forceMethod: null);
+            using var bitmap = source.Bitmap;
+            if (region is not null && (region.X >= bitmap.Width || region.Y >= bitmap.Height))
+                throw new ToolException(ErrorCodes.InvalidArgument,
+                    $"The region starts at ({region.X}, {region.Y}), outside the image of the window ({bitmap.Width} x {bitmap.Height}).");
+            using var cropped = ApplyRegion(bitmap, region);
+            return new FrameLook(FrameHash.Of(cropped), cropped.Width, cropped.Height, source.Method, source.Occluded);
+        }
+        catch (Exception ex) when (ex is not ToolException)
+        {
+            throw new ToolException(ErrorCodes.CaptureFailed, $"Capture failed: {ex.Message}");
         }
     }
 
@@ -394,6 +422,7 @@ public sealed class CaptureResult
     public string CaptureMethod { get; init; } = WindowCapture.MethodDesktop;
     public ScreenRect? WindowRect { get; init; }
     public bool Occluded { get; init; }
+    public required string FrameHash { get; init; }
 }
 
 /// <summary>A screen rectangle in physical pixels.</summary>
@@ -418,6 +447,7 @@ public sealed class ScreenshotResponse
     public ScreenRect? WindowRect { get; init; }
     public required string CaptureMethod { get; init; }
     public required bool Occluded { get; init; }
+    public required string FrameHash { get; init; }
 }
 
 /// <summary>The <c>screenshot</c> result with <c>outputPath</c>: the file instead of the pixels.</summary>
@@ -435,6 +465,7 @@ public sealed class ScreenshotFileResponse
     public ScreenRect? WindowRect { get; init; }
     public required string CaptureMethod { get; init; }
     public required bool Occluded { get; init; }
+    public required string FrameHash { get; init; }
 }
 
 public sealed class CaptureFileResult
@@ -450,4 +481,5 @@ public sealed class CaptureFileResult
     public required string CaptureMethod { get; init; }
     public ScreenRect? WindowRect { get; init; }
     public required bool Occluded { get; init; }
+    public required string FrameHash { get; init; }
 }

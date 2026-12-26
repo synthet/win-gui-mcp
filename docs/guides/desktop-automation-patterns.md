@@ -45,6 +45,7 @@ Pair with `screenshot` or a second `snapshot` only if UI progress is exposed in 
 | Drive dialogs, tabs, sliders | WinGuiMcp UIA tools |
 | Batch parameter files, sidecars | Domain MCP or scripts (see sibling repo) |
 | Confirm render complete | `file-stable` or `process-exists` |
+| Wait for a preview without readable elements | `region-stable` on the region of the preview; `region-changed` to see that it started |
 
 Cross-repo rules: [`cross-project/DXO_BOUNDARIES_CONSTITUTION.md`](../cross-project/DXO_BOUNDARIES_CONSTITUTION.md).
 

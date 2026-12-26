@@ -70,3 +70,18 @@ Schema: [tools.md#screenshot](../../tools.md#screenshot).
 - [ ] A path outside the capture root, or one that is not `.png`, fails with `InvalidArgument` before capturing, and nothing is written.
 
 **Verification:** `ScreenshotOutputPathTests`.
+
+---
+
+### TR-P2-TOOL-Screenshot-005 - frameHash
+
+**Priority:** Should (Phase 2)  
+**Depends on:** TR-P1-TOOL-Screenshot-001  
+**Spec refs:** [tools.md#screenshot](../../tools.md#screenshot)
+
+**Requirement:** Every successful capture SHALL return `frameHash`, the 256-bit dHash of the returned image ([ADR-0002](../../adr/0002-operator-gaps.md), `wgui-4mx5e`).
+
+**Acceptance criteria:**
+- [ ] Two captures of an unchanged window, also with a blinking caret, differ in at most 3 bits; a scroll by one notch differs in more.
+
+**Verification:** `FrameHashTests` (drawn pages), `RegionWaitWindowTests` (a real window).

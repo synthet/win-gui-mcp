@@ -947,7 +947,7 @@
       "destructive": false,
       "openWorld": false,
       "structured": true,
-      "description": "Waits until a condition holds or timeout.",
+      "description": "Waits until a condition holds or timeout. region-stable and region-changed compare images of the window, or of the region given; small changes in a large image go unseen, so pass the region to watch.",
       "parameters": [
         {
           "name": "handle",
@@ -988,6 +988,30 @@
         {
           "name": "changedSinceUtc",
           "type": "String",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "regionX",
+          "type": "Int32?",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "regionY",
+          "type": "Int32?",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "regionWidth",
+          "type": "Int32?",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "regionHeight",
+          "type": "Int32?",
           "optional": true,
           "default": null
         }
@@ -1857,7 +1881,7 @@
       "name": "wait_for",
       "plugin": "perception",
       "readOnly": true,
-      "description": "Waits until a UI or file condition holds or timeout.",
+      "description": "Waits until a UI, image or file condition holds or timeout.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1885,6 +1909,18 @@
           },
           "changedSinceUtc": {
             "type": "string"
+          },
+          "regionX": {
+            "type": "integer"
+          },
+          "regionY": {
+            "type": "integer"
+          },
+          "regionWidth": {
+            "type": "integer"
+          },
+          "regionHeight": {
+            "type": "integer"
           }
         }
       }

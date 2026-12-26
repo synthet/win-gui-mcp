@@ -172,6 +172,6 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         var region = ToolCatalogRegistry.ReadRegion(a);
         var scale = ScenarioExpression.TryNum(a["scale"], out var s) ? s : 1.0;
         var r = _capture.CaptureToFile(handle, region, scale, path);
-        return new JsonObject { ["ok"] = true, ["path"] = r.Path, ["width"] = r.Width, ["height"] = r.Height, ["sha256"] = r.Sha256 };
+        return new JsonObject { ["ok"] = true, ["path"] = r.Path, ["width"] = r.Width, ["height"] = r.Height, ["sha256"] = r.Sha256, ["frameHash"] = r.FrameHash };
     }
 }
