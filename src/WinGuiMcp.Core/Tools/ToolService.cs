@@ -23,6 +23,16 @@ public sealed class ToolService
     private readonly IActionIndicator? _indicator;
     public UiaDispatcher Dispatcher { get; }
 
+    /// <summary>ADR-0005: every tool that changes an app or the desktop is refused.</summary>
+    public bool ReadOnly { get; init; }
+
+    /// <summary>The first line of each tool that writes, so that a refusal does not depend on the other arguments.</summary>
+    private void RefuseWhenReadOnly(string tool)
+    {
+        if (ReadOnly)
+            throw ReadOnlyMode.Refused(tool);
+    }
+
     /// <summary>The only folder <see cref="ScreenshotToFile"/> writes to.</summary>
     public string CaptureRoot { get; init; } = CapturePaths.DefaultRoot;
 
@@ -35,8 +45,10 @@ public sealed class ToolService
         WindowCapture windowCapture,
         UiaDispatcher? dispatcher = null,
         ProtectedWindows? protectedWindows = null,
-        IActionIndicator? indicator = null)
+        IActionIndicator? indicator = null,
+        WinGuiCoreOptions? options = null)
     {
+        ReadOnly = options?.ReadOnly ?? ReadOnlyMode.FromEnvironment();
         _session = session;
         _windowEnumerator = windowEnumerator;
         Focus = h => _windowEnumerator.FocusWindow(h);
@@ -297,6 +309,7 @@ public sealed class ToolService
 
     public object LaunchApp(string? path, string? appUserModelId, string? args, int waitForWindowMs)
     {
+        RefuseWhenReadOnly("launch_app");
         _session.EnsureNotExpired();
         var result = _windowEnumerator.LaunchApp(path, appUserModelId, args, waitForWindowMs, _protectedWindows.IsProtected);
         return new { ok = true, handle = result.Handle, title = result.Title, pid = result.Pid, isNew = result.IsNew };
@@ -304,6 +317,7 @@ public sealed class ToolService
 
     public object FocusWindow(int handle)
     {
+        RefuseWhenReadOnly("focus_window");
         _session.EnsureNotExpired();
         _windowEnumerator.ValidateHandle(handle);
         var foreground = _windowEnumerator.FocusWindow(handle);
@@ -320,6 +334,7 @@ public sealed class ToolService
 
     public object CloseWindow(int handle, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("close_window");
         _session.EnsureNotExpired();
         _windowEnumerator.ValidateHandle(handle);
         GuardTarget(handle, allowSelf, "close_window");
@@ -379,6 +394,7 @@ public sealed class ToolService
 
     public object SetWindowState(int handle, string state, int? x = null, int? y = null, int? width = null, int? height = null, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("set_window_state");
         _session.EnsureNotExpired();
         _windowEnumerator.ValidateHandle(handle);
         GuardTarget(handle, allowSelf, "set_window_state");
@@ -501,6 +517,7 @@ public sealed class ToolService
 
     public object Click(string? refValue, int? pointX, int? pointY, string button, int clickCount, bool includeSnapshot, bool allowSelf = false, int? handle = null)
     {
+        RefuseWhenReadOnly("click");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         CheckPointerHandle(handle, allowSelf, "click");
@@ -551,6 +568,7 @@ public sealed class ToolService
         bool allowSelf = false,
         int? handle = null)
     {
+        RefuseWhenReadOnly("drag");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         CheckPointerHandle(handle, allowSelf, "drag");
@@ -627,6 +645,7 @@ public sealed class ToolService
         bool allowSelf = false,
         int? handle = null)
     {
+        RefuseWhenReadOnly("scroll");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         CheckPointerHandle(handle, allowSelf, "scroll");
@@ -664,6 +683,7 @@ public sealed class ToolService
 
     public object TypeText(string text, string? refValue, bool clearFirst, bool submit, bool includeSnapshot, string method = "auto", bool allowSelf = false, bool append = false, int? handle = null)
     {
+        RefuseWhenReadOnly("type_text");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         RefEntry? entry = null;
@@ -696,6 +716,7 @@ public sealed class ToolService
 
     public object SetValue(string refValue, string value, bool includeSnapshot, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("set_value");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
@@ -710,11 +731,13 @@ public sealed class ToolService
 
     public object Hotkey(string keys, int? handle, bool includeSnapshot, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("hotkey");
         return SendKeys("hotkey", keys, handle, 1, includeSnapshot, allowSelf);
     }
 
     public object PressKey(string key, int? handle, int count = 1, bool includeSnapshot = false, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("press_key");
         return SendKeys("press_key", key, handle, count, includeSnapshot, allowSelf);
     }
 
@@ -849,6 +872,7 @@ public sealed class ToolService
 
     public object Toggle(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("toggle");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
@@ -863,6 +887,7 @@ public sealed class ToolService
 
     public object Select(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("select");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
@@ -877,6 +902,7 @@ public sealed class ToolService
 
     public object Expand(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("expand");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);
@@ -891,6 +917,7 @@ public sealed class ToolService
 
     public object Collapse(string refValue, bool includeSnapshot, bool allowSelf = false)
     {
+        RefuseWhenReadOnly("collapse");
         _session.EnsureNotExpired();
         var before = Effects.Start();
         var (windowIndex, _) = RefFormat.Parse(refValue);

@@ -17,6 +17,8 @@ public static class ScenarioServiceCollectionExtensions
         services.AddSingleton(sp =>
         {
             var o = new ScenarioEngineOptions();
+            if (sp.GetService<WinGuiCoreOptions>() is { } core)
+                o.ReadOnly = core.ReadOnly;
             o.ScenarioRoots.Add(Path.Combine(Environment.CurrentDirectory, "scenarios"));
             o.ScenarioRoots.Add(Path.Combine(AppContext.BaseDirectory, "scenarios"));
             var capture = sp.GetRequiredService<WindowCapture>();
@@ -154,7 +156,12 @@ public static class ScenarioCommands
         {
             output.WriteLine(JsonSerializer.Serialize(new { ok = false, code = ex.Code, message = ex.Message, details = ex.Details },
                 new JsonSerializerOptions { WriteIndented = true }));
-            return ex.Code == ScenarioErrorCodes.ScenarioInvalid ? 4 : ex.Code == ScenarioErrorCodes.ResumeTokenInvalid ? 4 : 1;
+            return ex.Code switch
+            {
+                ScenarioErrorCodes.ScenarioInvalid or ScenarioErrorCodes.ResumeTokenInvalid => 4,
+                ScenarioErrorCodes.WritesNotAllowed => 2,
+                _ => 1
+            };
         }
     }
 

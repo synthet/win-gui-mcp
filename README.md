@@ -54,6 +54,10 @@ dotnet run --project src/WinGuiMcp/WinGuiMcp.csproj
 
 Set `WINGUI_SHOW_CURSOR=1` in the server's environment (the `env` block of its MCP configuration) and restart it. An orange arrow and outline then show each element or window it acts on. Details: [docs/tools.md](docs/tools.md#virtual-cursor).
 
+### Only look, never touch
+
+Set `WINGUI_READ_ONLY=1` in the server's environment and restart it. The server then reads windows, but refuses every tool that clicks, types, scrolls, or opens, moves or closes a window, also through `execute_tool` and scenarios. It is no protection against an agent that has a shell. Details and limits: [docs/tools.md](docs/tools.md#read-only-mode).
+
 ## Architecture Overview
 
 WinGui MCP uses a hybrid perception model:

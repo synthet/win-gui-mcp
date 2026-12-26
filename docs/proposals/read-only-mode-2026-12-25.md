@@ -1,6 +1,6 @@
 # Spec: read-only mode
 
-**Status:** Accepted by the owner on 2026-12-25, see [ADR-0005](../adr/0005-read-only-mode.md). Not built yet; [tools.md](../tools.md) stays the authority and changes together with the code.
+**Status:** Accepted by the owner on 2026-12-25, see [ADR-0005](../adr/0005-read-only-mode.md). Built; [tools.md](../tools.md#read-only-mode) is the authority.
 **Date:** 2026-12-25
 **Phase:** 2
 **Related:** [adoption proposal](computer-use-landscape-2026-12-24.md) section 3, feature 6; [scenarios](../scenarios.md); [security.md](../security.md)
