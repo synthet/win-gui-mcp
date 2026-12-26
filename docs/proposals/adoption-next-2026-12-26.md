@@ -25,7 +25,7 @@ This turns what is still open in the [adoption proposal](computer-use-landscape-
 Rules for every task:
 
 - A task that changes what a tool accepts or returns adds an ADR, and changes [tools.md](../tools.md) together with the code. T-4 and T-9 are documents only.
-- Tests come first and fail without the change. Tests that open, type into or close a window run in CI. Locally, use the filter in the task table.
+- Tests come first and fail without the change. Tests that open, type into or close a window run in CI. Locally, use the filter in the task table. It works by name, so a new test class that opens a window gets a name that ends in `WindowTests`.
 - Measurements on applications need the owner's yes first, and use only the applications that [SAFETY.md](../../.agent/SAFETY.md) allows.
 - The rules in section 3 of the proposal still hold. An unknown effect is not an error, and no element is found again by `AutomationId` alone.
 
@@ -33,11 +33,11 @@ Rules for every task:
 
 ### T-1 Long values
 
-- **AC-1.** WHEN the `value` or `name` of an element in a `snapshot` or `snapshotDelta` is longer than the limit THEN the node has its first part, says which field was cut and how long it is, and no emoji is split. Where `snapshotDelta` or `find_element` read the tree again, the same limit applies to what they return.
+- **AC-1.** WHEN the `value` or `name` of an element in a `snapshot` or `snapshotDelta` is longer than the limit THEN the node has its first part, says which field was cut and how long it is, and no emoji is split. The `name` that `find_element` returns always has the same limit and marks.
 - **AC-2.** WHEN `get_properties` reads a `value` longer than the limit of `get_text` THEN it returns the first part with the same marks. It gives no position to read on from: `get_text` may read another source, so the caller starts there at 0.
 - **AC-3.** WHEN a field was cut in the result THEN `find_element` and `wait_for` still compare with the whole field.
 - **AC-4.** WHEN no field is longer than the limit THEN the result is the same as before, and a password field still shows neither its value nor its length.
-- **AC-23.** WHEN a cut leaves only a piece of a scenario secret in a `value` or `name`, anywhere in a result of `snapshot`, `snapshotDelta` or `get_properties`, THEN that piece is hidden in the receipt, the returned variables and messages, as for `get_text`. [scenarios.md](../scenarios.md) warns that a check for absent text can pass wrongly on a cut field.
+- **AC-23.** WHEN a cut leaves only a piece of a scenario secret in a `value` or `name`, in any result that this task cuts, also of `find_element`, THEN that piece is hidden in the receipt, the returned variables and messages, as for `get_text`. [scenarios.md](../scenarios.md) warns that a check for absent text can pass wrongly on a cut field.
 
 ### T-2 Switch off single tools
 
@@ -65,7 +65,7 @@ Rules for every task:
 
 ### T-7 Action log
 
-- **AC-16.** WHEN the log is switched on THEN each tool call and scenario step adds exactly one entry with tool, refs, `snapshotId`, result code, warning codes and duration. That holds for direct calls, `execute_tool` and scenarios. It is off by default, and no result returns the log.
+- **AC-16.** WHEN the log is switched on THEN each tool call and scenario step adds exactly one entry with tool, refs, `snapshotId`, result code and duration. Warnings follow when the server sends them. That holds for direct calls, `execute_tool` and scenarios. It is off by default, and no result returns the log.
 - **AC-17.** WHEN an entry is written THEN it holds only the fields of AC-16 and the length of a text. So typed text, keys, values, texts read from windows, window titles, launch arguments, error messages, secrets and screenshots are never in it. There is no length for a scenario secret, for text typed without a `ref`, for a password field, or when it is not known whether the field is one.
 - **AC-18.** WHEN writing the log fails, or it reaches its size limit, THEN the tool call returns the same result as without the log.
 - **AC-25.** The log is written only below a fixed root for the current user, as [security.md](../security.md) demands for tools that write files, and no tool argument can change the path.
@@ -73,7 +73,7 @@ Rules for every task:
 ### T-8 State of the target
 
 - **AC-19.** WHEN an action by ref changes the toggle, selection, expand state, focus or value of its element THEN `effect` reports the state before and after. For a value it reports only that it changed.
-- **AC-20.** WHEN the state cannot be read before or after the action, the application hangs, or the element is a password field, THEN the state is `unknown`, the call still succeeds, and refs stay valid. The reads have a short time limit of their own that does not count as a timeout of the application.
+- **AC-20.** WHEN the state cannot be read before or after the action, the application hangs after the action was carried out, or the element is a password field, THEN the state is `unknown`, the call still succeeds, and refs stay valid. An action that itself times out still fails with `Timeout` and `outcomeUnknown`. The reads have a short time limit of their own that does not count as a timeout of the application.
 - **AC-21.** The pull request states the time that this adds to an action, measured on at least three applications. Its ADR says that it replaces decision 2 of [ADR-0003](../adr/0003-action-effects.md), "Window calls of the operating system only", for the state of the target.
 
 ### T-9 Several steps in one call
