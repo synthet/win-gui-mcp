@@ -11,7 +11,7 @@ Some tasks only need to look at windows. Today only the client's permission rule
 ## Decision
 
 1. **`WINGUI_READ_ONLY=1` makes the server read-only.** It is read once, at the start. An unknown value also turns the mode on.
-2. **Every tool that is marked as writing in the tool catalog is refused** with `WritesNotAllowed`, also through `execute_tool` and in scenarios. Write steps of other hosts in a scenario are refused as well.
+2. **Every tool that is marked as writing in the tool catalog is refused** with `WritesNotAllowed`, also through `execute_tool` and in scenarios. `execute_tool` has that mark too, but stays usable for the tools that read. Write steps of other hosts in a scenario are refused as well.
 3. **Refused tools are missing from `tools/list`.** The refusal is what protects; the shorter list is for convenience.
 4. **`tools.md` changes together with the code,** in one pull request. From then on it is the authority; the specification stays as the reasoning behind it.
 
@@ -26,7 +26,8 @@ Some tasks only need to look at windows. Today only the client's permission rule
 | `focus_window`, `scroll`, `expand` | Count as writing | They change what the user sees and where the keys go | author |
 | Error | The existing `WritesNotAllowed` with its own message | Scenarios already stop on it. The message must not advise `allowWrites` | author |
 | Paused runs with `allowWrites` | Refused before the token is used | The user can still resume them on a normal server | author |
-| Dry runs | `execute_tool` refuses them, scenarios allow them | The first should say what the real call does, the second checks a file | author |
+| New runs with `allowWrites` | Refused at once, except dry runs | Such a run could pause and then not be resumed | author |
+| Dry runs | `execute_tool` refuses them for tools that write, scenarios allow them | The first should say what the real call does, the second checks a file | author |
 
 ## Consequences
 
