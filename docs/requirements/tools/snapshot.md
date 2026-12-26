@@ -17,6 +17,7 @@ Schema: [tools.md#snapshot](../../tools.md#snapshot). Envelope: [data-model.md#s
 **Acceptance criteria:**
 - [ ] Agent JSON omits bboxes.
 - [ ] Re-snapshot returns new snapshotId.
+- [x] A name or value above 1,000 characters is shortened and marked: [ADR-0007](../../adr/0007-long-fields.md) (`LongFieldsTests`, `LongFieldsWindowTests`).
 - [ ] Stale ref → TR-P1-X-SessionInvalidation-002.
 
 **Verification:**

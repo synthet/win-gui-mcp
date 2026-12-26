@@ -16,6 +16,7 @@ Schema: [tools.md#get_properties](../../tools.md#get_properties).
 
 **Acceptance criteria:**
 - [ ] Output matches UEM schema; no bbox.
+- [x] A value above 10,000 characters is shortened and marked: [ADR-0007](../../adr/0007-long-fields.md) (`LongFieldsTests`, `LongFieldsWindowTests`).
 - [ ] Invalid pattern → `InvalidArgument` or `ElementNotFound` per validation layer.
 
 **Verification:** MCP `tools/call` name=`get_properties`, arguments=`{"ref":"w1e1"}`

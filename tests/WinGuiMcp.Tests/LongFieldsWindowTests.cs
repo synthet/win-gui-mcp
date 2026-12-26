@@ -27,6 +27,7 @@ public sealed class LongFieldsWindowTests
             var box = new TextBox { Text = text };
             AutomationProperties.SetName(box, name);
             main.Content = box;
+            AutomationProperties.SetName(main, "main"); // otherwise WPF takes the text of the box as the name of the window
             main.UpdateLayout();
         });
         var windows = new WindowEnumerator();
