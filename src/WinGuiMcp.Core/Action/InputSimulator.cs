@@ -52,8 +52,14 @@ public sealed class InputSimulator
         var (down, up) = ButtonEvents(button);
         for (var i = 0; i < clickCount; i++)
         {
-            SendMouse(down);
-            SendMouse(up, finishing: true);
+            try
+            {
+                Press(down, up);
+            }
+            catch (ToolException ex) when (i > 0)
+            {
+                throw ex.AfterActing();
+            }
         }
     }
 
@@ -77,19 +83,46 @@ public sealed class InputSimulator
         var (down, up) = ButtonEvents(button);
 
         MoveMouse(startX, startY);
-        SendMouse(down);
 
         // Once the button is down the drag is finished, so a timeout in between cannot leave it pressed.
-        const int steps = 10;
-        for (var i = 1; i <= steps; i++)
+        Press(down, up, () =>
         {
-            var curX = startX + (endX - startX) * i / steps;
-            var curY = startY + (endY - startY) * i / steps;
-            MoveMouse(curX, curY, finishing: true);
-            Thread.Sleep(10);
-        }
+            const int steps = 10;
+            for (var i = 1; i <= steps; i++)
+            {
+                var curX = startX + (endX - startX) * i / steps;
+                var curY = startY + (endY - startY) * i / steps;
+                MoveMouse(curX, curY, finishing: true);
+                Thread.Sleep(10);
+            }
+        });
+    }
 
-        SendMouse(up, finishing: true);
+    /// <summary>
+    /// Presses a button, runs <paramref name="whileDown"/> and lets the button go. When that breaks off, it still tries to let
+    /// the button go, and the error says that the call had already acted.
+    /// </summary>
+    private void Press(uint down, uint up, System.Action? whileDown = null)
+    {
+        SendMouse(down);
+        try
+        {
+            whileDown?.Invoke();
+            SendMouse(up, finishing: true);
+        }
+        catch (ToolException ex)
+        {
+            var hint = "";
+            try
+            {
+                SendMouse(up, finishing: true);
+            }
+            catch (ToolException)
+            {
+                hint = " The mouse button may still be held down.";
+            }
+            throw new ToolException(ex.Error.Code, ex.Error.Message + hint, ex.Error.Details).AfterActing();
+        }
     }
 
     public void ScrollWheel(int x, int y, string direction, int clicks = 3)

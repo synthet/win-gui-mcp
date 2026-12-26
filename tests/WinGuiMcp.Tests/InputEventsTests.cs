@@ -114,6 +114,56 @@ public sealed class InputEventsTests
         Assert.Equal(0, input.SentCount);
     }
 
+    /// <summary>A click is move, down, up, down, up; a drag is move, down, ten moves, up. Windows refuses one of the events.</summary>
+    [Theory]
+    [InlineData("click", 1, false, false)] // the pointer did not move
+    [InlineData("click", 2, false, false)] // nothing was pressed
+    [InlineData("click", 3, true, true)]   // the button is down
+    [InlineData("click", 4, true, false)]  // the first click arrived
+    [InlineData("click", 5, true, true)]
+    [InlineData("drag", 2, false, false)]
+    [InlineData("drag", 3, true, true)]
+    [InlineData("drag", 13, true, true)]
+    public void AClickOrDragThatBreaksOff_LetsGoOfTheButton_AndSaysWhetherItActed(string tool, int refused, bool acted, bool released)
+    {
+        var tried = 0;
+        var sent = new List<uint>();
+        var input = new InputSimulator(inputs =>
+        {
+            if (++tried == refused)
+                return 0;
+            sent.AddRange(inputs.Select(i => i.U.Mouse.dwFlags));
+            return (uint)inputs.Length;
+        });
+
+        var ex = Assert.Throws<ToolException>(() =>
+        {
+            if (tool == "click")
+                input.ClickAt(5, 5, "left", 2);
+            else
+                input.Drag(5, 5, 9, 9);
+        });
+
+        Assert.Equal(ErrorCodes.InternalError, ex.Error.Code);
+        Assert.Equal(acted, ex.Error.Details?.GetValueOrDefault("outcomeUnknown") is true);
+        Assert.Equal(sent.Count(f => f == NativeMethods.MOUSEEVENTF_LEFTDOWN), sent.Count(f => f == NativeMethods.MOUSEEVENTF_LEFTUP));
+        Assert.Equal(refused - (released ? 0 : 1), sent.Count); // nothing more after the release
+        Assert.DoesNotContain("held down", ex.Message);
+    }
+
+    [Fact]
+    public void AButtonThatCannotBeLetGo_IsSaidInTheError()
+    {
+        var tried = 0;
+        var input = new InputSimulator(inputs => ++tried > 2 ? 0u : (uint)inputs.Length);
+
+        var ex = Assert.Throws<ToolException>(() => input.ClickAt(5, 5, "left", 1));
+
+        Assert.Contains("held down", ex.Message);
+        Assert.True(ex.Error.Details?.GetValueOrDefault("outcomeUnknown") is true);
+        Assert.Equal(4, tried);
+    }
+
     [Fact]
     public void ACharacterThatIsSentInPart_IsLetGo_AndTypingStops()
     {

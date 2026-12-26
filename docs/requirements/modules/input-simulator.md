@@ -76,6 +76,7 @@
 **Acceptance criteria:**
 - [ ] Point clicks work in physical pixels, and the pointer lands on the exact pixel of the main monitor.
 - [ ] `left` and `right` arrive as asked when the user has swapped the mouse buttons.
+- [ ] When a click or drag breaks off with the button down, the server tries to let it go, and the error has `outcomeUnknown: true`.
 - [ ] With `handle`, point `click`, `scroll` and `drag` send nothing unless that window holds the foreground (`FocusFailed`, ADR-0002) and is the one at the (start) point, or owns the popup there (`VisibilityMismatch`).
 - [ ] Point `click`, `scroll` and `drag` send nothing when the window at the (start) point has moved or is another one than in the newest screenshot that showed the point (`VisibilityMismatch` with `stale: true`, ADR-0004).
 - [ ] Gate docs forbid point-only flows.
