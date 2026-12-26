@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using System.Windows.Controls;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
@@ -13,6 +15,71 @@ namespace WinGuiMcp.Tests;
 [Collection("CursorOverlayWindow")]
 public sealed class ReadOnlyModeWindowTests
 {
+    /// <summary>AC-2 of the specification: every tool that reads gives the same as with the mode off, not only the same outcome.</summary>
+    [Fact]
+    public async Task EveryToolThatReads_GivesTheSameContentAsWithTheModeOff()
+    {
+        using var app = new WpfTestWindow(dialog: true);
+        app.InMain(main =>
+        {
+            ((Button)main.Content).Content = "Other";
+            main.Left = 500; // from behind the dialog
+            main.UpdateLayout();
+        });
+
+        var normal = await ReadAll(app.Dialog, "WinGuiMcp dialog", "OK", readOnly: false);
+        var readOnly = await ReadAll(app.Dialog, "WinGuiMcp dialog", "OK", readOnly: true);
+        var otherWindow = await ReadAll(app.Handle, "WinGuiMcp main", "Other", readOnly: true);
+
+        // These two leave out the refused tools on purpose.
+        Assert.Equal(ToolCatalogRegistry.ToolNames.Where(t => !ToolCatalogRegistry.IsWriteTool(t)).Except(["execute_tool", "search_tools", "describe_tool"]).Order(StringComparer.Ordinal),
+            normal.Keys.Order(StringComparer.Ordinal));
+        foreach (var (tool, result) in normal)
+        {
+            Assert.True(result == readOnly[tool], $"{tool}: {result}\nread-only: {readOnly[tool]}");
+            Assert.True(result != otherWindow[tool], $"{tool} says the same about another window, so this test would not see a difference: {result}");
+        }
+    }
+
+    /// <summary>The result of each tool that reads, without what differs between any two calls.</summary>
+    private static async Task<Dictionary<string, string>> ReadAll(nint window, string title, string button, bool readOnly)
+    {
+        using var worker = new UiaDispatcher();
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(_ => 1);
+        var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input,
+            new WindowCapture(), worker, options: new WinGuiCoreOptions { ReadOnly = readOnly });
+        var results = new Dictionary<string, string>();
+        async Task<JsonNode> Read(string tool, JsonObject arguments)
+        {
+            var result = JsonNode.Parse(ToolResponse.Serialize(await ToolCatalogRegistry.ExecuteToolAsync(tools, tool, arguments)))!;
+            var kept = result.DeepClone().AsObject();
+            foreach (var name in new[] { "snapshotId", "timestamp", "elapsedMs" })
+                kept.Remove(name);
+            results[tool] = kept.ToJsonString();
+            return result;
+        }
+
+        var handle = (int)window;
+        await Read("list_windows", new JsonObject { ["filter"] = title });
+        await Read("get_active_modal", new JsonObject { ["handle"] = handle });
+        await Read("snapshot", new JsonObject { ["handle"] = handle });
+        var target = (await Read("find_element", new JsonObject { ["handle"] = handle, ["by"] = "name", ["value"] = button }))["ref"]!.ToString();
+        await Read("get_properties", new JsonObject { ["ref"] = target });
+        await Read("get_text", new JsonObject { ["ref"] = target });
+        Assert.True(GetWindowRect(window, out var r));
+        await Read("inspect_at", new JsonObject { ["x"] = (r.Left + r.Right) / 2, ["y"] = (r.Top + r.Bottom) / 2 });
+        await Read("screenshot", new JsonObject { ["handle"] = handle });
+        await Read("wait_for", new JsonObject { ["handle"] = handle, ["condition"] = "element-exists", ["target"] = button, ["timeoutMs"] = 5000 });
+        return results;
+    }
+
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint window, out Rect rect);
+
     [Fact]
     public async Task AReadOnlyServer_ReadsAWindow_AndSavesAScreenshot()
     {

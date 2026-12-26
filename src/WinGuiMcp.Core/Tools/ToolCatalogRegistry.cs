@@ -172,7 +172,8 @@ public static class ToolCatalogRegistry
         ToolDescriptors.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { ReadOnly: false, Name: not "execute_tool" };
 
     private static readonly List<WinGuiPluginDescriptor> ExternalPlugins = [];
-    private static bool _pluginsLoaded;
+    private static readonly Lock PluginLoading = new();
+    private static volatile bool _pluginsLoaded;
 
     public static string NormalizeLocatorBy(string by)
     {
@@ -193,7 +194,18 @@ public static class ToolCatalogRegistry
         if (_pluginsLoaded && customDir is null)
             return;
 
-        _pluginsLoaded = true;
+        lock (PluginLoading) // a second caller waits for the aliases
+        {
+            if (_pluginsLoaded && customDir is null)
+                return;
+
+            LoadPlugins(customDir);
+            _pluginsLoaded = true;
+        }
+    }
+
+    private static void LoadPlugins(string? customDir)
+    {
         var dirs = new List<string>();
         if (!string.IsNullOrWhiteSpace(customDir))
             dirs.Add(customDir);
