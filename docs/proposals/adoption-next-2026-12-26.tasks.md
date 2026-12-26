@@ -47,7 +47,7 @@ T-3 comes before T-5, because refs that live longer meet reused handles more oft
 
 ## Import
 
-From the main checkout, after the owner has accepted the spec, and with an agent-flow build that keeps snapshot rows the database has not imported:
+From the main checkout, with the owner's approval of the import, and with an agent-flow build that keeps snapshot rows the database has not imported:
 
 ```bash
 agent-flow import-tasks docs/proposals/adoption-next-2026-12-26.tasks.md --spec docs/proposals/adoption-next-2026-12-26.md --backlog --dry-run

@@ -1,6 +1,6 @@
 # Spec: the next features to adopt
 
-**Status:** Proposed. Nothing here is normative until the owner accepts it and the ADR of a task is merged.
+**Status:** Plan accepted by the owner on 2026-12-26, with the answers in section 6. Nothing here is normative until the ADR of a task is merged.
 **Date:** 2026-12-26
 **Phase:** 2
 **Related:** [adoption proposal](computer-use-landscape-2026-12-24.md) section 3, [tasks](adoption-next-2026-12-26.tasks.md)
@@ -89,9 +89,11 @@ Rules for every task:
 - Waiting until the UI Automation tree settles ([#95](https://github.com/synthet/win-gui-mcp/pull/95)): on hold until the owner decides.
 - Everything in section 4 of the proposal.
 
-## 6. Questions for the owner
+## 6. Decisions
 
-| # | Question | Recommendation |
+The owner accepted these recommendations on 2026-12-26.
+
+| # | Question | Decision |
 |---|---|---|
 | 1 | How long may a field in a `snapshot` be? | 1,000 characters. `get_properties` uses the 10,000 of `get_text` for `value` |
 | 2 | What should a wrong tool name in T-2 do? | Stop the start. Otherwise a typing mistake leaves the tool switched on |
