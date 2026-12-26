@@ -655,13 +655,13 @@ public sealed class ScenarioEngine
                 secrets.UnionWith(SecretTexts(text));
             var longest = Math.Min(secret.Length - 1, text.Length);
             for (var length = longest; cutBefore && length >= MinSecretLength; length--)
-                if (text.StartsWith(secret[^length..], StringComparison.Ordinal))
+                if (text.AsSpan().StartsWith(secret.AsSpan(secret.Length - length)))
                 {
                     secrets.UnionWith(SecretTexts(secret[^length..]));
                     break;
                 }
             for (var length = longest; cutAfter && length >= MinSecretLength; length--)
-                if (text.EndsWith(secret[..length], StringComparison.Ordinal))
+                if (text.AsSpan().EndsWith(secret.AsSpan(0, length)))
                 {
                     secrets.UnionWith(SecretTexts(secret[..length]));
                     break;

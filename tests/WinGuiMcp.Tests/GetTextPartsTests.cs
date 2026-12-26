@@ -290,6 +290,16 @@ public sealed class GetTextPartsTests : IDisposable
         Assert.Equal("a Tr0", outcome.Vars["got"]!.ToString());
     }
 
+    [Theory] // AC-9: each text has a piece of the secret at the side that was not cut
+    [InlineData("4dor&3 and more", "limit: 10", "4dor&3 and")]
+    [InlineData("and more Tr0ub", "start: 4", "more Tr0ub")]
+    public async Task ASideThatWasNotCut_IsNotChecked(string text, string part, string expected)
+    {
+        var (outcome, _) = await RunSteps(Tools(text), "- get_text: { ref: w1e1, " + part + " }\n  save: { got: $.text }", Secret);
+
+        Assert.Equal(expected, outcome.Vars["got"]!.ToString());
+    }
+
     /// <summary>Says yes at a checkpoint. The receipt is the one after the last step, with that of the checkpoint before it.</summary>
     private static async Task<(RunOutcome Outcome, string Receipt)> RunSteps(ToolService tools, string steps, string? secret = null)
     {
