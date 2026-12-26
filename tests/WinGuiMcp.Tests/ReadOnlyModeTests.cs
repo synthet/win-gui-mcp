@@ -35,7 +35,7 @@ public sealed class ReadOnlyModeTests : IDisposable
     private ToolService Tools(bool readOnly = true)
     {
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { _sent++; return 1; }) { Foreground = () => 0 };
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { Foreground = () => 0 };
         return new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
             new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture(), _worker,
             options: new WinGuiCoreOptions { ReadOnly = readOnly });

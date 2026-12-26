@@ -137,7 +137,7 @@ public sealed class CursorOverlayWindowTests
     private static ToolService Tools(IActionIndicator indicator, ProtectedWindows? protectedWindows)
     {
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => 1);
+        var input = new InputSimulator(inputs => (uint)inputs.Length);
         return new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows),
             input, new WindowCapture(), protectedWindows: protectedWindows, indicator: indicator);
     }

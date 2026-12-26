@@ -336,11 +336,13 @@ internal static partial class NativeMethods
     public const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
     public const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
     public const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
+    public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint KEYEVENTF_UNICODE = 0x0004;
     public const uint SRCCOPY = 0x00CC0020;
     public const int SM_CXSCREEN = 0;
     public const int SM_CYSCREEN = 1;
+    public const int SM_SWAPBUTTON = 23;
     public const int SW_RESTORE = 9;
     public const int SW_SHOW = 5;
     public const int SW_MINIMIZE = 6;

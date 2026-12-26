@@ -165,7 +165,7 @@ public sealed class TypedTextTests
                 HasValuePattern = valuePattern
             };
             _entry = _fake.Entry(_automation);
-            Input = new InputSimulator(_ => { Sent++; _waits = 0; return 1; }) { Foreground = () => RepeatedInputTests.FakeElement.Window, Pause = () => { } };
+            Input = new InputSimulator(events => { Sent++; _waits = 0; return (uint)events.Length; }) { Foreground = () => RepeatedInputTests.FakeElement.Window, Pause = () => { } };
             Executor = new PatternExecutor(Input, new WindowEnumerator())
             {
                 HasFocus = _ => HasFocus,

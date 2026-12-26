@@ -25,7 +25,7 @@ public sealed class ScenarioTargetAtInputTests
     {
         var windows = new WindowEnumerator();
         var session = new SnapshotSession(new SystemClock());
-        var input = new InputSimulator(_ => { _sent++; return 1; }) { Foreground = atInput };
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { Foreground = atInput };
         using var dispatcher = new UiaDispatcher();
         var tools = new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture(), dispatcher)
         {
@@ -162,7 +162,7 @@ public sealed class ScenarioTargetAtInputTests
         await dispatcher.InvokeAsync(() =>
         {
             var windows = new WindowEnumerator();
-            var input = new InputSimulator(_ => { _sent++; return 1; }) { Foreground = () => Other };
+            var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { Foreground = () => Other };
             var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(), dispatcher) { Foreground = () => Other };
             return tools.Hotkey("ctrl+a", null, includeSnapshot: false);
         });

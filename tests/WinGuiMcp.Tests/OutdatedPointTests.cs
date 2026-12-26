@@ -42,7 +42,7 @@ public sealed class OutdatedPointTests : IDisposable
         _session.Views.Add(new ScreenView(Seen, [new(Main, 7, Seen)]));
 
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { _sent++; return 1; });
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; });
         _tools = new ToolService(_session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { TopWindowAt = At }, input, new WindowCapture(),
             _worker, new ProtectedWindows(new Dictionary<nint, string> { [Terminal] = ProtectedWindows.ReasonHostWindow }, [], h => h, _ => ""))
         {
@@ -138,7 +138,7 @@ public sealed class OutdatedPointTests : IDisposable
     {
         var looks = 0;
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { _sent++; return 1; });
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; });
         var tools = new ToolService(_session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { TopWindowAt = (_, _) => { looks++; return 0; } }, input,
             new WindowCapture(), _worker) { Foreground = () => Main, WindowUnder = (_, _) => Main, Pause = _ => Assert.Fail("waited") };
         ToolException? error = null;
@@ -209,7 +209,7 @@ public sealed class OutdatedPointTests : IDisposable
         using var window = RealMain();
         using var control = new HiddenWindow(HiddenWindow.Child, window.Handle);
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { _sent++; return 1; });
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; });
         var tools = new ToolService(_session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { TopWindowAt = (_, _) => window.Handle },
             input, new WindowCapture(), _worker) { Focus = _ => { }, Foreground = () => window.Handle, WindowUnder = (_, _) => control.Handle, Pause = _ => { } };
 

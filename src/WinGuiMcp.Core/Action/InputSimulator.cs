@@ -22,10 +22,14 @@ public sealed class InputSimulator
     {
         _send = send;
         CheckTarget = _ => { }; // nothing reaches a window, so the windows of this desktop do not matter
+        ButtonsSwapped = () => false; // nor do its mouse settings
     }
 
     /// <summary>Refuses a window that the server may not send input to, such as an elevated one.</summary>
     internal Action<nint> CheckTarget { get; init; } = InputBoundary.ThrowIfBlocked;
+
+    /// <summary>Whether the user has swapped the mouse buttons, as for the left hand. Replaced in tests.</summary>
+    internal Func<bool> ButtonsSwapped { get; init; } = () => NativeMethods.GetSystemMetrics(NativeMethods.SM_SWAPBUTTON) != 0;
 
     /// <summary>Lets the application take the last key. Replaced in tests.</summary>
     internal System.Action Pause { get; init; } = WaitForKeyPause;
@@ -45,17 +49,17 @@ public sealed class InputSimulator
         CheckTarget(target);
         MoveMouse(x, y);
 
-        var (down, up) = button switch
-        {
-            "right" => (NativeMethods.MOUSEEVENTF_RIGHTDOWN, NativeMethods.MOUSEEVENTF_RIGHTUP),
-            "middle" => (NativeMethods.MOUSEEVENTF_MIDDLEDOWN, NativeMethods.MOUSEEVENTF_MIDDLEUP),
-            _ => (NativeMethods.MOUSEEVENTF_LEFTDOWN, NativeMethods.MOUSEEVENTF_LEFTUP)
-        };
-
+        var (down, up) = ButtonEvents(button);
         for (var i = 0; i < clickCount; i++)
         {
-            SendMouse(down);
-            SendMouse(up, finishing: true);
+            try
+            {
+                Press(down, up);
+            }
+            catch (ToolException ex) when (i > 0)
+            {
+                throw ex.AfterActing();
+            }
         }
     }
 
@@ -76,27 +80,49 @@ public sealed class InputSimulator
             startTarget = NativeMethods.GetForegroundWindow();
         CheckTarget(startTarget);
 
-        var (down, up) = button switch
-        {
-            "right" => (NativeMethods.MOUSEEVENTF_RIGHTDOWN, NativeMethods.MOUSEEVENTF_RIGHTUP),
-            "middle" => (NativeMethods.MOUSEEVENTF_MIDDLEDOWN, NativeMethods.MOUSEEVENTF_MIDDLEUP),
-            _ => (NativeMethods.MOUSEEVENTF_LEFTDOWN, NativeMethods.MOUSEEVENTF_LEFTUP)
-        };
+        var (down, up) = ButtonEvents(button);
 
         MoveMouse(startX, startY);
-        SendMouse(down);
 
         // Once the button is down the drag is finished, so a timeout in between cannot leave it pressed.
-        const int steps = 10;
-        for (var i = 1; i <= steps; i++)
+        Press(down, up, () =>
         {
-            var curX = startX + (endX - startX) * i / steps;
-            var curY = startY + (endY - startY) * i / steps;
-            MoveMouse(curX, curY, finishing: true);
-            Thread.Sleep(10);
-        }
+            const int steps = 10;
+            for (var i = 1; i <= steps; i++)
+            {
+                var curX = startX + (endX - startX) * i / steps;
+                var curY = startY + (endY - startY) * i / steps;
+                MoveMouse(curX, curY, finishing: true);
+                Thread.Sleep(10);
+            }
+        });
+    }
 
-        SendMouse(up, finishing: true);
+    /// <summary>
+    /// Presses a button, runs <paramref name="whileDown"/> and lets the button go. When that breaks off, it still tries to let
+    /// the button go, and the error says that the call had already acted.
+    /// </summary>
+    private void Press(uint down, uint up, System.Action? whileDown = null)
+    {
+        SendMouse(down);
+        try
+        {
+            whileDown?.Invoke();
+            SendMouse(up, finishing: true);
+        }
+        catch (ToolException ex)
+        {
+            var hint = "";
+            try
+            {
+                SendMouse(up, finishing: true);
+            }
+            catch (ToolException)
+            {
+                hint = " The mouse button may still be held down.";
+            }
+            throw new ToolException(ex.Error.Code, ex.Error.Message + hint, ex.Error.Details).AfterActing();
+        }
     }
 
     public void ScrollWheel(int x, int y, string direction, int clicks = 3)
@@ -266,16 +292,27 @@ public sealed class InputSimulator
         Pause(); // the text follows
     }
 
+    /// <summary>SendInput means the physical buttons, and Windows swaps them afterwards when the user has asked for that.</summary>
+    private (uint Down, uint Up) ButtonEvents(string button) => button switch
+    {
+        "middle" => (NativeMethods.MOUSEEVENTF_MIDDLEDOWN, NativeMethods.MOUSEEVENTF_MIDDLEUP),
+        _ when button == "right" != ButtonsSwapped() => (NativeMethods.MOUSEEVENTF_RIGHTDOWN, NativeMethods.MOUSEEVENTF_RIGHTUP),
+        _ => (NativeMethods.MOUSEEVENTF_LEFTDOWN, NativeMethods.MOUSEEVENTF_LEFTUP)
+    };
+
     private void MoveMouse(int x, int y, bool finishing = false)
     {
-        var screenWidth = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN);
-        var screenHeight = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN);
-
-        var absoluteX = (int)((x * 65535.0) / screenWidth);
-        var absoluteY = (int)((y * 65535.0) / screenHeight);
+        var absoluteX = ToAbsolute(x, NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN));
+        var absoluteY = ToAbsolute(y, NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN));
 
         SendMouse(NativeMethods.MOUSEEVENTF_MOVE | NativeMethods.MOUSEEVENTF_ABSOLUTE, absoluteX, absoluteY, finishing);
     }
+
+    /// <summary>
+    /// The position in the units of SendInput, 65536 to a screen. Windows rounds down on the way back to a pixel, so this
+    /// rounds up: rounded down as well, the pointer lands one pixel too far left or up.
+    /// </summary>
+    internal static int ToAbsolute(int pixel, int screenSize) => (int)Math.Ceiling(pixel * 65536.0 / screenSize);
 
     private void SendMouse(uint flags, int dx = 0, int dy = 0, bool finishing = false)
     {
@@ -303,10 +340,16 @@ public sealed class InputSimulator
             Keyboard = new NativeMethods.KEYBDINPUT
             {
                 wVk = vk,
-                dwFlags = keyUp ? NativeMethods.KEYEVENTF_KEYUP : 0
+                dwFlags = (keyUp ? NativeMethods.KEYEVENTF_KEYUP : 0) | (IsExtended(vk) ? NativeMethods.KEYEVENTF_EXTENDEDKEY : 0)
             }
         }
     };
+
+    /// <summary>
+    /// Page Up, Page Down, End, Home, the arrows, Insert, Delete and Win. The number pad has keys with the same codes as most
+    /// of these. Without the flag Windows takes them for those, and Shift with an arrow does not select while NumLock is on.
+    /// </summary>
+    private static bool IsExtended(ushort vk) => vk is >= 0x21 and <= 0x28 or 0x2D or 0x2E or 0x5B;
 
     /// <param name="finishing">Completes a mouse gesture that has begun, also when the call was reported as timed out meanwhile.</param>
     private void SendInputs(NativeMethods.INPUT[] inputs, bool finishing = false)
@@ -317,9 +360,38 @@ public sealed class InputSimulator
         // Re-check the desktop at the injection site. SendInput's return value does not identify UIPI.
         InputBoundary.ThrowIfInteractiveDesktop();
 
-        if (_send(inputs) == 0)
+        var sent = (int)_send(inputs);
+        if (sent == 0)
             throw new ToolException(ErrorCodes.InternalError, "SendInput failed.");
         SentCount++;
+        if (sent >= inputs.Length)
+            return;
+
+        var held = KeysLeftDown(inputs.AsSpan(0, sent));
+        var released = held.Length == 0 || _send(held) == held.Length;
+        throw new ToolException(ErrorCodes.InternalError, $"Windows took only {sent} of {inputs.Length} input events."
+            + (released ? "" : " A key may still be held down.")).AfterActing();
+    }
+
+    /// <summary>The events that let go of the keys which <paramref name="sent"/> leaves down, the last one first.</summary>
+    private static NativeMethods.INPUT[] KeysLeftDown(ReadOnlySpan<NativeMethods.INPUT> sent)
+    {
+        var held = new List<NativeMethods.INPUT>();
+        foreach (var input in sent)
+        {
+            if (input.Type != NativeMethods.INPUT_KEYBOARD)
+                continue;
+            var key = input.U.Keyboard;
+            if ((key.dwFlags & NativeMethods.KEYEVENTF_KEYUP) == 0)
+            {
+                var up = input;
+                up.U.Keyboard.dwFlags |= NativeMethods.KEYEVENTF_KEYUP;
+                held.Insert(0, up);
+            }
+            else
+                held.RemoveAll(h => h.U.Keyboard.wVk == key.wVk && h.U.Keyboard.wScan == key.wScan);
+        }
+        return [.. held];
     }
 
     private static bool TryGetModifier(string part, out ushort vk)

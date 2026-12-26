@@ -68,7 +68,7 @@ public sealed class TypingPaceFieldTests
                 _pending++;
                 _latest = (char)inputs[0].U.Keyboard.wScan;
             }
-            return 1;
+            return (uint)inputs.Length;
         }
 
         private void Tick()

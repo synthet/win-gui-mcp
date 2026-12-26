@@ -228,7 +228,7 @@ public sealed class RepeatedInputTests : IDisposable
     public void AWindowThatMayNotGetInput_GetsNone(string kind)
     {
         var sent = 0;
-        var input = new InputSimulator(_ => { sent++; return 1; }) { CheckTarget = _ => throw new ToolException(ErrorCodes.UIPIBlocked, "elevated") };
+        var input = new InputSimulator(events => { sent++; return (uint)events.Length; }) { CheckTarget = _ => throw new ToolException(ErrorCodes.UIPIBlocked, "elevated") };
 
         var error = Assert.Throws<ToolException>(() =>
         {

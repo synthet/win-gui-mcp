@@ -48,7 +48,7 @@ public sealed class SnapshotAfterInputTests
     public void ASnapshotThatFailsAfterTheInput_SaysTheActionWasCarriedOut(string tool)
     {
         var sent = 0;
-        var ex = Assert.Throws<ToolException>(() => Act(Create(_ => { sent++; return 1; }, NoWindow), tool, includeSnapshot: true));
+        var ex = Assert.Throws<ToolException>(() => Act(Create(events => { sent++; return (uint)events.Length; }, NoWindow), tool, includeSnapshot: true));
 
         Assert.True(sent > 0);
         Assert.Equal(ErrorCodes.WindowGone, ex.Error.Code);
@@ -61,7 +61,7 @@ public sealed class SnapshotAfterInputTests
     [InlineData("click")]
     public void WithoutIncludeSnapshot_NoneIsTaken(string tool)
     {
-        var result = Assert.IsType<Dictionary<string, object?>>(Act(Create(_ => 1, NoWindow), tool, includeSnapshot: false));
+        var result = Assert.IsType<Dictionary<string, object?>>(Act(Create(events => (uint)events.Length, NoWindow), tool, includeSnapshot: false));
         Assert.False(result.ContainsKey("snapshotDelta"));
     }
 }

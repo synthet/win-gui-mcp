@@ -68,7 +68,7 @@ public sealed class LongFieldsTests : IDisposable
     {
         var known = new Dictionary<string, Field>();
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => 1) { Foreground = () => Window };
+        var input = new InputSimulator(inputs => (uint)inputs.Length) { Foreground = () => Window };
         var snapshots = new UiaSnapshotBuilder
         {
             Attach = (_, _) => Element(new Field("root", null, false, children), known),

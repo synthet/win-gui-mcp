@@ -38,7 +38,7 @@ public sealed class ErrorAfterPatternTests : IDisposable
     /// <summary>What a COM call throws when the application answers with this error.</summary>
     private static System.Action Answer(int hresult) => () => throw Marshal.GetExceptionForHR(hresult)!;
 
-    private InputSimulator Input() => new(_ => { _sent++; return 1; }) { Foreground = () => FakeElement.Window };
+    private InputSimulator Input() => new(events => { _sent++; return (uint)events.Length; }) { Foreground = () => FakeElement.Window };
 
     private PatternExecutor Executor(InputSimulator? input = null) => new(input ?? Input(), new WindowEnumerator())
     {

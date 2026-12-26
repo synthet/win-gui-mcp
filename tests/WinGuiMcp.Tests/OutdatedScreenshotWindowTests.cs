@@ -22,7 +22,7 @@ public sealed class OutdatedScreenshotWindowTests : IDisposable
     public OutdatedScreenshotWindowTests()
     {
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(_ => { _sent++; return 1; }) { CheckTarget = _ => { } };
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { CheckTarget = _ => { } };
         _tools = new ToolService(_session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(), _worker);
     }
 
@@ -109,7 +109,7 @@ public sealed class OutdatedScreenshotWindowTests : IDisposable
         try
         {
             var windows = new WindowEnumerator();
-            var input = new InputSimulator(_ => { _sent++; return 1; }) { CheckTarget = _ => { } };
+            var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { CheckTarget = _ => { } };
             var tools = new ToolService(_session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(), _worker) { CaptureRoot = root };
             tools.ScreenshotToFile((int)app.Dialog, null, 1.0, "shot.png");
         }
