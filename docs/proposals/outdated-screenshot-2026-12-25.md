@@ -1,6 +1,6 @@
 # Spec: refuse a click on an outdated screenshot
 
-**Status:** Accepted by the owner on 2026-12-25, see [ADR-0004](../adr/0004-outdated-screenshots.md). [tools.md](../tools.md) adopts it in the pull request that builds it; from then on tools.md is the authority.
+**Status:** Accepted by the owner on 2026-12-25, see [ADR-0004](../adr/0004-outdated-screenshots.md). Built in [#102](https://github.com/synthet/win-gui-mcp/pull/102); [tools.md](../tools.md#click) is the authority now.
 **Date:** 2026-12-25
 **Phase:** 2
 **Related:** [adoption proposal](computer-use-landscape-2026-12-24.md) section 3, feature 3; [action effects](action-effects-2026-12-24.md); [`click`](../tools.md#click); [`screenshot`](../tools.md#screenshot)

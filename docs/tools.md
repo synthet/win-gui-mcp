@@ -478,7 +478,7 @@ With `handle`, the point must also be in that window: when another window is the
 - **When the window seen there has closed,** the next older screenshot of the point counts. So after a dialog you can go on in the window behind it when an earlier screenshot showed it.
 - **It compares windows, not pixels.** A page that scrolled or another tab in the same window is not noticed. Take a new screenshot after such a change.
 - **Not checked:** a point that no screenshot showed, a point given by a `ref`, the end of a drag, steps of a scenario, and the Start menu, Search and notifications. An image that was cropped counts only for its part.
-- **No screenshot, no new position:** when you move a window and work out the new point yourself, for example from `list_windows`, the call is refused when a screenshot showed that point. Take a new one first. A menu that is open while you take a screenshot with `handle` is not in that image: pass `handle` to the click, or take a screenshot without `handle`.
+- **No screenshot, no new position:** when you move a window and work out the new point yourself, for example from `list_windows`, the call without `handle` is refused when a screenshot showed another window or position there. Take a new one first. A menu that is open while you take a screenshot with `handle` is not in that image: pass `handle` to the click, or take a screenshot without `handle`.
 
 Never use deprecated `mouse_event`.
 
