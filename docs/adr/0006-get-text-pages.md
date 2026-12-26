@@ -25,10 +25,12 @@
 | Size of a part | 10,000 characters | About 2,500 tokens of English text | author |
 | Where to cut | In the server, after a full read | Gives `total`, and treats all sources alike | author |
 | Copy between calls | None | A stored copy can be outdated. A changed `total` shows most changes | author |
-| Unreadable `start` or `limit` | `InvalidArgument` | Ignoring it would repeat the first part without a sign | author |
+| Unreadable `start` or `limit` | `InvalidArgument` through `execute_tool` and in scenarios. In a direct call the MCP SDK reads or refuses it | Ignoring it would repeat the first part without a sign | author |
+| Scenario secrets | The piece of a secret that a cut leaves in a part is hidden too | Otherwise the new default would weaken what scenarios promise | author |
 
 ## Consequences
 
 - Agents, scenarios and other hosts that need a whole long text must ask for it. An assertion that a text is absent can pass wrongly on a cut text.
 - Each part takes as long as a full read.
+- Parts of a text that keeps changing may not fit together. One call with a high `limit` gives a consistent text.
 - `snapshot` and `get_properties` still return long values whole.
