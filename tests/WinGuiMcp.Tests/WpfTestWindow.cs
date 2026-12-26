@@ -62,6 +62,10 @@ internal sealed class WpfTestWindow : IDisposable
         Assert.Null(_error);
     }
 
+    /// <summary>Runs on the thread of the window, for example to change what it shows.</summary>
+    public void InMain(Action<Window> change) =>
+        _dispatcher!.Invoke(() => change((Window)HwndSource.FromHwnd(Handle)!.RootVisual));
+
     private static Window Open(string title, object content, Window? owner)
     {
         var window = new Window

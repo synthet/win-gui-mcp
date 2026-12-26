@@ -45,7 +45,8 @@ public sealed class WindowCapture
                 Scale = EffectiveScale(scale),
                 CaptureMethod = source.Method,
                 WindowRect = source.WindowRect,
-                Occluded = source.Occluded
+                Occluded = source.Occluded,
+                FrameHash = FrameHash.Of(scaled).Hash
             };
         }
         catch (ToolException)
@@ -98,7 +99,8 @@ public sealed class WindowCapture
                     Scale = EffectiveScale(scale),
                     CaptureMethod = source.Method,
                     WindowRect = source.WindowRect,
-                    Occluded = source.Occluded
+                    Occluded = source.Occluded,
+                    FrameHash = FrameHash.Of(scaled).Hash
                 };
             }
         }
@@ -112,12 +114,42 @@ public sealed class WindowCapture
         }
     }
 
+    /// <summary>
+    /// Looks at a window, or at a part of it, without making a PNG. The hash is the one that <see cref="Capture"/> returns
+    /// for the same window and region at scale 1, unless the image is translucent.
+    /// </summary>
+    internal FrameLook Look(nint handle, CaptureRegion? region)
+    {
+        if (!NativeMethods.IsWindow(handle))
+            throw new ToolException(ErrorCodes.WindowGone, "Window handle is no longer valid.");
+        // It draws nothing, and the desktop at its place shows something else: that would look like a window at rest.
+        if (NativeMethods.IsIconic(handle) || !NativeMethods.IsWindowVisible(handle))
+            throw new ToolException(ErrorCodes.CaptureFailed, "The window is minimized or hidden, so there is no image to compare. Restore it first.");
+
+        try
+        {
+            var source = CaptureBitmap(handle, forceMethod: null);
+            using var bitmap = source.Bitmap;
+            if (region is not null && (region.X >= bitmap.Width || region.Y >= bitmap.Height))
+                throw new ToolException(ErrorCodes.InvalidArgument,
+                    $"The region starts at ({region.X}, {region.Y}), outside the image of the window ({bitmap.Width} x {bitmap.Height}).");
+            using var cropped = ApplyRegion(bitmap, region);
+            // A cloaked window, for example on another virtual desktop, is not in a copy of the desktop.
+            var occluded = source.Occluded || (source.Method == MethodDesktop && WindowEnumerator.IsCloaked(handle));
+            return new FrameLook(FrameHash.Of(cropped), cropped.Width, cropped.Height, source.Method, occluded);
+        }
+        catch (Exception ex) when (ex is not ToolException)
+        {
+            throw new ToolException(ErrorCodes.CaptureFailed, $"Capture failed: {ex.Message}");
+        }
+    }
+
     /// <summary>A captured bitmap plus where its pixel (0, 0) sits on the screen, in physical pixels.</summary>
     private sealed record CaptureSource(Bitmap Bitmap, string Method, int OriginX, int OriginY, ScreenRect? WindowRect, bool Occluded);
 
     private static CaptureSource CaptureBitmap(nint? handle, string? forceMethod)
     {
-        if (handle is > 0)
+        if (handle is not null) // a high HWND is negative as an int
         {
             var hwnd = (nint)handle.Value;
             if (!NativeMethods.IsWindow(hwnd))
@@ -394,6 +426,7 @@ public sealed class CaptureResult
     public string CaptureMethod { get; init; } = WindowCapture.MethodDesktop;
     public ScreenRect? WindowRect { get; init; }
     public bool Occluded { get; init; }
+    public required string FrameHash { get; init; }
 }
 
 /// <summary>A screen rectangle in physical pixels.</summary>
@@ -418,6 +451,7 @@ public sealed class ScreenshotResponse
     public ScreenRect? WindowRect { get; init; }
     public required string CaptureMethod { get; init; }
     public required bool Occluded { get; init; }
+    public required string FrameHash { get; init; }
 }
 
 /// <summary>The <c>screenshot</c> result with <c>outputPath</c>: the file instead of the pixels.</summary>
@@ -435,6 +469,7 @@ public sealed class ScreenshotFileResponse
     public ScreenRect? WindowRect { get; init; }
     public required string CaptureMethod { get; init; }
     public required bool Occluded { get; init; }
+    public required string FrameHash { get; init; }
 }
 
 public sealed class CaptureFileResult
@@ -450,4 +485,5 @@ public sealed class CaptureFileResult
     public required string CaptureMethod { get; init; }
     public ScreenRect? WindowRect { get; init; }
     public required bool Occluded { get; init; }
+    public required string FrameHash { get; init; }
 }

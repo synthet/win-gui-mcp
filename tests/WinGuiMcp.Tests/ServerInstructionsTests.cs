@@ -38,7 +38,7 @@ public class ServerInstructionsTests
     public async Task EveryWaitConditionNamedIsAccepted()
     {
         var conditions = Names().Where(n => n.Contains('-')).ToList();
-        Assert.Equal(11, conditions.Count);
+        Assert.Equal(13, conditions.Count);
         foreach (var condition in conditions)
         {
             // No window and no target: a known condition fails for another reason, an unknown one by name.

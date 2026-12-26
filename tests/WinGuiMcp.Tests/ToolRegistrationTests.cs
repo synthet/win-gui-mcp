@@ -18,6 +18,11 @@ public static class TestServiceFactory
             new PatternExecutor(new InputSimulator(), new WindowEnumerator()),
             new InputSimulator(),
             new WindowCapture());
+
+    /// <summary>With made-up looks at the window for region-stable and region-changed.</summary>
+    internal static ToolService Create(Func<nint, CaptureRegion?, FrameLook> look) =>
+        new(new SnapshotSession(new SystemClock()), new WindowEnumerator(), new UiaSnapshotBuilder(),
+            new PatternExecutor(new InputSimulator(), new WindowEnumerator()), new InputSimulator(), new WindowCapture()) { Look = look };
 }
 
 // The tool-name check that lived here only asserted a local array; ToolSurfaceSnapshotTests

@@ -184,28 +184,23 @@ public sealed class Phase1Tools
         string? outputPath = null) =>
         Execute(() =>
         {
-            Capture.CaptureRegion? region = null;
-            if (regionX is not null || regionY is not null || regionWidth is not null || regionHeight is not null)
-            {
-                if (regionX is null || regionY is null || regionWidth is null || regionHeight is null)
-                    throw new ToolException(ErrorCodes.InvalidArgument, "region requires x, y, width, and height.");
-
-                region = new Capture.CaptureRegion
-                {
-                    X = regionX.Value,
-                    Y = regionY.Value,
-                    Width = regionWidth.Value,
-                    Height = regionHeight.Value
-                };
-            }
-
+            var region = Region(regionX, regionY, regionWidth, regionHeight);
             return outputPath is null
                 ? _tools.Screenshot(handle, region, scale)
                 : _tools.ScreenshotToFile(handle, region, scale, outputPath);
         });
 
+    private static Capture.CaptureRegion? Region(int? x, int? y, int? width, int? height)
+    {
+        if (x is null && y is null && width is null && height is null)
+            return null;
+        if (x is null || y is null || width is null || height is null)
+            throw new ToolException(ErrorCodes.InvalidArgument, "region requires x, y, width, and height.");
+        return new Capture.CaptureRegion { X = x.Value, Y = y.Value, Width = width.Value, Height = height.Value };
+    }
+
     [McpServerTool(Name = "wait_for", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Waits until a condition holds or timeout.")]
+    [Description("Waits until a condition holds or timeout. region-stable and region-changed compare images of the window, or of the region given; small changes in a large image go unseen, so pass the region to watch.")]
     public Task<CallToolResult> WaitFor(
         int handle,
         string condition,
@@ -214,8 +209,13 @@ public sealed class Phase1Tools
         int settleMs = 200,
         long minBytes = 1,
         string? changedSinceUtc = null,
+        int? regionX = null,
+        int? regionY = null,
+        int? regionWidth = null,
+        int? regionHeight = null,
         CancellationToken cancellationToken = default) =>
-        ExecuteAsync(() => _tools.WaitForAsync(handle, condition, target, timeoutMs, settleMs, minBytes, changedSinceUtc, cancellationToken));
+        ExecuteAsync(() => _tools.WaitForAsync(handle, condition, target, timeoutMs, settleMs, minBytes, changedSinceUtc, cancellationToken,
+            Region(regionX, regionY, regionWidth, regionHeight)));
 
     [McpServerTool(Name = "toggle", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Toggles a check box or toggle button via TogglePattern.")]

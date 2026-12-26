@@ -45,6 +45,7 @@ public sealed class ToolService
         _patternExecutor.FocusedElement ??= () => _snapshotBuilder.Automation.FocusedElement();
         _inputSimulator = inputSimulator;
         _windowCapture = windowCapture;
+        Look = _windowCapture.Look;
         Dispatcher = dispatcher ?? UiaDispatcher.Shared;
         Dispatcher.WorkerAbandoned += () =>
         {
@@ -84,6 +85,8 @@ public sealed class ToolService
 
     internal Func<int, int, nint> WindowUnder { get; init; } = WindowAt;
     internal Action<nint> Focus { get; init; }
+
+    internal Func<nint, CaptureRegion?, FrameLook> Look { get; init; }
 
     internal ActionEffects Effects { get; init; } = new();
 
@@ -755,7 +758,8 @@ public sealed class ToolService
             Scale = result.Scale,
             WindowRect = result.WindowRect,
             CaptureMethod = result.CaptureMethod,
-            Occluded = result.Occluded
+            Occluded = result.Occluded,
+            FrameHash = result.FrameHash
         };
     }
 
@@ -783,7 +787,8 @@ public sealed class ToolService
             Scale = result.Scale,
             WindowRect = result.WindowRect,
             CaptureMethod = result.CaptureMethod,
-            Occluded = result.Occluded
+            Occluded = result.Occluded,
+            FrameHash = result.FrameHash
         };
     }
 
@@ -881,7 +886,7 @@ public sealed class ToolService
         WaitForAsync(handle, condition, target, timeoutMs).GetAwaiter().GetResult();
 
     public async Task<object> WaitForAsync(int handle, string condition, string? target, int timeoutMs,
-        int settleMs = 200, long minBytes = 1, string? changedSinceUtc = null, CancellationToken cancellationToken = default)
+        int settleMs = 200, long minBytes = 1, string? changedSinceUtc = null, CancellationToken cancellationToken = default, CaptureRegion? region = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (timeoutMs < 0 || timeoutMs > 3600000 || settleMs < 0 || settleMs > 60000 || minBytes < 0)
@@ -895,8 +900,15 @@ public sealed class ToolService
                 throw new ToolException(ErrorCodes.InvalidArgument, "changedSinceUtc must be an ISO timestamp.");
             changedSince = timestamp;
         }
-        string[] known = ["process-exists", "file-exists", "file-stable", "window-active", "window-closed", "element-exists", "element-enabled", "text-visible", "element-gone", "element-hidden", "value-equals"];
+        string[] known = ["process-exists", "file-exists", "file-stable", "window-active", "window-closed", "element-exists", "element-enabled", "text-visible", "element-gone", "element-hidden", "value-equals", "region-stable", "region-changed"];
         if (!known.Contains(condition)) throw new ToolException(ErrorCodes.InvalidArgument, $"Unknown condition: {condition}");
+        var regionWait = condition is "region-stable" or "region-changed" ? new RegionWait(condition == "region-stable", settleMs) : null;
+        if (region is not null && regionWait is null)
+            throw new ToolException(ErrorCodes.InvalidArgument, "A region is only for region-stable and region-changed.");
+        if (region is not null && (region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0))
+            throw new ToolException(ErrorCodes.InvalidArgument, "The region must start inside the window and have a width and a height above 0.");
+        if (condition == "region-stable" && timeoutMs <= settleMs)
+            throw new ToolException(ErrorCodes.InvalidArgument, "region-stable needs a timeoutMs above settleMs: it has to see the region unchanged for settleMs.");
         var osLevel = OsWaitConditions.IsOsLevelCondition(condition);
         if (!osLevel) await Dispatcher.InvokeAsync(() => { _session.EnsureNotExpired(); _windowEnumerator.ValidateHandle(handle); return true; }, cancellationToken);
         else if (string.IsNullOrWhiteSpace(target))
@@ -921,6 +933,28 @@ public sealed class ToolService
                     return condition is "element-gone" or "element-hidden"
                         ? new { ok = true, condition, target, elapsedMs = (int)stopwatch.ElapsedMilliseconds }
                         : throw new ToolException(ErrorCodes.WindowGone, "Window closed while waiting.");
+                if (regionWait is not null)
+                {
+                    var (look, began) = await Dispatcher.InvokeAsync(() =>
+                    {
+                        UiaCall.SetTarget(handle);
+                        var start = stopwatch.Elapsed.TotalMilliseconds; // the look may have waited for its turn
+                        try
+                        {
+                            return (Look(handle, region), start);
+                        }
+                        catch (ToolException ex) when (ex.Error.Code == ErrorCodes.CaptureFailed && !NativeMethods.IsWindow(handle))
+                        {
+                            throw new ToolException(ErrorCodes.WindowGone, "Window closed while waiting.");
+                        }
+                    }, cancellationToken);
+                    if (regionWait.Observe(look, began, stopwatch.Elapsed.TotalMilliseconds))
+                        return new { ok = true, condition, elapsedMs = (int)stopwatch.ElapsedMilliseconds, frameHash = look.Frame.Hash };
+                    var left = timeoutMs - (int)stopwatch.ElapsedMilliseconds;
+                    if (left <= 0) break;
+                    await Task.Delay(Math.Min(regionWait.NextPause(stopwatch.Elapsed.TotalMilliseconds), left), cancellationToken);
+                    continue;
+                }
                 try
                 {
                     var outcome = await Dispatcher.InvokeAsync(() => EvaluateWaitCondition(handle, condition, target), cancellationToken);

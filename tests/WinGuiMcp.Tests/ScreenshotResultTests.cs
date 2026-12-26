@@ -21,7 +21,8 @@ public class ScreenshotResultTests
         Scale = 0.5,
         WindowRect = windowRect,
         CaptureMethod = WindowCapture.MethodWgc,
-        Occluded = true
+        Occluded = true,
+        FrameHash = "0f"
     };
 
     [Fact]
@@ -39,7 +40,7 @@ public class ScreenshotResultTests
         var structured = Assert.IsType<JsonElement>(result.StructuredContent).GetRawText();
         Assert.Equal(text, structured);
         Assert.Equal(
-            """{"ok":true,"mimeType":"image/png","width":1,"height":2,"origin":{"x":720,"y":232},"scale":0.5,"windowRect":{"x":712,"y":224,"width":40,"height":30},"captureMethod":"wgc","occluded":true}""",
+            """{"ok":true,"mimeType":"image/png","width":1,"height":2,"origin":{"x":720,"y":232},"scale":0.5,"windowRect":{"x":712,"y":224,"width":40,"height":30},"captureMethod":"wgc","occluded":true,"frameHash":"0f"}""",
             text);
     }
 

@@ -56,3 +56,19 @@ Schema: [tools.md#wait_for](../../tools.md#wait_for).
 **Verification:** `(manual)` wait_for with timeoutMs 10000.
 
 **Out of scope:** Event-driven wait (Phase 2).
+
+---
+
+### TR-P2-TOOL-WaitFor-004 - Region conditions
+
+**Priority:** Should (Phase 2)  
+**Depends on:** TR-P1-TOOL-WaitFor-001, TR-P2-TOOL-Screenshot-005  
+**Spec refs:** [tools.md#wait_for](../../tools.md#wait_for)
+
+**Requirement:** Tool SHALL support `region-stable` and `region-changed` on the image of a window or of a region of it ([ADR-0002](../../adr/0002-operator-gaps.md), `wgui-2x3n5`).
+
+**Acceptance criteria:**
+- [ ] A region that keeps changing → `Timeout` after `timeoutMs`; a region that is unchanged for `settleMs` → `ok: true`.
+- [ ] An image that may show another window satisfies neither condition.
+
+**Verification:** `WaitForRegionTests` (made-up images), `RegionWaitWindowTests` (a real window).

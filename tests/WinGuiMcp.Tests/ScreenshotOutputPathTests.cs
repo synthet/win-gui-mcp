@@ -101,7 +101,7 @@ public sealed class ScreenshotOutputPathTests : IDisposable
         Assert.Equal(bytes.Length, json.GetProperty("bytes").GetInt64());
         Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), json.GetProperty("sha256").GetString());
         Assert.Equal(
-            ["ok", "path", "bytes", "sha256", "mimeType", "width", "height", "origin", "scale", "captureMethod", "occluded"],
+            ["ok", "path", "bytes", "sha256", "mimeType", "width", "height", "origin", "scale", "captureMethod", "occluded", "frameHash"],
             json.EnumerateObject().Select(p => p.Name));
         Assert.Equal((8, 8), (json.GetProperty("width").GetInt32(), json.GetProperty("height").GetInt32()));
         Assert.Equal(json.GetRawText(), Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);

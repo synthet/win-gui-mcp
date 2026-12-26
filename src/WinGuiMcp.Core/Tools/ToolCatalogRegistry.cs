@@ -501,6 +501,8 @@ public static class ToolCatalogRegistry
         ValidateRequiredArguments(descriptor, normArgs);
         if (descriptor.Name == "screenshot")
             ValidateScreenshot(normArgs, scenarioDryRun: scenarioStep && dryRun); // a dry run must refuse what the real call refuses
+        else if (descriptor.Name == "wait_for")
+            ReadRegion(scenarioStep && dryRun ? WithKnownNumbers(normArgs) : normArgs);
 
         if (dryRun)
         {
@@ -525,7 +527,8 @@ public static class ToolCatalogRegistry
                 GetInt(normArgs, "settleMs") ?? 200,
                 GetLong(normArgs, "minBytes") ?? 1L,
                 GetString(normArgs, "changedSinceUtc"),
-                ct);
+                ct,
+                ReadRegion(normArgs));
         }
 
         if (descriptor.Name is "search_tools" or "describe_tool")
@@ -592,15 +595,19 @@ public static class ToolCatalogRegistry
     internal static void ValidateScreenshot(JsonObject args, bool scenarioDryRun)
     {
         if (scenarioDryRun)
-        {
-            args = (JsonObject)args.DeepClone();
-            foreach (var key in RegionKeys.Append("handle"))
-                if (args.ContainsKey(key) && ScenarioEngine.IsUnknownInDryRun(args[key]))
-                    args[key] = 0;
-        }
+            args = WithKnownNumbers(args);
 
         ReadScreenshotHandle(args);
         ReadRegion(args);
+    }
+
+    private static JsonObject WithKnownNumbers(JsonObject args)
+    {
+        args = (JsonObject)args.DeepClone();
+        foreach (var key in RegionKeys.Append("handle"))
+            if (args.ContainsKey(key) && ScenarioEngine.IsUnknownInDryRun(args[key]))
+                args[key] = 0;
+        return args;
     }
 
     private static readonly string[] RegionKeys = ["regionX", "regionY", "regionWidth", "regionHeight"];
@@ -745,7 +752,7 @@ public static class ToolCatalogRegistry
             Make("hotkey", "action", false, "Sends a key chord to the foreground or specified window.", """{"type":"object","required":["keys"],"properties":{"keys":{"type":"string"},"handle":{"type":"integer"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", handleAlias),
             Make("press_key", "action", false, "Presses an individual key (e.g. Tab, Enter, Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight) one or more times.", """{"type":"object","required":["key"],"properties":{"key":{"type":"string"},"handle":{"type":"integer"},"count":{"type":"integer"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", handleAlias),
             Make("screenshot", "capture", true, "Captures a window or full screen and returns the PNG as an image block, with origin and scale in the JSON: screen x = origin.x + round(imageX / scale). With outputPath it writes the PNG there instead (a .png under the capture root; an existing file is overwritten) and returns path, bytes and sha256. Falls back to PrintWindow / Desktop DC for GPU/DirectX windows.", """{"type":"object","properties":{"handle":{"type":"integer"},"regionX":{"type":"integer"},"regionY":{"type":"integer"},"regionWidth":{"type":"integer"},"regionHeight":{"type":"integer"},"scale":{"type":"number"},"outputPath":{"type":"string"}}}""", handleAlias),
-            Make("wait_for", "perception", true, "Waits until a UI or file condition holds or timeout.", """{"type":"object","required":["handle","condition"],"properties":{"handle":{"type":"integer"},"condition":{"type":"string"},"target":{"type":"string"},"timeoutMs":{"type":"integer"},"settleMs":{"type":"integer"},"minBytes":{"type":"integer"},"changedSinceUtc":{"type":"string"}}}""", handleAlias),
+            Make("wait_for", "perception", true, "Waits until a UI, image or file condition holds or timeout.", """{"type":"object","required":["handle","condition"],"properties":{"handle":{"type":"integer"},"condition":{"type":"string"},"target":{"type":"string"},"timeoutMs":{"type":"integer"},"settleMs":{"type":"integer"},"minBytes":{"type":"integer"},"changedSinceUtc":{"type":"string"},"regionX":{"type":"integer"},"regionY":{"type":"integer"},"regionWidth":{"type":"integer"},"regionHeight":{"type":"integer"}}}""", handleAlias),
             Make("toggle", "action", false, "Toggles a check box or toggle button via TogglePattern.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),
             Make("select", "action", false, "Selects a list item, tab item, or radio button via SelectionItemPattern.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),
             Make("expand", "action", false, "Expands a combo box, tree item, or expander via ExpandCollapsePattern.", """{"type":"object","required":["ref"],"properties":{"ref":{"type":"string"},"includeSnapshot":{"type":"boolean"},"allowSelf":{"type":"boolean"}}}""", refAlias),

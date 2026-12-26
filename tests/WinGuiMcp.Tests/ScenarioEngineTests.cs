@@ -788,7 +788,7 @@ public sealed class ScenarioEngineTests : IDisposable
         Assert.Contains('+', image);
         var result = JsonNode.Parse(WinGuiMcp.Common.ToolResponse.Serialize(new WinGuiMcp.Capture.ScreenshotResponse
         {
-            ImageBase64 = image, MimeType = "image/png", Width = 40, Height = 30, Origin = new(0, 0), Scale = 1, CaptureMethod = "test", Occluded = false
+            ImageBase64 = image, MimeType = "image/png", Width = 40, Height = 30, Origin = new(0, 0), Scale = 1, CaptureMethod = "test", Occluded = false, FrameHash = "00"
         }))!;
         var doc = Write("image", """
             scenario: image
