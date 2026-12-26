@@ -60,6 +60,8 @@ In this order. "Port" means the code can be reused with its licence notice, "ide
 | 8 | Window identity: handle plus process start time | HCU [`WindowsProcessIdentity.cs`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/WindowsProcessIdentity.cs) | Detects a handle that another process has taken over. The same process can reuse a handle too, so this needs a second check, as in HCU's [`WindowsWindowIdentityPolicy.cs`](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/WindowsWindowIdentityPolicy.cs) | port | near `wgui-ramlc` |
 | 9 | Several steps in one call | HCU, [up to 64](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/README.md#L37) | Last: it needs feature 1, and scenarios already cover part of it | idea | none |
 
+**Built so far:** the first stage of feature 1, windows and foreground ([#82](https://github.com/synthet/win-gui-mcp/pull/82), [ADR-0003](../adr/0003-action-effects.md)), and feature 2 for images, without saying whether anything changed ([#97](https://github.com/synthet/win-gui-mcp/pull/97), `region-stable` and `region-changed` in [tools.md](../tools.md#wait_for)). Feature 2 on the UI Automation tree is still a draft specification in an open pull request ([#95](https://github.com/synthet/win-gui-mcp/pull/95)).
+
 Rules that go with them:
 
 - **An unknown effect is not an error.** If the check after an action fails, return `ok: true` with the effect `unknown`. An error would invite the agent to repeat an action that already happened.
