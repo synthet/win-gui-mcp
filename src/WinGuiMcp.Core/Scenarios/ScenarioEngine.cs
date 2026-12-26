@@ -640,15 +640,34 @@ public sealed class ScenarioEngine
     }
 
     /// <summary>
-    /// A part of a long text (<c>get_text</c>, ADR-0006) can begin or end inside a secret. The piece in it counts as a secret
-    /// of its own from then on, because the whole one is not found there.
+    /// A part of a long text (<c>get_text</c>, ADR-0006) can begin or end inside a secret, and a shortened name or value
+    /// (ADR-0007) can end inside one. The piece in it counts as a secret of its own from then on, because the whole one is not
+    /// found there.
     /// </summary>
     private static void AddPiecesOfSecrets(JsonNode? output, HashSet<string> secrets)
     {
-        if (output is not JsonObject part || part["text"] is not JsonValue value || !value.TryGetValue(out string? text))
+        if (output is JsonObject part && part["text"] is JsonValue value && value.TryGetValue(out string? text))
+            AddPiecesOfSecrets(text, ScenarioExpression.TryNum(part["start"], out var start) && start > 0, part["nextStart"] is not null, secrets);
+        AddPiecesInShortenedFields(output, secrets);
+    }
+
+    private static void AddPiecesInShortenedFields(JsonNode? node, HashSet<string> secrets)
+    {
+        if (node is JsonArray items)
+            foreach (var item in items)
+                AddPiecesInShortenedFields(item, secrets);
+        if (node is not JsonObject element)
             return;
-        var cutBefore = ScenarioExpression.TryNum(part["start"], out var start) && start > 0;
-        var cutAfter = part["nextStart"] is not null;
+        if (element["fullLength"] is JsonObject shortened)
+            foreach (var (field, _) in shortened)
+                if (element[field] is JsonValue value && value.TryGetValue(out string? text))
+                    AddPiecesOfSecrets(text, cutBefore: false, cutAfter: true, secrets);
+        foreach (var (_, child) in element)
+            AddPiecesInShortenedFields(child, secrets);
+    }
+
+    private static void AddPiecesOfSecrets(string text, bool cutBefore, bool cutAfter, HashSet<string> secrets)
+    {
         foreach (var secret in secrets.ToList())
         {
             if (cutBefore && cutAfter && text.Length >= MinSecretLength && secret.Contains(text, StringComparison.Ordinal))

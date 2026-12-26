@@ -33,4 +33,4 @@
 - Agents, scenarios and other hosts that need a whole long text must ask for it. An assertion that a text is absent can pass wrongly on a cut text.
 - Each part takes as long as a full read.
 - Parts of a text that keeps changing may not fit together. One call with a high `limit` gives a consistent text.
-- `snapshot` and `get_properties` still return long values whole.
+- `snapshot` and `get_properties` still return long values whole. *Changed on 2026-12-26 by [ADR-0007](0007-long-fields.md).*

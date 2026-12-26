@@ -333,6 +333,12 @@ Returns a pruned UIA accessibility tree with stable refs.
 
 **Depth:** a result holds at most 27 levels below its root, whatever `maxDepth` says, because JSON readers stop at 64 levels and each level of the tree takes two. A `snapshotDelta` has the same limit. An element whose children were left out has `states: ["truncated"]`. To see them, call `snapshot` again with its ref as `rootRef`. `find_element` searches all levels that were read, also those that the result left out.
 
+**Long names and values** ([ADR-0007](adr/0007-long-fields.md)): a `name` or `value` above 1,000 characters is shortened to its first part. The element then has `fullLength`, for example `"fullLength": { "value": 48210 }`, with the length of each shortened field in UTF-16 units. An emoji is never split. A `snapshotDelta` has the same limit.
+
+- **The rest of a value:** [`get_text`](#get_text-implemented) with the ref. Start at 0, because it may read another source than `value`. **The rest of a name:** [`get_properties`](#get_properties).
+- **Text typed at the end** of a long field is not in the snapshot. Check it with `get_text` before you type it again.
+- **Search:** `find_element` and `wait_for` compare with the whole field. A shortened name is not the name of the element, so `element-gone` reports it as gone and `match: "exact"` does not find it. Use the ref, or a distinctive part with `contains`.
+
 **Execution:**
 
 1. Resolve HWND → FlaUI `AutomationElement`.
@@ -393,6 +399,8 @@ Locates an element in the snapshot index for the given window.
 
 `matchCount` is the number of elements in the snapshot that match. When it is more than 1, `ref` is only the one that `nth` chose: check that it is the right one, narrow the locator, or pass another `nth` (0 to `matchCount` - 1). The matches are in the order in which the snapshot read them, an element after its children. Elements that it did not read, such as those below `maxDepth`, are not counted. The search uses the latest snapshot of the window. A `snapshot`, and the one that `find_element` takes when there is none, leaves out offscreen elements by default. `wait_for` with `element-exists`, `element-enabled` or `text-visible` takes a new one with them when it succeeds, so the count can differ. A `ref` that `wait_for` gave to an element outside that snapshot, or to one that the snapshot also holds under another ref, is not part of the search: use it at once, or take a new snapshot.
 
+A `name` above 1,000 characters is shortened and marked with `"fullLength": { "name": … }`, as in a [`snapshot`](#snapshot).
+
 **Output (multiple — only when caller uses list mode in Phase 2; MVP returns single)**
 
 Errors: `ElementNotFound`, `Ambiguous`, `WindowGone`, `Timeout`.
@@ -418,7 +426,7 @@ Returns full UEM record for a ref (still no bbox in agent JSON).
 }
 ```
 
-**Output:** UEM node object per [data-model.md](data-model.md).
+**Output:** UEM node object per [data-model.md](data-model.md). A `value` above 10,000 characters is shortened and marked with `fullLength`, as in a [`snapshot`](#snapshot); [`get_text`](#get_text-implemented) reads the rest. The `name` is always whole.
 
 **Execution:** Resolve the ref, then read current UIA value, range limits, toggle/selection/expand state, visibility and enabled properties. This is live readback, not the cached snapshot record. Protected control values are omitted. Error: `ElementNotFound`.
 
@@ -853,7 +861,7 @@ Input: `{ ref, start?, limit? }`. Uses `TextPattern`, `ValuePattern`, or element
 - Positions count UTF-16 units, so an emoji counts as two. A part never splits one: it can be one unit shorter than `limit`, or one longer with `limit: 1`, and it begins one earlier when `start` points into the middle.
 - `start` equal to `total` gives an empty `text`. Above it: `InvalidArgument` with `details.total`; the text has become shorter. A `start` below 0 or a `limit` below 1 is `InvalidArgument` too, and so is a value that is not a whole number, through `execute_tool` and in a scenario. In a direct call the MCP SDK refuses a value that it cannot read, with an error of its own.
 - Every call reads the text of that moment, and all of it, so each part takes as long as a full read. When `total` changes between two parts, they may not fit together. Read a log that only grows up to the first `total`; read any other changing text in one call with a high `limit`.
-- `snapshot` and `get_properties` return long values whole.
+- `snapshot` and `get_properties` shorten long values too, and mark them with [`fullLength`](#snapshot).
 
 ### `inspect_at` (Implemented)
 

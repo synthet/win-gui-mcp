@@ -91,6 +91,15 @@ Each node in a snapshot tree conforms to this shape:
       "type": "string",
       "description": "Current value from ValuePattern or OCR text"
     },
+    "fullLength": {
+      "type": "object",
+      "description": "Only when a result shortened name or value (ADR-0007): the full length of each shortened field",
+      "properties": {
+        "name": { "type": "integer" },
+        "value": { "type": "integer" }
+      },
+      "additionalProperties": false
+    },
     "enabled": {
       "type": "boolean"
     },

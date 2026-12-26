@@ -58,7 +58,7 @@ public sealed class Phase1Tools
         ExecuteOsOnly(() => _tools.GetActiveModal(handle));
 
     [McpServerTool(Name = "snapshot", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Returns a pruned UIA accessibility tree with stable refs.")]
+    [Description("Returns a pruned UIA accessibility tree with stable refs. A name or value above 1000 characters is shortened, and fullLength says how long it is: read a value with get_text, a name with get_properties.")]
     public Task<CallToolResult> Snapshot(
         int handle,
         string scope = "window",
@@ -85,7 +85,7 @@ public sealed class Phase1Tools
         Execute(() => _tools.FindElement(handle, by, value, nth, match));
 
     [McpServerTool(Name = "get_properties", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
-    [Description("Returns full UEM record for a ref.")]
+    [Description("Returns full UEM record for a ref. A value above 10000 characters is shortened, and fullLength says how long it is: read it with get_text.")]
     public Task<CallToolResult> GetProperties(string @ref) =>
         Execute(() => _tools.GetProperties(@ref));
 
