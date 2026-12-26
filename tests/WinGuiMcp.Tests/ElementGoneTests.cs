@@ -1,7 +1,11 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using WinGuiMcp.Action;
+using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
+using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
+using WinGuiMcp.Session;
 using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
@@ -10,11 +14,21 @@ namespace WinGuiMcp.Tests;
 /// wgui-z02va: element-gone and element-hidden succeed only when a search of the window found nothing on screen.
 /// Opens a small window that never takes the focus; sends no input.
 /// </summary>
-public sealed class ElementGoneTests
+public sealed class ElementGoneTests : IDisposable
 {
-    public ElementGoneTests() => UiaWarmUp.Once();
+    /// <summary>Its own worker: tests that run at the same time can keep the shared one busy, and the wait then starts too late.</summary>
+    private readonly UiaDispatcher _worker = new();
+    private readonly Phase1Tools _tools;
 
-    private readonly Phase1Tools _tools = new(TestServiceFactory.Create());
+    public ElementGoneTests()
+    {
+        UiaWarmUp.Once();
+        var windows = new WindowEnumerator();
+        _tools = new Phase1Tools(new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
+            new PatternExecutor(new InputSimulator(), windows), new InputSimulator(), new WindowCapture(), _worker));
+    }
+
+    public void Dispose() => _worker.Dispose();
 
     private async Task<JsonElement> Wait(int handle, string condition, string target, int timeoutMs)
     {
@@ -28,7 +42,7 @@ public sealed class ElementGoneTests
         AssertOk(await Wait(handle, "element-exists", target, 15000));
         var wait = Wait(handle, "element-gone", target, 15000);
         await Task.Delay(1500);
-        Assert.False(wait.IsCompleted);
+        Assert.False(wait.IsCompleted, wait.IsCompleted ? (await wait).GetRawText() : null);
         return wait;
     }
 
