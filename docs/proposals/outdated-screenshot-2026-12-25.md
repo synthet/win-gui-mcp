@@ -1,6 +1,6 @@
 # Spec: refuse a click on an outdated screenshot
 
-**Status:** Draft. Section 8 has three questions for the owner. Nothing here is normative until an ADR accepts it.
+**Status:** Accepted by the owner on 2026-12-25, see [ADR-0004](../adr/0004-outdated-screenshots.md). [tools.md](../tools.md) adopts it in the pull request that builds it; from then on tools.md is the authority.
 **Date:** 2026-12-25
 **Phase:** 2
 **Related:** [adoption proposal](computer-use-landscape-2026-12-24.md) section 3, feature 3; [action effects](action-effects-2026-12-24.md); [`click`](../tools.md#click); [`screenshot`](../tools.md#screenshot)
@@ -90,7 +90,7 @@ Without `handle`, unless it says otherwise:
 | The same, but with a screenshot of another part of the screen before the click | V5 in the older view | Refused |
 | Screenshot of the main window, screenshot with the dialog, OK, click in the main window where the dialog was | V3, then V1 | Sent, with `handle` screenshots and with full-screen ones |
 | Screenshot with a dialog, the dialog closes, click on its button | V3, then E2 | Refused, unless an earlier view shows the window behind it at that point |
-| Screenshot, the window moves away or is minimised, click where it was | V5 | Refused |
+| Screenshot, the window moves away or is minimised, click where it was | V5, or V3 for a window that is also cloaked | Refused, unless an earlier view shows the window behind it at that point |
 | Screenshot, the window moves a little, click, with or without `handle` | V2 | Refused, `moved` |
 
 ### 4.5 When a read fails during the comparison
@@ -144,7 +144,7 @@ Two reads of the window list per desktop copy, two of one position per window ca
 ## 6. Non-goals
 
 - **Changed content in a window that has not moved:** scrolling, another tab, a page that finished loading. A second stage could compare the image around the point. That needs measurements first: a caret, a hover effect or the text typed in between must not refuse a click. `frameHash` cannot do it, because in a large image it misses small changes.
-- **Clicks that are still sent although they may be wrong,** all as today: into the Start menu, Search or a notification that opened over the point, or into the window behind one of them after it closed; into a new popup of the `handle` window; into the main window where a closed dialog had its button, when an older view shows the main window there.
+- **Clicks that are still sent although they may be wrong,** all as today: into the Start menu, Search or a notification that opened over the point, or into the window behind one of them after it closed; into a new or moved popup of the `handle` window; into the main window where a closed dialog had its button, when an older view shows the main window there.
 - The end point of a drag, and scenario steps.
 - An age limit for screenshots.
 - Returning a new screenshot with the error, as Hybrid Computer Use does. It would add an image to an error result.
@@ -156,7 +156,7 @@ The comparison is a function of the views, the point, `handle`, the hit window a
 | # | Criterion |
 |---|---|
 | AC-1 | WHEN no view contains the point (E1), no window is at the point, or the hit window is not in the window list THEN the call behaves as before |
-| AC-2 | WHEN the wanted window was at the point in the newest view that decides and is still at that position (V1) THEN the input is sent, also after other actions, and with `handle` also in a popup; WHEN the `handle` window has moved and a later desktop copy shows its open menu at the point THEN a click there with `handle` is sent |
+| AC-2 | WHEN the wanted window was at the point in the newest view that decides and is still at that position (V1) THEN the input is sent, also after other actions, and with `handle` also in a popup; WHEN an older view shows the `handle` window at the point, it has moved since, and a later desktop copy shows its open menu there THEN a click there with `handle` is sent |
 | AC-3 | WHEN left, top, width or height differs from that view (V2) THEN the reason is `moved`, with and without `handle`, also when a newer view has the window at its new position but does not contain the point |
 | AC-4 | WHEN another window was at the point (V5) THEN without `handle` the reason is `otherWindow`. One test each for a new dialog, a new list without a title bar, a covering window, a window that was minimised or moved away, and a view with no more windows at the point. With `handle` the next older view decides |
 | AC-5 | WHEN the window seen at the point is closed, hidden or cloaked, or its handle has another process id, THEN the next older view decides (V3). Without one the reason is `closed` without `handle`, also after a screenshot of an unrelated window, and the input is sent with `handle` (E2), also when V5 left the views |
@@ -165,14 +165,14 @@ The comparison is a function of the views, the point, `handle`, the hit window a
 | AC-8 | WHEN a dialog has opened over the point and a later screenshot was cropped to another place THEN the click is refused; WHEN a window has moved and a later desktop copy shows it fully covered THEN a click with `handle` at the old point is refused with `moved` |
 | AC-9 | WHEN the 21st view is stored THEN the oldest is forgotten; WHEN the position or the list differs before and after the capture, a read fails, or the window is minimised THEN the screenshot succeeds without a view; WHEN the screenshot fails or times out THEN there is no view; WHEN it was written to `outputPath` THEN there is one |
 | AC-10 | WHEN a read during the comparison fails, except for a window that no longer exists, THEN the input is sent; WHEN the state fits again within 200 ms THEN it is sent; WHEN a protected window comes to the point during these 200 ms THEN nothing is sent and the error is `TargetNotAllowed`; WHEN with `handle` it leaves the point within them THEN the input is sent. A refusal is as in 4.6 without `outcomeUnknown`. Tested with a fake clock |
-| AC-11 | WHEN a real window moves a little between a `screenshot` and a `click`, `scroll` or `drag` by coordinates, also a drag to a ref, so that the point is still inside it, THEN the error has `stale: true` and `moved`, and the window gets no mouse input; after a new screenshot it does. Also through `execute_tool`. A point given by a ref and the end point of a drag are not checked |
+| AC-11 | WHEN a real window moves a little between a `screenshot` and a `click`, `scroll` or `drag` by coordinates, also a drag to a ref, so that the point is still inside it, THEN the error has `stale: true` and `moved`, and the window gets no mouse input; after a new screenshot it does. Also through `execute_tool`. A point given by a ref and the end point of a drag are not checked. An incomplete drag stays `InvalidArgument`, and a protected end point is reported before an outdated start |
 | AC-12 | WHEN a scenario takes a screenshot, moves the window and clicks a point THEN the click is sent; WHEN the agent took a screenshot before the run THEN the result is the same |
 | AC-13 | WHEN the feature is merged THEN tools.md, errors.md, scenarios.md and the server instructions describe it, no input schema has changed, and the pull request states the measured time per screenshot and per click |
 
-## 8. Questions for the owner
+## 8. Decisions of the owner
 
-| # | Question | Recommendation |
+| # | Question | Decision, 2026-12-25 |
 |---|---|---|
-| 1 | Check always, or only when the agent passes the id of a screenshot? | **Always.** 56 of 65 calls did not even pass `handle` (section 2). An id would be exact, but agents would rarely send it |
-| 2 | Use `VisibilityMismatch` with `stale: true`, or a new error code? | **The existing code.** It already means that the input would not reach the intended window, and agents know the way out |
-| 3 | Leave changed content for a second stage? | **Yes.** Comparing windows needs no threshold. Comparing pixels does, and a wrong one refuses good clicks |
+| 1 | Check always, or only when the agent passes the id of a screenshot? | Always. 56 of 65 calls did not even pass `handle` (section 2), so agents would rarely send an id |
+| 2 | Use `VisibilityMismatch` with `stale: true`, or a new error code? | The existing code. It already means that the input would not reach the intended window |
+| 3 | Leave changed content for a second stage? | Yes. Comparing windows needs no threshold. Comparing pixels does, and a wrong one refuses good clicks |
