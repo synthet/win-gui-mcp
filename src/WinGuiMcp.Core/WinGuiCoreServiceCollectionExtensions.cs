@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
+using WinGuiMcp.Common;
 using WinGuiMcp.Overlay;
 using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
@@ -17,6 +18,9 @@ public sealed class WinGuiCoreOptions
 
     /// <summary>Write a stderr warning when the process is not Per-Monitor-V2 DPI aware.</summary>
     public bool WarnIfNotPerMonitorV2 { get; set; } = true;
+
+    /// <summary>Refuse every tool that changes an app or the desktop (ADR-0005). On when <c>WINGUI_READ_ONLY</c> is set.</summary>
+    public bool ReadOnly { get; set; } = ReadOnlyMode.FromEnvironment();
 
     /// <summary>Show a virtual cursor where the tools act. Off unless <c>WINGUI_SHOW_CURSOR</c> is set.</summary>
     public bool ShowCursor { get; set; } = CursorOverlay.IsSwitchedOn(Environment.GetEnvironmentVariable(CursorOverlay.EnvironmentVariable));
@@ -38,6 +42,8 @@ public static partial class WinGuiCoreServiceCollectionExtensions
         if (options.WarnIfNotPerMonitorV2 && !IsPerMonitorV2())
             Console.Error.WriteLine("warning: process is not Per-Monitor-V2 DPI aware; coordinates may not match physical pixels. Ship an app.manifest with <dpiAwareness>PerMonitorV2</dpiAwareness>.");
 
+        if (options.ReadOnly && ReadOnlyMode.WarningFor(Environment.GetEnvironmentVariable(ReadOnlyMode.EnvironmentVariable)) is { } readOnlyWarning)
+            Console.Error.WriteLine("warning: " + readOnlyWarning);
         services.AddSingleton(options);
         // ADR-0002 M6: the protected set is recorded now, when the host is built, not on first use.
         var protectedWindows = ProtectedWindows.Detect(Environment.GetEnvironmentVariable(ProtectedWindows.EnvironmentVariable));

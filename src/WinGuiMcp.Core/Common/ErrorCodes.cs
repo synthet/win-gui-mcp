@@ -15,6 +15,7 @@ public static class ErrorCodes
     public const string FocusFailed = "FocusFailed";
     public const string TextMismatch = "TextMismatch";
     public const string TargetNotAllowed = "TargetNotAllowed";
+    public const string WritesNotAllowed = "WritesNotAllowed";
     public const string InvalidArgument = "InvalidArgument";
     public const string CaptureFailed = "CaptureFailed";
     public const string LaunchFailed = "LaunchFailed";

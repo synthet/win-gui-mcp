@@ -34,7 +34,9 @@ builder.Services.AddSingleton<ScenarioTools>();
 builder.Services.AddSingleton<CompactDiscoveryTools>();
 
 builder.Services.AddOptions<McpServerOptions>()
-    .Configure<ProtectedWindows>((options, protectedWindows) => options.ServerInstructions = ServerInstructions.For(protectedWindows.StartupWarning, protectedWindows.ProtectsNothing));
+    .Configure<ProtectedWindows, WinGuiCoreOptions>((options, protectedWindows, core) => options.ServerInstructions = core.ReadOnly
+        ? ServerInstructions.ReadOnlyText
+        : ServerInstructions.For(protectedWindows.StartupWarning, protectedWindows.ProtectsNothing));
 
 var mcpBuilder = builder.Services
     .AddMcpServer(options =>
@@ -45,7 +47,15 @@ var mcpBuilder = builder.Services
             Version = "0.1.0"
         };
     })
-    .WithStdioServerTransport();
+    .WithStdioServerTransport()
+    // ADR-0005: a read-only server does not offer what it refuses. The tools stay registered, so an old list gets the refusal.
+    .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (request, ct) =>
+    {
+        var result = await next(request, ct);
+        if (request.Services!.GetRequiredService<WinGuiCoreOptions>().ReadOnly)
+            result.Tools = [.. result.Tools.Where(t => !ToolCatalogRegistry.IsWriteTool(t.Name))];
+        return result;
+    }));
 
 if (compactMode)
     mcpBuilder.WithTools<CompactDiscoveryTools>();

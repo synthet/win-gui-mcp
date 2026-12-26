@@ -133,6 +133,16 @@ Product specs may still describe Settings flows for **manual operator** verifica
 
 The agent that drives WinGuiMcp usually runs in a window on the same desktop (a terminal or IDE), sometimes a window of the very app it was asked to drive. [ADR-0002](adr/0002-operator-gaps.md) specifies that the server protects the windows of its ancestor processes that exist at startup, plus `WINGUI_PROTECTED_WINDOWS`; input to them fails with `TargetNotAllowed` unless the call passes `allowSelf: true`. Keyboard input without a target goes to the foreground window, so it is checked against the foreground window. When the server finds no host window, it warns on stderr and in the `initialize` instructions, and says whether any configured entry matches an open window. See [tools.md](tools.md#protected-windows-and-allowself). This guards against mis-targeting, not against a hostile agent: `allowSelf` is a per-call opt-out.
 
+## Read-only mode
+
+With `WINGUI_READ_ONLY=1` the server refuses every tool that clicks, types, scrolls, or opens, moves or closes a window ([tools.md](tools.md#read-only-mode), [ADR-0005](adr/0005-read-only-mode.md)). Use it when a task only has to look. A client that allows `execute_tool` or `run_scenario` allows every tool behind them, so permission rules in the client do not replace it.
+
+- **No boundary against an agent with a shell.** Such an agent can start the server without the variable, change the configuration or use another program. The mode prevents mistakes and narrows a client that has no shell.
+- **Only this server.** Another MCP server in the same client is not affected, and neither are the own tools of another host that uses `WinGuiMcp.Core`.
+- **Providers are trusted.** A scenario step of another host that is wrongly marked as reading is run.
+- **It hides nothing.** Everything on the screen stays readable, including secrets, and `screenshot` with `outputPath` and scenario receipts still write files.
+- **Reading can have effects.** Some apps build their accessibility tree only when something asks for it, and may become slower. That is the same without the mode.
+
 ## Confirmation gate (Phase 4)
 
 Configurable patterns requiring explicit user approval before execution:

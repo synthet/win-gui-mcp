@@ -43,6 +43,9 @@ public sealed class ScenarioEngineOptions
     public string RunsDir { get; set; } = Environment.GetEnvironmentVariable("WINGUI_SCENARIO_RUNS")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinGuiMcp", "runs");
     public List<string> ScenarioRoots { get; } = [];
+    /// <summary>Refuse every write step, also with <c>allowWrites</c> (ADR-0005). <c>AddScenarioEngine</c> takes it from <see cref="WinGuiCoreOptions.ReadOnly"/>.</summary>
+    public bool ReadOnly { get; set; } = ReadOnlyMode.FromEnvironment();
+
     public TimeSpan ResumeTokenLifetime { get; set; } = TimeSpan.FromHours(12);
     /// <summary>Optional: capture the screen to a PNG on failure (on_error.screenshot). Returns the path.</summary>
     public Func<string, string?>? ErrorCapture { get; set; }
@@ -206,6 +209,9 @@ public sealed class ScenarioEngine
 
     public Task<RunOutcome> RunAsync(ScenarioDocument doc, ScenarioRunOptions run, CancellationToken ct)
     {
+        if (_options.ReadOnly && run.AllowWrites && !run.DryRun)
+            throw ReadOnlyMode.RunRefused();
+
         var problems = Validate(doc, run.Params);
         var runId = $"{Slug(doc.Name)}-{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}-{RandomNumberGenerator.GetHexString(4).ToLowerInvariant()}";
         if (problems.Count > 0)
@@ -223,7 +229,7 @@ public sealed class ScenarioEngine
 
     public async Task<RunOutcome> ResumeAsync(string token, bool approve, IReadOnlyDictionary<string, JsonNode?>? secretParams, CancellationToken ct)
     {
-        var (runDir, state) = RunStore.Claim(_options.RunsDir, token, _options.ResumeTokenLifetime);
+        var (runDir, state) = RunStore.Claim(_options.RunsDir, token, _options.ResumeTokenLifetime, refuseWrites: _options.ReadOnly && approve);
         var doc = ScenarioLoader.Load(state.ScenarioPath);
         if (doc.Sha256 != state.ScenarioSha256)
             throw new ScenarioException(ScenarioErrorCodes.ResumeTokenInvalid,
@@ -433,6 +439,11 @@ public sealed class ScenarioEngine
         // ------------------------------------------------ provider step
         var (provider, descriptor, local) = FindStep(action)
             ?? throw new ScenarioException(ScenarioErrorCodes.StepNotFound, $"unknown step '{action}'");
+        if (_options.ReadOnly && !descriptor.ReadOnly && !state.DryRun)
+        {
+            entry["readOnly"] = false;
+            throw new ScenarioException(ScenarioErrorCodes.WritesNotAllowed, ReadOnlyMode.Message(action));
+        }
         var args = ScenarioInterpolation.Apply(rawArgs ?? new JsonObject(), scope) as JsonObject
             ?? throw new ScenarioException(ScenarioErrorCodes.ScenarioInvalid, $"{action}: arguments must be a mapping");
         entry["args"] = ForReport(args, secrets);
@@ -780,7 +791,7 @@ internal static class RunStore
         return $"{state.RunId}.{secret}";
     }
 
-    public static (string RunDir, RunState State) Claim(string runsDir, string token, TimeSpan lifetime)
+    public static (string RunDir, RunState State) Claim(string runsDir, string token, TimeSpan lifetime, bool refuseWrites = false)
     {
         var dot = token.LastIndexOf('.');
         if (dot <= 0)
@@ -795,8 +806,11 @@ internal static class RunStore
         var j = Read(statePath);
         if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(j["tokenSha256"]!.ToString()), Convert.FromHexString(Hash(token[(dot + 1)..]))))
             throw new ScenarioException(ScenarioErrorCodes.ResumeTokenInvalid, "Resume token does not match.");
-        if (DateTimeOffset.Parse(j["pausedUtc"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture) + lifetime < DateTimeOffset.UtcNow)
+        var expires = DateTimeOffset.Parse(j["pausedUtc"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture) + lifetime;
+        if (expires < DateTimeOffset.UtcNow)
             throw new ScenarioException(ScenarioErrorCodes.ResumeTokenInvalid, "Resume token expired; start a new run.");
+        if (refuseWrites && j["allowWrites"]!.GetValue<bool>())
+            throw ReadOnlyMode.ResumeRefused(expires); // before the token is used up
         File.Delete(statePath); // single use
 
         var state = new RunState

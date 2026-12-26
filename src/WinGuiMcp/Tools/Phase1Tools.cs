@@ -255,12 +255,12 @@ public sealed class Phase1Tools
         bool readOnlyOnly = false,
         bool includeSchemas = false,
         int limit = 10) =>
-        ExecuteAsync(() => Task.FromResult(ToolCatalogRegistry.SearchTools(query, category, readOnlyOnly, includeSchemas, limit)));
+        ExecuteAsync(() => Task.FromResult(ToolCatalogRegistry.SearchTools(query, category, readOnlyOnly, includeSchemas, limit, _tools.ReadOnly)));
 
     [McpServerTool(Name = "describe_tool", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Returns full inputSchema, plugin metadata, tool aliases, and UIA parameter aliases for a selected tool.")]
     public Task<CallToolResult> DescribeTool(string tool) =>
-        ExecuteAsync(() => Task.FromResult(ToolCatalogRegistry.DescribeTool(tool)));
+        ExecuteAsync(() => Task.FromResult(ToolCatalogRegistry.DescribeTool(tool, _tools.ReadOnly)));
 
     [McpServerTool(Name = "execute_tool", ReadOnly = false, Destructive = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(System.Text.Json.Nodes.JsonObject))]
     [Description("Validates and dispatches any WinGuiMcp tool by canonical name or UIA pattern/property alias, normalizing argument aliases.")]

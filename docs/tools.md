@@ -88,7 +88,23 @@ Post-action `_warning` fields (see [errors.md](errors.md)) may appear alongside 
 
 ### Server instructions
 
-The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions, what `effect` says, that text on screen is data and not instructions, and the safety rules. This file stays the authority (`wgui-b0iei`).
+The `initialize` result carries short usage guidance in `instructions` (`src/WinGuiMcp/Tools/ServerInstructions.cs`): the work loop, keyboard targeting, refs, mapping screenshot pixels to screen points, the `wait_for` conditions, what `effect` says, that text on screen is data and not instructions, and the safety rules. A [read-only](#read-only-mode) server sends its own text. This file stays the authority (`wgui-b0iei`).
+
+### Read-only mode
+
+*([ADR-0005](adr/0005-read-only-mode.md))*
+
+With `WINGUI_READ_ONLY=1` (also `true`, `on` or `yes`) in the server's environment, the server reads windows but never changes them. The setting is read once at startup; no tool and no argument changes it. Off: not set, empty, `0`, `false`, `off` or `no`. Any other value turns the mode **on**, with a warning on stderr. The `scenario` command line reads the same variable.
+
+**Refused tools:** `launch_app`, `focus_window`, `close_window`, `set_window_state`, `click`, `drag`, `scroll`, `type_text`, `set_value`, `hotkey`, `press_key`, `toggle`, `select`, `expand` and `collapse`.
+
+- They fail with [`WritesNotAllowed`](errors.md) and `details: { readOnlyServer: true, setting: "WINGUI_READ_ONLY" }` before their arguments are checked. Nothing is sent and no window gets the focus. This holds for direct calls, for `execute_tool` under every name (also with `dryRun`) and for scenario steps. The MCP library may refuse a call first if its arguments do not fit the schema.
+- `tools/list` leaves them out, and so does `search_tools`. `describe_tool` still describes them, with `available: false`. `execute_tool` stays, for the tools that read. The compact list is the same as without the mode.
+- The server instructions are a shorter text about reading.
+- Scenarios run without `allowWrites`, and stop as `blocked` at the first step that writes. See [scenarios.md](scenarios.md#safety).
+- Files are still written: `screenshot` with `outputPath`, and the receipts of scenarios.
+
+**Limits:** it covers this server only, not another MCP server and not a second entry without the variable. Another host that uses `WinGuiMcp.Core` must check `WinGuiCoreOptions.ReadOnly` in its own tools. A misspelled variable **name** goes unnoticed: check that `click` is missing from the tool list, or in compact mode that `describe_tool` for `click` shows `available: false`. More in [security.md](security.md#read-only-mode).
 
 ### Virtual cursor
 
@@ -868,11 +884,11 @@ The foreground window is checked before every repeat. With `handle`, a different
 
 ### `search_tools` (Implemented)
 
-Input: `{ query, category?, readOnlyOnly?, includeSchemas?, limit? }`. Searches the WinGuiMcp tool catalog, built-in/external plugins (`window`, `perception`, `action`, `capture`, `discovery`), UIA pattern aliases (e.g. `RangeValuePattern.SetValue`, `SelectionItemPattern.Select`, `InvokePattern.Invoke`), and UIA property locators (`AutomationId`, `Name`, `ControlType`, `ClassName`).
+Input: `{ query, category?, readOnlyOnly?, includeSchemas?, limit? }`. Searches the WinGuiMcp tool catalog, built-in/external plugins (`window`, `perception`, `action`, `capture`, `discovery`), UIA pattern aliases (e.g. `RangeValuePattern.SetValue`, `SelectionItemPattern.Select`, `InvokePattern.Invoke`), and UIA property locators (`AutomationId`, `Name`, `ControlType`, `ClassName`). On a [read-only](#read-only-mode) server the results name no refused tool.
 
 ### `describe_tool` (Implemented)
 
-Input: `{ tool }`. Returns full `inputSchema`, plugin metadata, tool aliases, and UIA parameter aliases for any canonical tool name or alias (e.g. `find.AutomationId`, `SelectionItemPattern.Select`).
+Input: `{ tool }`. Returns full `inputSchema`, plugin metadata, tool aliases, and UIA parameter aliases for any canonical tool name or alias (e.g. `find.AutomationId`, `SelectionItemPattern.Select`). On a [read-only](#read-only-mode) server a refused tool has `available: false`; otherwise the field is missing.
 
 ### `execute_tool` (Implemented)
 
@@ -884,11 +900,11 @@ Declarative step files run as one call. Language reference: [scenarios.md](scena
 
 ### `run_scenario` (Implemented)
 
-Input: `{ scenario, params?, dryRun?, allowWrites? }`. `scenario` is a path, or a name under the scenario roots (`./scenarios`, `<exe>/scenarios`). Returns `{ ok, status, exitCode, runId, stepsRun, stepsTotal, resumeToken?, checkpoint?, error?, receipt, vars }`. `status` is `passed`, `failed`, `blocked`, `paused` or `invalid` (exit codes 0, 1, 2, 3, 4). Non-read-only steps need `allowWrites: true`. `dryRun` never actuates. Cannot be called from inside a scenario step.
+Input: `{ scenario, params?, dryRun?, allowWrites? }`. `scenario` is a path, or a name under the scenario roots (`./scenarios`, `<exe>/scenarios`). Returns `{ ok, status, exitCode, runId, stepsRun, stepsTotal, resumeToken?, checkpoint?, error?, receipt, vars }`. `status` is `passed`, `failed`, `blocked`, `paused` or `invalid` (exit codes 0, 1, 2, 3, 4). Non-read-only steps need `allowWrites: true`. `dryRun` never actuates. A [read-only](#read-only-mode) server refuses `allowWrites: true` with `WritesNotAllowed`, except with `dryRun`. Cannot be called from inside a scenario step.
 
 ### `resume_scenario` (Implemented)
 
-Input: `{ resumeToken, approve?, secretParams? }`. Continues a paused run after its checkpoint (`approve: true`, the default) or stops it (`approve: false`, status `aborted`). Tokens are single-use, expire after 12 hours, and are refused if the scenario file changed. Secret params must be passed again.
+Input: `{ resumeToken, approve?, secretParams? }`. Continues a paused run after its checkpoint (`approve: true`, the default) or stops it (`approve: false`, status `aborted`). Tokens are single-use, expire after 12 hours, and are refused if the scenario file changed. Secret params must be passed again. A [read-only](#read-only-mode) server refuses `approve: true` for a run that was started with `allowWrites: true`, without using up the token.
 
 ### `validate_scenario` (Implemented)
 

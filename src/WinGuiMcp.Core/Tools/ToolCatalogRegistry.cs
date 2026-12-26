@@ -164,6 +164,13 @@ public static class ToolCatalogRegistry
 
     /// <summary>Canonical names of every catalog tool (used by the scenario step provider).</summary>
     public static IReadOnlyList<string> ToolNames => ToolDescriptors.Select(d => d.Name).ToArray();
+    /// <summary>
+    /// Whether a canonical tool name is a tool that changes an app or the desktop. <c>execute_tool</c> is marked as writing
+    /// too, but only runs other tools (ADR-0005).
+    /// </summary>
+    public static bool IsWriteTool(string name) =>
+        ToolDescriptors.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { ReadOnly: false, Name: not "execute_tool" };
+
     private static readonly List<WinGuiPluginDescriptor> ExternalPlugins = [];
     private static bool _pluginsLoaded;
 
@@ -242,8 +249,17 @@ public static class ToolCatalogRegistry
 
     public static (string ResolvedTool, JsonObject NormalizedArguments) ResolveToolAndArguments(string rawTool, JsonObject? rawArguments)
     {
-        EnsurePluginsLoaded();
         var args = rawArguments is not null ? (JsonObject)rawArguments.DeepClone() : new JsonObject();
+        var (resolvedTool, locator) = ResolveToolName(rawTool);
+        if (locator is not null && !args.ContainsKey("by"))
+            args["by"] = locator;
+        return (resolvedTool, NormalizeArgumentsForTool(resolvedTool, args));
+    }
+
+    /// <summary>The canonical name, and the locator that an alias such as <c>find.AutomationId</c> stands for.</summary>
+    private static (string Tool, string? Locator) ResolveToolName(string? rawTool)
+    {
+        EnsurePluginsLoaded();
         var trimmed = (rawTool ?? string.Empty).Trim();
         if (trimmed.StartsWith("wingui.", StringComparison.OrdinalIgnoreCase))
             trimmed = trimmed["wingui.".Length..];
@@ -260,14 +276,11 @@ public static class ToolCatalogRegistry
             var normalizedBy = NormalizeLocatorBy(suffix);
             if (normalizedBy is "automationId" or "name" or "role" or "className" or "text")
             {
-                resolvedTool = "find_element";
-                if (!args.ContainsKey("by"))
-                    args["by"] = normalizedBy;
+                return ("find_element", normalizedBy);
             }
         }
 
-        var normalizedArgs = NormalizeArgumentsForTool(resolvedTool, args);
-        return (resolvedTool, normalizedArgs);
+        return (resolvedTool, null);
     }
 
     public static JsonObject NormalizeArgumentsForTool(string canonicalTool, JsonObject rawArgs)
@@ -344,12 +357,14 @@ public static class ToolCatalogRegistry
         return key;
     }
 
+    /// <param name="readOnlyServer">Leave out every tool that this server refuses (ADR-0005).</param>
     public static object SearchTools(
         string query,
         string? category = null,
         bool readOnlyOnly = false,
         bool includeSchemas = false,
-        int limit = 10)
+        int limit = 10,
+        bool readOnlyServer = false)
     {
         EnsurePluginsLoaded();
         limit = Math.Clamp(limit, 1, 50);
@@ -380,7 +395,7 @@ public static class ToolCatalogRegistry
                         parameterName = f.ParameterName,
                         description = f.Description,
                         aliases = f.Aliases,
-                        supportedTools = f.SupportedTools,
+                        supportedTools = readOnlyServer ? f.SupportedTools.Where(t => !IsWriteTool(t)).ToArray() : f.SupportedTools,
                         score = Math.Round(fScore, 3)
                     });
                     foreach (var st in f.SupportedTools)
@@ -393,6 +408,7 @@ public static class ToolCatalogRegistry
         foreach (var d in ToolDescriptors)
         {
             if (readOnlyOnly && !d.ReadOnly) continue;
+            if (readOnlyServer && IsWriteTool(d.Name)) continue;
             if (!string.IsNullOrWhiteSpace(category) &&
                 !d.Category.Equals(category, StringComparison.OrdinalIgnoreCase) &&
                 !d.PluginId.Equals(category, StringComparison.OrdinalIgnoreCase))
@@ -442,7 +458,8 @@ public static class ToolCatalogRegistry
         };
     }
 
-    public static object DescribeTool(string tool)
+    /// <param name="readOnlyServer">Mark a tool that this server refuses (ADR-0005).</param>
+    public static object DescribeTool(string tool, bool readOnlyServer = false)
     {
         EnsurePluginsLoaded();
         if (string.IsNullOrWhiteSpace(tool))
@@ -452,7 +469,7 @@ public static class ToolCatalogRegistry
         var descriptor = ToolDescriptors.FirstOrDefault(d => d.Name.Equals(resolvedName, StringComparison.OrdinalIgnoreCase))
             ?? throw new ToolException(ErrorCodes.InvalidArgument, $"Unknown tool or alias '{tool}'. Use search_tools to discover available tools.");
 
-        return new
+        var described = new
         {
             ok = true,
             id = $"wingui.{descriptor.Name}",
@@ -467,6 +484,12 @@ public static class ToolCatalogRegistry
             injectedDefaults = injectedArgs,
             inputSchema = descriptor.InputSchema
         };
+        if (!readOnlyServer || !IsWriteTool(descriptor.Name))
+            return described;
+
+        var marked = JsonNode.Parse(ToolResponse.Serialize(described))!.AsObject();
+        marked["available"] = false;
+        return marked;
     }
 
     public static Task<object> ExecuteToolAsync(
@@ -490,6 +513,10 @@ public static class ToolCatalogRegistry
     {
         if (string.IsNullOrWhiteSpace(tool))
             throw new ToolException(ErrorCodes.InvalidArgument, "Argument 'tool' is required.");
+
+        // Before the arguments: a refusal must not depend on them. A dry run of a scenario only checks the file.
+        if (tools.ReadOnly && !(scenarioStep && dryRun) && ResolveToolName(tool).Tool is var name && IsWriteTool(name))
+            throw ReadOnlyMode.Refused(name);
 
         var (resolvedTool, normArgs) = ResolveToolAndArguments(tool, arguments);
         if (resolvedTool.Equals("execute_tool", StringComparison.OrdinalIgnoreCase))
@@ -539,8 +566,9 @@ public static class ToolCatalogRegistry
                     GetString(normArgs, "category"),
                     GetBool(normArgs, "readOnlyOnly") ?? false,
                     GetBool(normArgs, "includeSchemas") ?? false,
-                    GetInt(normArgs, "limit") ?? 10)
-                : DescribeTool(GetString(normArgs, "tool")!);
+                    GetInt(normArgs, "limit") ?? 10,
+                    tools.ReadOnly)
+                : DescribeTool(GetString(normArgs, "tool")!, tools.ReadOnly);
         }
 
         // These two read window state from the OS only, so a stuck UIA worker must not hold them up.
@@ -550,7 +578,7 @@ public static class ToolCatalogRegistry
         return await tools.Dispatcher.InvokeAsync(() => ToolService.WithTargetCheck(checkTarget, () => DispatchSync(tools, descriptor.Name, normArgs), scenarioStep));
     }
 
-    private static object DispatchSync(ToolService tools, string name, JsonObject args) => name switch
+    internal static object DispatchSync(ToolService tools, string name, JsonObject args) => name switch
     {
         "list_windows" => tools.ListWindows(GetString(args, "filter"), GetBool(args, "includeMinimized") ?? false),
         "launch_app" => tools.LaunchApp(GetString(args, "path"), GetString(args, "appUserModelId"), GetString(args, "args"), GetInt(args, "waitForWindowMs") ?? 10000),
