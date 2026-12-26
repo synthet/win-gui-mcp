@@ -43,6 +43,61 @@ public sealed class InputEventsTests
         Assert.Equal([true, false, false, true], sent.Select(i => (i.U.Keyboard.dwFlags & ExtendedKey) != 0));
     }
 
+    /// <summary>A character is not a key code: that of the full stop is Delete, and that of [ is the Windows key.</summary>
+    [Theory]
+    [InlineData(".", 0xBE)]
+    [InlineData(",", 0xBC)]
+    [InlineData("/", 0xBF)]
+    [InlineData(";", 0xBA)]
+    [InlineData("'", 0xDE)]
+    [InlineData("[", 0xDB)]
+    [InlineData("]", 0xDD)]
+    [InlineData("\\", 0xDC)]
+    [InlineData("`", 0xC0)]
+    [InlineData("-", 0xBD)]
+    [InlineData("=", 0xBB)]
+    [InlineData("a", 0x41)]
+    [InlineData("Z", 0x5A)]
+    [InlineData("0", 0x30)]
+    [InlineData("9", 0x39)]
+    public void ASingleCharacter_PressesItsOwnKey(string key, int code)
+    {
+        var sent = new List<NativeMethods.INPUT>();
+        new InputSimulator(inputs => { sent.AddRange(inputs); return (uint)inputs.Length; }) { Foreground = () => 0 }.SendHotkey("ctrl+" + key);
+
+        Assert.Equal([Ctrl, (ushort)code, (ushort)code, Ctrl], sent.Select(i => i.U.Keyboard.wVk));
+        Assert.All(sent, i => Assert.Equal(0u, i.U.Keyboard.dwFlags & ExtendedKey));
+    }
+
+    /// <summary>Characters that need Shift, or that a US keyboard does not have, name no key.</summary>
+    [Theory]
+    [InlineData("?")]
+    [InlineData("!")]
+    [InlineData("#")]
+    [InlineData("$")]
+    [InlineData("%")]
+    [InlineData("&")]
+    [InlineData("(")]
+    [InlineData("*")]
+    [InlineData(":")]
+    [InlineData("\"")]
+    [InlineData("_")]
+    [InlineData("{")]
+    [InlineData("~")]
+    [InlineData("é")]
+    [InlineData("я")]
+    [InlineData("１")] // full-width digit
+    public void ACharacterThatNamesNoKey_IsRefused_AndNothingIsSent(string key)
+    {
+        var input = new InputSimulator(_ => throw new InvalidOperationException("sent")) { Foreground = () => 0 };
+
+        var ex = Assert.Throws<ToolException>(() => input.SendHotkey("ctrl+" + key));
+
+        Assert.Equal(ErrorCodes.InvalidArgument, ex.Error.Code);
+        Assert.Contains("type_text", ex.Message);
+        Assert.Equal(0, input.SentCount);
+    }
+
     /// <summary>Windows turns the position back into a pixel by rounding down; seen on a real desktop in RealInputWindowTests.</summary>
     [Theory]
     [InlineData(768)]

@@ -107,6 +107,30 @@ public sealed class RealInputWindowTests
         }
     }
 
+    /// <summary>The build server has a US keyboard, so each key also types its character.</summary>
+    [BuildServerFact]
+    public void PunctuationKeys_AreTheOnesNamed()
+    {
+        using var app = new InputWindow();
+        var input = new InputSimulator();
+        var (x, y) = app.Centre();
+        input.ClickAt(x, y, "left", 1);
+        Assert.True(SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 5000), "The text box did not get the focus.");
+
+        app.On(box => { box.Text = "abc def"; box.Select(0, 0); return 0; });
+        input.SendHotkey("ctrl+.");
+        input.SendHotkey("x"); // arrives after the shortcut
+        SpinWait.SpinUntil(() => app.On(box => box.Text.StartsWith('x')), 5000);
+        Assert.Equal("xabc def", app.On(box => box.Text));
+
+        app.On(box => { box.Text = ""; return 0; });
+        foreach (var key in new[] { ".", ",", "/", ";", "'", "\\", "`", "-", "=", "]", "[", "shift+/" })
+            input.SendHotkey(key);
+        const string typed = ".,/;'\\`-=][?";
+        SpinWait.SpinUntil(() => app.On(box => box.Text.Length) == typed.Length, 5000);
+        Assert.Equal(typed, app.On(box => box.Text));
+    }
+
     private const int NumLock = 0x90;
 
     private static void SetNumLock(InputWindow app, bool on)
