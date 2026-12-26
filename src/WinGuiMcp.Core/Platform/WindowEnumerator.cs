@@ -88,8 +88,9 @@ public sealed class WindowEnumerator
         InputBoundary.ThrowIfBlocked(handle);
         UiaCall.ThrowIfAbandoned();
 
+        var targetAnswers = Answers(handle);
         if (NativeMethods.IsIconic(handle))
-            NativeMethods.ShowWindow(handle, NativeMethods.SW_RESTORE);
+            Show(handle, NativeMethods.SW_RESTORE, targetAnswers);
 
         var foreground = NativeMethods.GetForegroundWindow();
         if (foreground == handle)
@@ -99,10 +100,13 @@ public sealed class WindowEnumerator
         var targetThread = NativeMethods.GetWindowThreadProcessId(handle, out _);
         var currentThread = NativeMethods.GetCurrentThreadId();
 
-        _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
-        _ = NativeMethods.AttachThreadInput(targetThread, foregroundThread, true);
+        // Threads that share their input wait for each other. Next to an application that hangs, this call would block, and
+        // the healthy window with it. Then the unlock taps below have to be enough.
+        var frontAnswers = Answers(foreground);
+        var attachedCurrent = frontAnswers && NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
+        var attachedTarget = frontAnswers && targetAnswers && NativeMethods.AttachThreadInput(targetThread, foregroundThread, true);
 
-        // Each of these calls can block on an application that hangs.
+        // Each of these calls can still block on an application that begins to hang now.
         bool Switch()
         {
             UiaCall.ThrowIfAbandoned();
@@ -112,7 +116,7 @@ public sealed class WindowEnumerator
         try
         {
             UiaCall.ThrowIfAbandoned();
-            NativeMethods.ShowWindow(handle, NativeMethods.SW_SHOW);
+            Show(handle, NativeMethods.SW_SHOW, targetAnswers);
             UiaCall.ThrowIfAbandoned();
             NativeMethods.BringWindowToTop(handle);
 
@@ -130,11 +134,28 @@ public sealed class WindowEnumerator
         }
         finally
         {
-            _ = NativeMethods.AttachThreadInput(targetThread, foregroundThread, false);
-            _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
+            if (attachedTarget)
+                _ = NativeMethods.AttachThreadInput(targetThread, foregroundThread, false);
+            if (attachedCurrent)
+                _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
         }
 
         return Noted(VerifyForeground(handle, switched: true, NativeMethods.GetForegroundWindow, Thread.Sleep));
+    }
+
+    /// <summary>Whether the application handles messages. One that is only busy for a moment gets <see cref="AnswerMs"/>.</summary>
+    private static bool Answers(nint window) =>
+        window != 0 && NativeMethods.SendMessageTimeoutW(window, NativeMethods.WM_NULL, 0, 0, NativeMethods.SMTO_ABORTIFHUNG, AnswerMs, out _) != 0;
+
+    private const uint AnswerMs = 250;
+
+    /// <summary>ShowWindow waits for the application, so one that hangs only gets the request.</summary>
+    private static void Show(nint window, int command, bool answers)
+    {
+        if (answers)
+            NativeMethods.ShowWindow(window, command);
+        else
+            NativeMethods.ShowWindowAsync(window, command);
     }
 
     private static nint Noted(nint window)

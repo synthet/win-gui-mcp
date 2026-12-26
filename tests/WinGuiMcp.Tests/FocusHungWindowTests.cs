@@ -28,12 +28,13 @@ public sealed class FocusHungWindowTests
         Assert.True(Answers(target.Handle, 1000), "The healthy window does not answer.");
         Assert.Equal(hung.Handles[0], GetForegroundWindow());
 
-        Assert.Equal(Good, Focus(target.Handle, mustAnswer: target.Handle));
+        var result = Focus(target.Handle, mustAnswer: target.Handle);
+        Assert.True(result == Good, result);
     }
 
     /// <summary>The healthy window in front must not get stuck with the one that hangs.</summary>
     [BuildServerFact]
-    public void WhenTheTargetHangs_TheWindowInFrontStaysUsable()
+    public void WhenTheTargetHangs_TheCallEnds_AndTheWindowInFrontStaysUsable()
     {
         using var hung = OtherProcess.ThatHangsOnClick();
         Hang(hung.Handles[0]);
@@ -41,7 +42,8 @@ public sealed class FocusHungWindowTests
         Assert.True(SetForegroundWindow(front.Handle) || GetForegroundWindow() == front.Handle, "The healthy window did not come to the front.");
         Assert.True(SpinWait.SpinUntil(() => GetForegroundWindow() == front.Handle, 5000));
 
-        Assert.EndsWith("the healthy window always answered", Focus(hung.Handles[0], mustAnswer: front.Handle));
+        var result = Focus(hung.Handles[0], mustAnswer: front.Handle);
+        Assert.True(!result.StartsWith("no answer") && !result.Contains(" after ") && result.EndsWith("the healthy window always answered"), result);
     }
 
     /// <summary>Brings the application to the front and makes it hang there.</summary>
