@@ -20,8 +20,15 @@ public sealed class RegionWaitWindowTests
         var region = new CaptureRegion { X = 20, Y = 40, Width = 200, Height = 150 };
         foreach (var part in new[] { null, region })
         {
-            var look = new WindowCapture().Look(app.Handle, part);
-            var shot = new WindowCapture().Capture(app.Handle, part, 1.0);
+            // The window may still redraw itself after it opened. Only a screenshot between two equal looks can be compared.
+            FrameLook look = null!;
+            CaptureResult shot = null!;
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                look = new WindowCapture().Look(app.Handle, part);
+                shot = new WindowCapture().Capture(app.Handle, part, 1.0);
+                return new WindowCapture().Look(app.Handle, part).Frame.Hash == look.Frame.Hash;
+            }, TimeSpan.FromSeconds(10)), "The window never came to rest.");
 
             Assert.Equal(shot.CaptureMethod, look.Method);
             Assert.Equal((shot.Width, shot.Height), (look.Width, look.Height));
