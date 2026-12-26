@@ -36,7 +36,7 @@ public sealed class WindowCapture
 
             return new CaptureResult
             {
-                ImageBase64 = Convert.ToBase64String(ms.ToArray()),
+                ImageBase64 = Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length),
                 MimeType = "image/png",
                 Width = finalWidth,
                 Height = finalHeight,
@@ -466,7 +466,7 @@ public sealed record ScreenPoint(int X, int Y);
 /// The <c>screenshot</c> result. In-process callers (scenarios, tests) get the PNG as <see cref="ImageBase64"/>;
 /// the MCP layer sends it as an image block and leaves it out of the JSON.
 /// </summary>
-public sealed class ScreenshotResponse
+public sealed record ScreenshotResponse
 {
     public bool Ok { get; } = true;
     public required string ImageBase64 { get; init; }

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using WinGuiMcp.Capture;
@@ -35,6 +36,7 @@ public class ScreenshotResultTests
         var image = Assert.Single(result.Content.OfType<ImageContentBlock>());
         Assert.Equal("image/png", image.MimeType);
         Assert.Equal(TinyPng, image.DecodedData.ToArray());
+        Assert.Equal(Convert.ToBase64String(TinyPng), Encoding.UTF8.GetString(image.Data.Span));
 
         var text = Assert.Single(result.Content.OfType<TextContentBlock>()).Text;
         var structured = Assert.IsType<JsonElement>(result.StructuredContent).GetRawText();
@@ -42,6 +44,20 @@ public class ScreenshotResultTests
         Assert.Equal(
             """{"ok":true,"mimeType":"image/png","width":1,"height":2,"origin":{"x":720,"y":232},"scale":0.5,"windowRect":{"x":712,"y":224,"width":40,"height":30},"captureMethod":"wgc","occluded":true,"frameHash":"0f"}""",
             text);
+    }
+
+    /// <summary>wgui-7682n: the image is copied once, for sending.</summary>
+    [Fact]
+    public void McpResult_CopiesALargeImageOnlyOnce()
+    {
+        McpResults.Create(Response(null)); // the first call also allocates what later calls reuse
+        var response = Response(null) with { ImageBase64 = Convert.ToBase64String(new byte[3_000_000]) };
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        McpResults.Create(response);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(allocated, response.ImageBase64.Length, response.ImageBase64.Length * 3L / 2);
     }
 
     [Fact]
