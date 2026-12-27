@@ -130,7 +130,7 @@ public sealed class SetValueClassicWindowTests
     {
         using var app = new ClassicApp("powershell.exe");
         var (windows, input, session) = (new WindowEnumerator(), new InputSimulator(), new SnapshotSession(new SystemClock()));
-        var guard = new ProtectedWindows(new Dictionary<nint, string> { [app.Window] = ProtectedWindows.ReasonConfigured }, [], root: h => h, processName: _ => "");
+        var guard = new ProtectedWindows(new Dictionary<nint, string> { [app.Window] = ProtectedWindows.ReasonConfigured }, [], root: h => NativeMethods.GetAncestor(h, NativeMethods.GA_ROOT), processName: _ => "");
         var tools = new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(), protectedWindows: guard);
         var snapshot = tools.Snapshot((int)app.Open("raw list"), "window", "control", includeOffscreen: true);
         var item = snapshot.Tree.Children!.Single(n => n.Name == "beta");

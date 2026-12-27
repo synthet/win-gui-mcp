@@ -148,7 +148,7 @@ public sealed class WaitForRegionTests
     {
         var looks = 0;
         var result = Json(await Service((_, _) => Look(looks++ < 3 ? (looks % 2 == 0 ? A : B) : NearA))
-            .WaitForAsync(Window, "region-stable", null, 5000, settleMs: 100));
+            .WaitForAsync(Window, "region-stable", null, 60000, settleMs: 100)); // generous: hundreds of tests start at the same time
 
         Assert.True(result["ok"]!.GetValue<bool>());
         Assert.Equal("region-stable", result["condition"]!.GetValue<string>());

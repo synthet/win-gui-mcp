@@ -54,7 +54,8 @@ public sealed class TypingPaceFieldTests
                 BringToFront = _ => { },
                 WindowOf = _ => RepeatedInputTests.FakeElement.Window,
                 FocusedElement = () => _entry.Element,
-                Wait = _ => { Waits++; Tick(); }
+                Wait = _ => { Waits++; Tick(); },
+                NowMs = () => 0 // only the waits count, however slow this machine is
             };
         }
 

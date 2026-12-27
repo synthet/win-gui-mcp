@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using WinGuiMcp.Action;
+using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Tests;
 
@@ -82,9 +83,7 @@ public sealed class RealInputWindowTests
     {
         using var app = new InputWindow();
         var input = new InputSimulator();
-        var (x, y) = app.Centre();
-        input.ClickAt(x, y, "left", 1);
-        Assert.True(SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 5000), "The text box did not get the focus.");
+        FocusTextBox(app);
 
         string Selected(string keys, int caret)
         {
@@ -113,9 +112,7 @@ public sealed class RealInputWindowTests
     {
         using var app = new InputWindow();
         var input = new InputSimulator();
-        var (x, y) = app.Centre();
-        input.ClickAt(x, y, "left", 1);
-        Assert.True(SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 5000), "The text box did not get the focus.");
+        FocusTextBox(app);
 
         app.On(box => { box.Text = "abc def"; box.Select(0, 0); return 0; });
         input.SendHotkey("ctrl+.");
@@ -130,6 +127,32 @@ public sealed class RealInputWindowTests
         SpinWait.SpinUntil(() => app.On(box => box.Text.Length) == typed.Length, 5000);
         Assert.Equal(typed, app.On(box => box.Text));
     }
+
+    /// <summary>
+    /// Without a click: one that comes right after the window has opened is lost now and then on the build server, while its
+    /// console is in front. These tests are about keys.
+    /// </summary>
+    private static void FocusTextBox(InputWindow app)
+    {
+        new WindowEnumerator().FocusWindow(app.Handle);
+        app.On(box => box.Focus());
+        Assert.True(SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused) && GetForegroundWindow() == app.Handle, 5000),
+            $"The text box did not get the focus. In front: {Front(app)}, focus: {app.On(_ => Keyboard.FocusedElement?.GetType().Name ?? "none")}.");
+    }
+
+    private static string Front(InputWindow app) => GetForegroundWindow() == app.Handle ? "own" : Name(GetForegroundWindow());
+
+    private static string Name(nint window)
+    {
+        var name = new System.Text.StringBuilder(200);
+        GetClassNameW(window, name, 200);
+        GetWindowThreadProcessId(window, out var process);
+        return $"{window} {name} of {process}{(process == Environment.ProcessId ? " (tests)" : "")}";
+    }
+
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint window, System.Text.StringBuilder name, int size);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int process);
 
     private const int NumLock = 0x90;
 
@@ -150,6 +173,8 @@ public sealed class RealInputWindowTests
         private TextBox? _box;
         private nint _handle;
         private volatile object? _pressed;
+
+        public nint Handle => _handle;
 
         public object? Pressed { get => _pressed; set => _pressed = value; }
 
