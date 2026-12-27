@@ -20,7 +20,7 @@
 
 **Verification:** `dotnet build WinGuiMcp.sln`; code review / grep.
 
-**Out of scope:** SendMessage for known contracts (Phase 2 opt-in).
+**Out of scope:** SendMessage for known contracts ([architecture.md](../../architecture.md#control-stack-resolution-order), row 5); `ClassicControl` does that, never with keyboard messages.
 
 ---
 

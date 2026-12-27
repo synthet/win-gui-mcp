@@ -139,7 +139,7 @@ public sealed class SetValueClassicWindowTests
                 Add("forms multiline", field.Handle);
                 ComboBox asking = Box("asking list", ComboBoxStyle.DropDownList);
                 asking.SelectedIndexChanged += delegate {
-                  if (asking.SelectedIndex == 1) MessageBox.Show(this, "Really?");
+                  if (asking.SelectedIndex == 1) new Form().ShowDialog();
                   if (asking.SelectedIndex == 2) { int end = Environment.TickCount + 30000; while (Environment.TickCount < end) { } }
                 };
                 DataGridView grid = new DataGridView(); grid.SetBounds(5, y, 200, 80); grid.AllowUserToAddRows = false; Controls.Add(grid);
@@ -201,7 +201,7 @@ public sealed class SetValueClassicWindowTests
             if (ready.Wait(TimeSpan.FromSeconds(60)))
                 return;
             Dispose();
-            Assert.Fail("The classic application did not start. " + errors);
+            Assert.Fail("The classic application did not start. " + errors.ToString()[..Math.Min(errors.Length, 1500)]);
         }
 
         public AutomationElement Element(string control) => _automation.FromHandle(Controls[control]);
