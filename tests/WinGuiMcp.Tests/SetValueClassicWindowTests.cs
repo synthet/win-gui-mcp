@@ -5,10 +5,12 @@ using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
 using WinGuiMcp.Action;
+using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
 using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
 using WinGuiMcp.Session;
+using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
 
@@ -88,8 +90,7 @@ public sealed class SetValueClassicWindowTests
         const string chosen = "SelectedIndexChanged SelectionChangeCommitted";
         var results = new List<string>();
         var expected = new List<string>();
-        var text = host == "pwsh.exe" ? " TextChanged" : ""; // comes with the highlighting there
-        foreach (var (name, told) in new[] { ("raw list", "CBN_SELCHANGE"), ("forms list", $"CBN_SELCHANGE {chosen}{text}"), ("raw combo", "CBN_SELCHANGE"), ("forms combo", $"CBN_EDITCHANGE CBN_SELCHANGE {chosen} TextChanged") })
+        foreach (var (name, told) in new[] { ("raw list", "CBN_SELCHANGE"), ("forms list", $"CBN_SELCHANGE {chosen}"), ("raw combo", "CBN_SELCHANGE"), ("forms combo", $"CBN_EDITCHANGE CBN_SELCHANGE {chosen} TextChanged") })
             foreach (var (item, number) in new[] { ("beta", 1), ("item 1", 3) })
                 foreach (var tool in new[] { "select", "click" })
                 {
@@ -97,11 +98,46 @@ public sealed class SetValueClassicWindowTests
                     expected.Add($"{name}, {tool} {number}: WindowMessage; closed; shows {item}, number {number}; told {told}");
                 }
         results.Add(app.Pick("select", "twin list", 2)); // the first one has the same name
-        expected.Add($"twin list, select 2: WindowMessage; closed; shows twin, number 2; told CBN_SELCHANGE {chosen}{text}");
+        expected.Add($"twin list, select 2: WindowMessage; closed; shows twin, number 2; told CBN_SELCHANGE {chosen}");
         app.Set("set_value", "reloading list", "beta");
         results.Add(app.Pick("select", "reloading list", 3)); // gets one more item at the top when it closes
         expected.Add("reloading list, select 3: InvalidArgument, may have acted; closed; shows a new item, number 1; told nothing");
         Compare(results, expected);
+    }
+
+    /// <summary>The application answers the choice with a dialog or closes its window, and a dialog keeps the user from the lists.</summary>
+    [BuildServerTheory]
+    [InlineData("powershell.exe")]
+    [InlineData("pwsh.exe")]
+    public void AnItem_WhenTheApplicationAnswersWithAWindow(string host)
+    {
+        const string told = "told CBN_SELCHANGE SelectedIndexChanged SelectionChangeCommitted";
+        using (var asking = new ClassicApp(host))
+            Assert.Equal($"asking list, select 1: WindowMessage; closed; shows beta, number 1; {told}", asking.Pick("select", "asking list", 1));
+        using (var committing = new ClassicApp(host))
+        {
+            Assert.Equal($"committing list, click 1: WindowMessage; closed; shows beta, number 1; {told}", committing.Pick("click", "committing list", 1));
+            Assert.False(IsWindowEnabled(committing.Window)); // the dialog is open
+            Assert.Equal("raw list, select 1: ElementNotEnabled; open; shows alpha, number 0; told nothing", committing.Pick("select", "raw list", 1));
+        }
+        using var closing = new ClassicApp(host);
+        Assert.StartsWith("closing list, select 1: WindowMessage; closed; shows , number 0; told SelectionChangeCommitted", closing.Pick("select", "closing list", 1));
+    }
+
+    /// <summary>The open list is a window of its own, so the check has to ask about the window of the box.</summary>
+    [BuildServerFact]
+    public void TheListOfAProtectedWindow_IsProtectedToo()
+    {
+        using var app = new ClassicApp("powershell.exe");
+        var (windows, input, session) = (new WindowEnumerator(), new InputSimulator(), new SnapshotSession(new SystemClock()));
+        var guard = new ProtectedWindows(new Dictionary<nint, string> { [app.Window] = ProtectedWindows.ReasonConfigured }, [], root: h => h, processName: _ => "");
+        var tools = new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WindowCapture(), protectedWindows: guard);
+        var snapshot = tools.Snapshot((int)app.Open("raw list"), "window", "control", includeOffscreen: true);
+        var item = snapshot.Tree.Children!.Single(n => n.Name == "beta");
+
+        Assert.Equal(ErrorCodes.TargetNotAllowed, Assert.Throws<ToolException>(() => tools.Select(item.Ref, includeSnapshot: false)).Error.Code);
+        Assert.Equal(ErrorCodes.TargetNotAllowed, Assert.Throws<ToolException>(() => tools.Click(item.Ref, null, null, "left", 1, includeSnapshot: false)).Error.Code);
+        Assert.Equal("alpha", ClassicApp.Shown(app.Controls["raw list"]));
     }
 
     /// <summary>What must stay as it was.</summary>
@@ -326,20 +362,27 @@ public sealed class SetValueClassicWindowTests
         public string Pick(string tool, string control, int number)
         {
             var hwnd = Controls[control];
-            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, 0);
-            SendMessageW(hwnd, 0x14F /* CB_SHOWDROPDOWN */, 1, 0);
-            Settle();
-            lock (_told) _told.Clear();
-
-            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
-            Assert.True(GetComboBoxInfo(hwnd, ref info));
-            var item = _automation.FromHandle(info.List).FindAllChildren(c => c.ByControlType(ControlType.ListItem))[number];
+            var item = _automation.FromHandle(Open(control)).FindAllChildren(c => c.ByControlType(ControlType.ListItem))[number];
             var outcome = Outcome(() => tool == "select" ? Executor.Select(Entry(item)) : Executor.Click(Entry(item), "left", 1));
             Settle();
             var open = SendMessageW(hwnd, 0x157 /* CB_GETDROPPEDSTATE */, 0, 0) != 0;
             SendMessageW(hwnd, 0x14F, 0, 0);
             Settle();
-            return $"{control}, {tool} {number}: {outcome}; {(open ? "open" : "closed")}; shows {Shown(hwnd)}, number {SendMessageW(hwnd, 0x147 /* CB_GETCURSEL */, 0, 0)}; told {Told(control)}";
+            return $"{control}, {tool} {number}: {outcome}; {(open ? "open" : "closed")}; shows {Shown(hwnd)}, number {SendMessageW(hwnd, 0x147 /* CB_GETCURSEL */, 0, 0)}; told {Told(control, count: true)}";
+        }
+
+        /// <summary>Opens the list with the first item chosen.</summary>
+        /// <returns>The window of the list.</returns>
+        public nint Open(string control)
+        {
+            var hwnd = Controls[control];
+            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, 0);
+            SendMessageW(hwnd, 0x14F /* CB_SHOWDROPDOWN */, 1, 0);
+            Settle();
+            lock (_told) _told.Clear();
+            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
+            Assert.True(GetComboBoxInfo(hwnd, ref info));
+            return info.List;
         }
 
         private static string Outcome(Func<ActionResult> act)
@@ -349,18 +392,20 @@ public sealed class SetValueClassicWindowTests
             catch (Exception ex) { return ex.GetType().Name; }
         }
 
-        private static string Shown(nint control)
+        public static string Shown(nint control)
         {
             var text = new StringBuilder(200);
             GetText(control, 0xD /* WM_GETTEXT */, 200, text);
             return text.ToString();
         }
 
-        private string Told(string control)
+        /// <param name="count">Says how often each notification of a choice came, when it was more than once.</param>
+        private string Told(string control, bool count = false)
         {
             lock (_told)
             {
-                var told = _told.Where(t => t.Control == control).Select(t => Meaning(t.Event)).Where(e => e.Length > 0).Distinct().Order(StringComparer.Ordinal).ToArray();
+                var told = _told.Where(t => t.Control == control).Select(t => Meaning(t.Event)).Where(e => e.Length > 0).GroupBy(e => e)
+                    .Select(e => count && e.Count() > 1 && e.Key.Contains("Sel", StringComparison.OrdinalIgnoreCase) ? $"{e.Key} x{e.Count()}" : e.Key).Order(StringComparer.Ordinal).ToArray();
                 return told.Length == 0 ? "nothing" : string.Join(" ", told);
             }
         }
