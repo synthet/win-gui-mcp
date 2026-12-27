@@ -136,10 +136,12 @@ public sealed class RealInputWindowTests
     public void Measure_WhyAClickDoesNotFocus()
     {
         var lines = new List<string>();
-        for (var i = 0; i < 80; i++)
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        var tried = 0;
+        for (var i = 0; i < 80 && time.Elapsed < TimeSpan.FromSeconds(100); i++, tried++)
         {
             using var stop = new CancellationTokenSource();
-            var load = i % 2 == 0 ? [] : Enumerable.Range(0, Environment.ProcessorCount * 2).Select(_ => new Thread(() => { while (!stop.IsCancellationRequested) { } }) { IsBackground = true }).ToArray();
+            var load = i % 2 == 0 ? [] : Enumerable.Range(0, Environment.ProcessorCount).Select(_ => new Thread(() => { while (!stop.IsCancellationRequested) { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }).ToArray();
             foreach (var t in load) t.Start();
             try
             {
@@ -159,7 +161,7 @@ public sealed class RealInputWindowTests
             catch (Exception ex) { lines.Add($"{i} load {load.Length}: {ex.Message.ReplaceLineEndings(" ")}"); }
             finally { stop.Cancel(); }
         }
-        Assert.Fail($"measured {lines.Count} of 80 without focus\n" + string.Join("\n", lines.Select(l => "measured " + l)));
+        Assert.Fail($"measured {lines.Count} of {tried} without focus\n" + string.Join("\n", lines.Select(l => "measured " + l)));
     }
 
     private static string Front(InputWindow app) => GetForegroundWindow() == app.Handle ? "own" : Name(GetForegroundWindow());
