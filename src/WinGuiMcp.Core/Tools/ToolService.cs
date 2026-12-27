@@ -1137,7 +1137,7 @@ public sealed class ToolService
         var match = _snapshotBuilder.FindNamed(handle, root, target);
         if (match is null)
         {
-            match = _snapshotBuilder.FindAll(handle, root).FirstOrDefault(e =>
+            match = _snapshotBuilder.FindFirst(handle, root, e =>
                 SafeProbe(() => e.Name?.Contains(target, StringComparison.OrdinalIgnoreCase) == true) ||
                 SafeProbe(() => e.AutomationId?.Contains(target, StringComparison.OrdinalIgnoreCase) == true));
         }
@@ -1208,7 +1208,7 @@ public sealed class ToolService
             return null;
         }
 
-        var match = _snapshotBuilder.FindAll(handle, root).FirstOrDefault(e =>
+        var match = _snapshotBuilder.FindFirst(handle, root, e =>
             SafeProbe(() => HasValue(e, target)) ||
             SafeProbe(() => e.Name == target));
 
@@ -1222,8 +1222,13 @@ public sealed class ToolService
     }
 
     /// <summary>Never true for a password field: that would tell whether a guess is right.</summary>
-    internal static bool HasValue(FlaUI.Core.AutomationElements.AutomationElement element, string value) =>
-        element.Patterns.Value.IsSupported && element.Patterns.Value.Pattern.Value.Value == value && !UiaSnapshotBuilder.IsProtected(element);
+    internal static bool HasValue(FlaUI.Core.AutomationElements.AutomationElement element, string value)
+    {
+        if (!element.Patterns.Value.IsSupported)
+            return false;
+        using var live = FlaUI.Core.CacheRequest.ForceNoCache();
+        return element.Patterns.Value.Pattern.Value.Value == value && !UiaSnapshotBuilder.IsProtected(element);
+    }
 
     private static bool SafeProbe(Func<bool> probe)
     {

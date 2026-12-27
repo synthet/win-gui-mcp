@@ -90,7 +90,7 @@ public sealed class SetValueClassicWindowTests
         const string chosen = "SelectedIndexChanged SelectionChangeCommitted";
         var results = new List<string>();
         var expected = new List<string>();
-        foreach (var (name, told) in new[] { ("raw list", "CBN_SELCHANGE"), ("forms list", $"CBN_SELCHANGE {chosen}"), ("raw combo", "CBN_SELCHANGE"), ("forms combo", $"CBN_EDITCHANGE CBN_SELCHANGE {chosen} TextChanged") })
+        foreach (var (name, told) in new[] { ("raw list", "CBN_SELCHANGE"), ("renamed list", "CBN_SELCHANGE"), ("forms list", $"CBN_SELCHANGE {chosen}"), ("raw combo", "CBN_SELCHANGE"), ("forms combo", $"CBN_EDITCHANGE CBN_SELCHANGE {chosen} TextChanged") })
             foreach (var (item, number) in new[] { ("beta", 1), ("item 1", 3) })
                 foreach (var tool in new[] { "select", "click" })
                 {
@@ -218,6 +218,9 @@ public sealed class SetValueClassicWindowTests
             public class ClassicForm : Form {
               [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(int ex, string c, string t, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
               [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr w, int m, IntPtr a, string l);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetClassInfoW(IntPtr i, string c, out WindowClass info);
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref WindowClass info);
+              struct WindowClass { public uint Style; public IntPtr Procedure; public int A, B; public IntPtr Instance, Icon, Cursor, Background, Menu, Name; }
               static string[] items = { "alpha", "beta", "item 10", "item 1" };
               Dictionary<IntPtr, string> names = new Dictionary<IntPtr, string>();
               int x = 5, y = 5, id = 100, reloads = 0;
@@ -225,7 +228,7 @@ public sealed class SetValueClassicWindowTests
               void Add(string name, IntPtr handle) { names[handle] = name; Say("control " + name + "=" + handle); y += 45; }
               void Raw(string name, string type, uint style, int height) {
                 IntPtr h = CreateWindowExW(0x200, type, "", 0x50010000 | style, x, y, 200, height, Handle, (IntPtr)(++id), IntPtr.Zero, IntPtr.Zero);
-                if (type == "COMBOBOX") foreach (string s in items) SendMessageW(h, 0x143, IntPtr.Zero, s);
+                if (type != "EDIT") foreach (string s in items) SendMessageW(h, 0x143, IntPtr.Zero, s);
                 Add(name, h);
               }
               ComboBox Box(string name, ComboBoxStyle style) {
@@ -254,6 +257,10 @@ public sealed class SetValueClassicWindowTests
                 grid.Columns.Add(column); grid.Rows.Add("DE");
                 Add("grid", grid.Handle);
                 x = 230; y = 5;
+                // A box of Windows itself under another name, as VB6 and Delphi have them.
+                WindowClass info; GetClassInfoW(IntPtr.Zero, "COMBOBOX", out info);
+                info.Name = Marshal.StringToHGlobalUni("RenamedBox"); info.Style |= 0x4000; RegisterClassW(ref info);
+                Raw("renamed list", "RenamedBox", 3, 200);
                 Raw("reloading list", "COMBOBOX", 3, 200); Raw("fixed multiline", "EDIT", 4, 40);
                 Box("committing list", ComboBoxStyle.DropDownList).SelectionChangeCommitted += delegate { new Form().ShowDialog(); };
                 Box("closing list", ComboBoxStyle.DropDownList).SelectionChangeCommitted += delegate { Close(); };

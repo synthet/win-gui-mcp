@@ -72,7 +72,14 @@ internal sealed class ClassicControl
         return IsBox(box) && NativeMethods.GetComboBoxInfo(box, ref info) && NativeMethods.IsWindowVisible(info.hwndList) ? info.hwndList : 0;
     }
 
-    public static bool IsBox(nint window) => IsClass(window, "COMBOBOX", out _);
+    /// <summary>Also a box whose class an application has given a name of its own, as VB6 and Delphi do.</summary>
+    public static bool IsBox(nint window)
+    {
+        if (IsClass(window, "COMBOBOX", out _))
+            return true;
+        Span<char> type = stackalloc char[256];
+        return window != 0 && type[..(int)NativeMethods.RealGetWindowClassW(window, type, (uint)type.Length)].Equals("COMBOBOX", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Whether the application of this window shows the list of any box. Asks Windows only, not the application.</summary>
     public static bool HasOpenList(nint window)
@@ -102,7 +109,7 @@ internal sealed class ClassicControl
             if (owner == process)
                 NativeMethods.EnumChildWindows(window, (child, _) =>
                 {
-                    if (NativeMethods.GetWindowThreadProcessId(child, out uint _) == thread && IsClass(child, "COMBOBOX", out var _)
+                    if (NativeMethods.GetWindowThreadProcessId(child, out uint _) == thread && IsBox(child)
                         && NativeMethods.GetComboBoxInfo(child, ref info) && info.hwndList == list)
                         box = child;
                     return box == 0;

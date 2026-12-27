@@ -56,6 +56,9 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial int GetClassNameW(IntPtr hWnd, Span<char> lpClassName, int nMaxCount);
 
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial uint RealGetWindowClassW(IntPtr hWnd, Span<char> name, uint size);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct COMBOBOXINFO
     {

@@ -17,7 +17,7 @@ namespace WinGuiMcp.Tests;
 public sealed class OpenListWindowTests
 {
     private const string OtherTitle = "WinGuiMcp other window";
-    private static readonly string[] Boxes = ["raw list", "forms list", "raw combo", "forms combo"];
+    private static readonly string[] Boxes = ["raw list", "forms list", "raw combo", "forms combo", "renamed list"];
 
     private readonly SnapshotSession _session = new(new SystemClock());
 
@@ -42,7 +42,7 @@ public sealed class OpenListWindowTests
             Assert.Equal((box, 1), (box, windows.Count(w => w == list)));
             var parent = nodes.Single(n => n.Element.Properties.NativeWindowHandle.ValueOrDefault == app.Controls[box]).Node;
             var items = All(parent).Where(n => n.Role == "ListItem").Select(n => n.Name).ToList();
-            Assert.Equal((box, "alpha beta"), (box, string.Join(" ", items.Take(2))));
+            Assert.Equal((box, "alpha, beta, item 10, item 1"), (box, string.Join(", ", items)));
         }
     }
 
