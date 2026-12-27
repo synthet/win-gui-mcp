@@ -90,6 +90,8 @@ public sealed class InputSimulator
         {
             try
             {
+                if (i > 0)
+                    CheckReceiver(WindowUnder(x, y)); // the click before may have opened or closed a window here
                 Press(down, up);
             }
             catch (ToolException ex) when (i > 0)
