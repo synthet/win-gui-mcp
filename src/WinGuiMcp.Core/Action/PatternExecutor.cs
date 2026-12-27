@@ -173,8 +173,13 @@ public sealed class PatternExecutor
             try { isReadOnly = valPattern.IsReadOnly.Value; } catch { }
             if (!isReadOnly)
             {
+                var before = IsClassicList(entry.Element) ? ReadValue(entry.Element) : null;
                 if (TryWrite(() => Focus(entry.Element), () => { UiaCall.ThrowIfAbandoned(); valPattern.SetValue(value); }, out failed))
+                {
+                    if (before is not null)
+                        CheckChosen(value, before, ReadValue(entry.Element));
                     return new ActionResult { Method = "ValuePattern" };
+                }
             }
         }
 
@@ -194,6 +199,30 @@ public sealed class PatternExecutor
         if (failed is InvalidOperationException)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
         throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support writable ValuePattern or RangeValuePattern.");
+    }
+
+    /// <summary>
+    /// A drop-down list or combo box that is a Windows control, also inside Windows Forms. Not a table cell or date field, which
+    /// UI Automation calls a combo box too: a cell can take a code and show the name for it.
+    /// </summary>
+    private static bool IsClassicList(AutomationElement element) =>
+        element.Properties.ControlType.ValueOrDefault == ControlType.ComboBox && element.Properties.FrameworkId.ValueOrDefault is "Win32" or "WinForm"
+        && element.Properties.ClassName.ValueOrDefault?.Contains("COMBOBOX", StringComparison.OrdinalIgnoreCase) is true;
+
+    /// <summary>
+    /// A classic drop-down list takes the first item that begins with the value, even when a later one matches exactly, or
+    /// none. It reports success each time.
+    /// </summary>
+    /// <param name="after">Null when the list could not be read any more, which proves nothing.</param>
+    internal static void CheckChosen(string value, string before, string? after)
+    {
+        const StringComparison sameText = StringComparison.InvariantCultureIgnoreCase;
+        if (after is null || string.Equals(after.Trim(), value.Trim(), sameText))
+            return;
+        // Every item that begins with the value would have been taken, so an unchanged text that does not begin with it means: none.
+        if (after == before && (value.Length == 0 || !after.StartsWith(value, sameText)))
+            throw new ToolException(ErrorCodes.InvalidArgument, "The list has no item with this name. Nothing was changed. Expand it and take a snapshot to see its items.");
+        throw new ToolException(ErrorCodes.InvalidArgument, "The list shows another item, usually the first one that begins with this value. Read it with get_text. The list has the focus now: to choose a later item, use press_key with the handle of the window and the arrow keys.").AfterActing();
     }
 
     /// <summary>Null when the element has no RangeValuePattern.</summary>
