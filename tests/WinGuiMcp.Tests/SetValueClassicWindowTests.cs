@@ -56,14 +56,43 @@ public sealed class SetValueClassicWindowTests
         }).Concat(new[] { "raw combo", "forms combo" }.SelectMany(combo => new[] { "beta", "BETA", "other", "item 1" }
             .Select(value => $"{combo}, {value}: ValuePattern; shows {value}"))), results);
 
-        // What the error advises: the list has the focus, so an arrow key goes on from there.
-        foreach (var list in new[] { "raw list", "forms list" })
+        var report = new StringBuilder();
+        string Focused()
         {
-            Assert.Equal($"{list}, item 1: InvalidArgument, may have acted; shows item 10", Set(list, "item 1", selected: 2));
-            new WindowEnumerator().FocusWindow(app.Window);
-            new InputSimulator().SendHotkey("down");
-            Assert.True(SpinWait.SpinUntil(() => Shown(list) == "item 1", 5000), $"{list} shows {Shown(list)}");
+            var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+            GetGUIThreadInfo(GetWindowThreadProcessId(app.Window, out _), ref info);
+            return (GetForegroundWindow() == app.Window ? "front" : "behind") + "/" + (info.Focus == 0 ? "none" : app.Controls.FirstOrDefault(c => c.Value == info.Focus).Key ?? "other");
         }
+        foreach (var list in new[] { "raw list", "forms list", "raw list", "forms list" })
+        {
+            Set(list, "item 1", selected: 2);
+            var line = $"{list}: after set {Focused()}";
+            new WindowEnumerator().FocusWindow(app.Window);
+            line += $", after focus_window {Focused()}";
+            new InputSimulator().SendHotkey("down");
+            Thread.Sleep(500);
+            line += $", down: {Shown(list)}";
+
+            Set(list, "item 1", selected: 2);
+            var element = automation.FromHandle(app.Controls[list]);
+            if (element.Patterns.ExpandCollapse.IsSupported) element.Patterns.ExpandCollapse.Pattern.Expand();
+            else element.FindFirstDescendant(c => c.ByControlType(ControlType.Button))!.Patterns.Invoke.Pattern.Invoke();
+            Thread.Sleep(300);
+            line += $"; opened {Focused()}";
+            new InputSimulator().SendHotkey("down");
+            new InputSimulator().SendHotkey("enter");
+            Thread.Sleep(500);
+            line += $", down+enter: {Shown(list)}";
+
+            Set(list, "item 1", selected: 2);
+            element.Focus();
+            Thread.Sleep(300);
+            line += $"; element.Focus {Focused()}";
+            new InputSimulator().SendHotkey("down");
+            Thread.Sleep(500);
+            report.AppendLine(line + $", down: {Shown(list)}");
+        }
+        Assert.Fail("\n" + report);
 
         if (host != "pwsh.exe")
             return;
@@ -155,6 +184,18 @@ public sealed class SetValueClassicWindowTests
             _process.Dispose();
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo { public int Size, Flags; public nint Active, Focus, Capture, Menu, MoveSize, Caret; public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint process);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern nint SendMessageW(nint window, uint message, nint wParam, nint lParam);
