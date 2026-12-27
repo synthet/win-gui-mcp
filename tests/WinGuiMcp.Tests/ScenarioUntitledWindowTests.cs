@@ -63,8 +63,9 @@ public sealed class ScenarioUntitledWindowTests : IDisposable
         return window;
     }
 
-    /// <summary>A click at a point where <paramref name="hit"/> is. Both checks see it: the one before the step and the one at the input.</summary>
-    private async Task<StepResult> ClickOn(nint hit, string titlePattern, string? process = null)
+    /// <summary>A click at a point where <paramref name="hit"/> is at the input.</summary>
+    /// <param name="before">What is there at the check before the step, when it is another window.</param>
+    private async Task<StepResult> ClickOn(nint hit, string titlePattern, string? process = null, nint before = 0)
     {
         var top = NativeMethods.GetAncestor(hit, NativeMethods.GA_ROOT);
         WindowOwner OwnerOf(nint window) => WindowOwnership.Describe(window) is var owner && window == top && process is not null ? owner with { ProcessName = process } : owner;
@@ -83,7 +84,7 @@ public sealed class ScenarioUntitledWindowTests : IDisposable
                 CheckDesktop = () => { }
             }
         };
-        var provider = new WinGuiToolStepProvider(tools, session, new WindowCapture()) { OwnerOf = OwnerOf, OwnerAtPoint = (_, _) => OwnerOf(top) };
+        var provider = new WinGuiToolStepProvider(tools, session, new WindowCapture()) { OwnerOf = OwnerOf, OwnerAtPoint = (_, _) => OwnerOf(before == 0 ? top : before) };
         return await provider.ExecuteAsync(new StepInvocation("click", new JsonObject { ["x"] = 50, ["y"] = 50 }, false, new ScenarioTarget([], titlePattern), RunDir: ""), CancellationToken.None);
     }
 
@@ -92,21 +93,32 @@ public sealed class ScenarioUntitledWindowTests : IDisposable
     [InlineData("a menu that the window owns", true)]
     [InlineData("a control in a menu that the window owns", true)]
     [InlineData("a menu without an owner", true)]
+    [InlineData("a submenu of a menu that the window owns", true)]
+    [InlineData("a submenu of a menu without an owner", true)]
     [InlineData("a menu of another window of the application", false)]
+    [InlineData("a menu of the window that owns the matching one", false)]
+    [InlineData("a menu of another window without a title bar", false)]
+    [InlineData("a menu of an untitled dialog that the window owns", false)]
     [InlineData("a dialog that the window owns", false)]
     [InlineData("another window of the application", false)]
     public async Task AWindowWithoutATitle_IsUsedOnlyWhenItBelongsToAMatchingOne(string what, bool allowed)
     {
-        var main = Window(Title, TitleBar);
+        var bank = Window("WinGuiMcp bank", what.EndsWith("without a title bar") ? Popup : TitleBar);
+        var main = Window(Title, TitleBar, what.EndsWith("owns the matching one") ? bank : 0);
         var hit = what switch
         {
             "the window" => main,
             "a menu that the window owns" => Window("", Popup, main),
             "a control in a menu that the window owns" => Window("", Child, Window("", Popup, main)),
             "a menu without an owner" => Window("", Popup),
-            "a menu of another window of the application" => Window("", Popup, Window("WinGuiMcp bank", TitleBar)),
+            "a submenu of a menu that the window owns" => Window("", Popup, Window("", Popup, main)),
+            "a submenu of a menu without an owner" => Window("", Popup, Window("", Popup)),
+            "a menu of another window of the application" or "a menu of the window that owns the matching one"
+                or "a menu of another window without a title bar" => Window("", Popup, bank),
+            "a menu of an untitled dialog that the window owns" => Window("", Popup, Window("", TitleBar, main)),
             "a dialog that the window owns" => Window("", TitleBar, main),
-            _ => Window("", TitleBar)
+            "another window of the application" => Window("", TitleBar),
+            _ => throw new ArgumentOutOfRangeException(nameof(what))
         };
 
         var result = await ClickOn(hit, "^WinGuiMcp invoice");
@@ -119,6 +131,18 @@ public sealed class ScenarioUntitledWindowTests : IDisposable
             Assert.Equal(ScenarioErrorCodes.TargetNotAllowed, result.ErrorCode);
             Assert.Contains("processes", result.ErrorMessage); // what to do
         }
+    }
+
+    /// <summary>The check before the step has seen the matching window. The one at the input must refuse by itself.</summary>
+    [BuildServerFact]
+    public async Task AWindowWithoutATitleThatComesUpAfterTheFirstCheck_GetsNoInput()
+    {
+        var main = Window(Title, TitleBar);
+
+        var result = await ClickOn(Window("", TitleBar), "^WinGuiMcp invoice", before: main);
+
+        Assert.Equal($"{ScenarioErrorCodes.TargetNotAllowed}, 0 sent", $"{result.ErrorCode}, {_sent} sent");
+        Assert.True(result.GuardViolation);
     }
 
     /// <summary>These patterns match an empty text too, but there is no title that they could be about.</summary>
