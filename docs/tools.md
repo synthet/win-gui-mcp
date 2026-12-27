@@ -277,7 +277,9 @@ Brings a window to the foreground.
 }
 ```
 
-**Execution:** `SetForegroundWindow` with `AttachThreadInput`. If Windows refuses the switch, the server taps an unassigned key (`0xE8`) and tries again, then taps Alt as a last resort; these taps go to the window that holds the foreground at that moment. Errors: `WindowGone`, `FocusFailed`, `UIPIBlocked`.
+**Execution:** `SetForegroundWindow` with `AttachThreadInput`. If Windows refuses the switch, the server taps an unassigned key (`0xE8`) and tries again, then taps Alt as a last resort; these taps go to the window that holds the foreground at that moment. Errors: `WindowGone`, `FocusFailed`, `UIPIBlocked`, `Timeout`.
+
+A target that is not in front yet and does not answer within 5 s is left alone, and the call fails with `Timeout`. When the window in front does not answer within 250 ms, the server switches without `AttachThreadInput`, because the call would block with it. So an application that hangs does not keep another one from coming to the front.
 
 `focused: true` means the target held the foreground when the server checked, and `foregroundHwnd` / `foregroundTitle` name the window that holds it. When the server had to switch windows, it checks again after 100 ms and fails with `FocusFailed` if the foreground moved. Every tool that focuses a window first (`hotkey`, `press_key` and `type_text` with `handle`, and ref actions that need focus) inherits this check. `FocusFailed` carries `details.foregroundHwnd` / `foregroundTitle` of the window that holds the foreground.
 

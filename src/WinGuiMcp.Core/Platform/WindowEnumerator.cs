@@ -88,10 +88,23 @@ public sealed class WindowEnumerator
         InputBoundary.ThrowIfBlocked(handle);
         UiaCall.ThrowIfAbandoned();
 
-        if (NativeMethods.IsIconic(handle))
+        var minimized = NativeMethods.IsIconic(handle);
+        var foreground = NativeMethods.GetForegroundWindow();
+        if (foreground == handle && !minimized)
+            return Noted(VerifyForeground(handle, switched: false, NativeMethods.GetForegroundWindow, Thread.Sleep));
+
+        // Restoring and raising a window waits for its application.
+        if (!Answers(handle, TargetAnswerMs))
+        {
+            ValidateHandle(handle); // it may have closed meanwhile
+            throw new ToolException(ErrorCodes.Timeout, "The window does not respond, so it was not brought to the front. It may be busy, hung or crashed: check relatedWindows for a dialog or an error report.", RelatedWindows.Explain(handle));
+        }
+        UiaCall.ThrowIfAbandoned();
+
+        if (minimized)
             NativeMethods.ShowWindow(handle, NativeMethods.SW_RESTORE);
 
-        var foreground = NativeMethods.GetForegroundWindow();
+        foreground = NativeMethods.GetForegroundWindow(); // the answer can take seconds
         if (foreground == handle)
             return Noted(VerifyForeground(handle, switched: false, NativeMethods.GetForegroundWindow, Thread.Sleep));
 
@@ -99,10 +112,13 @@ public sealed class WindowEnumerator
         var targetThread = NativeMethods.GetWindowThreadProcessId(handle, out _);
         var currentThread = NativeMethods.GetCurrentThreadId();
 
-        _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
-        _ = NativeMethods.AttachThreadInput(targetThread, foregroundThread, true);
+        // Threads that share their input wait for each other. Next to an application that hangs, this call would block and
+        // the target would stay in the background. Then the unlock taps below have to be enough.
+        var frontAnswers = Answers(foreground, FrontAnswerMs);
+        var attachedCurrent = frontAnswers && NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
+        var attachedTarget = frontAnswers && NativeMethods.AttachThreadInput(targetThread, foregroundThread, true);
 
-        // Each of these calls can block on an application that hangs.
+        // Each of these calls can still block on an application that begins to hang now.
         bool Switch()
         {
             UiaCall.ThrowIfAbandoned();
@@ -130,12 +146,30 @@ public sealed class WindowEnumerator
         }
         finally
         {
-            _ = NativeMethods.AttachThreadInput(targetThread, foregroundThread, false);
-            _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
+            if (attachedTarget)
+                _ = NativeMethods.AttachThreadInput(targetThread, foregroundThread, false);
+            if (attachedCurrent)
+                _ = NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
         }
+
+        // Without shared input Windows finishes the switch a moment later.
+        if (!attachedCurrent)
+            SpinWait.SpinUntil(() => NativeMethods.GetForegroundWindow() == handle, UnsharedSwitchMs);
 
         return Noted(VerifyForeground(handle, switched: true, NativeMethods.GetForegroundWindow, Thread.Sleep));
     }
+
+    /// <summary>Whether the application handles messages, now or within <paramref name="timeoutMs"/>.</summary>
+    private static bool Answers(nint window, uint timeoutMs) =>
+        window != 0 && NativeMethods.SendMessageTimeoutW(window, NativeMethods.WM_NULL, 0, 0, 0, timeoutMs, out _) != 0;
+
+    /// <summary>The target may be busy, for example because it has only just started.</summary>
+    private const uint TargetAnswerMs = 5000;
+
+    /// <summary>Short, because the switch also works without the window in front.</summary>
+    private const uint FrontAnswerMs = 250;
+
+    private const int UnsharedSwitchMs = 1000;
 
     private static nint Noted(nint window)
     {
