@@ -36,7 +36,7 @@ public sealed class SnapshotDepthTests : IDisposable
     public SnapshotDepthTests()
     {
         UiaWarmUp.Once();
-        var windows = new WindowEnumerator();
+        var windows = new WindowEnumerator { IsDesktop = _ => false };
         var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { Foreground = () => Window };
         var snapshots = _snapshots = new UiaSnapshotBuilder
         {

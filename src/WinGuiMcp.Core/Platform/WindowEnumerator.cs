@@ -9,12 +9,18 @@ namespace WinGuiMcp.Platform;
 
 public sealed class WindowEnumerator
 {
+    /// <summary>By its class, because more than one number names the desktop window. Replaced by tests that use it as a window that always exists.</summary>
+    internal Func<nint, bool> IsDesktop { get; init; } = handle => GetWindowClassName(handle) == "#32769";
+
     public void ValidateHandle(nint handle)
     {
         if (handle == 0)
             throw new ToolException(ErrorCodes.InvalidArgument, "handle must be a non-zero HWND integer.");
         if (!NativeMethods.IsWindow(handle))
             throw new ToolException(ErrorCodes.WindowGone, "Window handle is no longer valid.");
+        // All windows are its children: their elements would count as elements of the desktop, also for the check for protected windows.
+        if (IsDesktop(handle))
+            throw new ToolException(ErrorCodes.InvalidArgument, $"handle {handle} is the desktop itself, which holds every window. Pass the handle of one window from list_windows.");
         UiaCall.SetTarget(handle);
     }
 

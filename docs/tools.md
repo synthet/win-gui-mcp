@@ -24,6 +24,7 @@ Failed calls use the error envelope in [errors.md](errors.md) (`"ok": false`, `"
 
 - JSON **integer** (signed 32-bit), e.g. `12345678` — not hex strings like `"0x00123456"`.
 - Server rejects `handle: 0` with `InvalidArgument`.
+- The desktop window is not a window for these tools: all windows are its children, so its elements would be those of every window. Its handle is `InvalidArgument`. `list_windows` never returns it. Two exceptions: `screenshot` does not check for it, and the OS-level conditions of `wait_for` ignore `handle`.
 
 ### `includeSnapshot` on action tools
 
@@ -335,10 +336,10 @@ Returns a pruned UIA accessibility tree with stable refs.
 
 **Open lists:** the list of an open Win32 or Windows Forms drop-down list or combo box shows below its box, with its items. UI Automation itself continues from there with every other window on the desktop; the server leaves those out, here and in `find_element` and `wait_for`. While such a list is open, `wait_for` searches at most 100 levels below the window. Take a snapshot of another window with its own `handle`.
 
-**Another root:** every ref of a result belongs to the window of `handle`, so the root has to be in that window. Otherwise the call is refused, and the earlier refs stay valid.
+**Another root:** every ref of a result counts as part of the window of `handle`, also for the check for protected windows. So a root that belongs to another window is refused, and the earlier refs stay valid.
 
-- `rootRef` starts at that element and leaves `scope` aside. A ref from a snapshot of another window is `InvalidArgument`: pass that window as `handle`.
-- `scope: "focused-control"` starts at the element with the keyboard focus. When the focus is in another window, or the server cannot tell in which one, the call is `FocusFailed`. A menu, a dialog and any other pop-up with a window of its own is another window; while a classic drop-down list is open, the focus stays on its box. When no element has the focus, the root is the window.
+- `rootRef` starts at that element and leaves `scope` aside. The ref has to come from a snapshot, search or wait with the same `handle`; any other is `InvalidArgument`: pass the handle it came from. UI Automation can list a dialog below the window that owns it. The dialog is then in the snapshot of that window, and its refs belong to it.
+- `scope: "focused-control"` starts at the element with the keyboard focus. When the focus is in another top-level window, or the server cannot tell in which one, the call is `FocusFailed`. A menu, a dialog and any other pop-up with a top-level window of its own is another window; while a classic drop-down list is open, the focus stays on its box. When `handle` is a child window, a focus anywhere in the same top-level window is accepted. When no element has the focus, the root is the window.
 
 **Depth:** a result holds at most 27 levels below its root, whatever `maxDepth` says, because JSON readers stop at 64 levels and each level of the tree takes two. A `snapshotDelta` has the same limit. An element whose children were left out has `states: ["truncated"]`. To see them, call `snapshot` again with its ref as `rootRef`. `find_element` searches all levels that were read, also those that the result left out.
 

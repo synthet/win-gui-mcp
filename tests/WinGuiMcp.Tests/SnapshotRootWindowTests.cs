@@ -10,7 +10,7 @@ using ClassicApp = WinGuiMcp.Tests.SetValueClassicWindowTests.ClassicApp;
 namespace WinGuiMcp.Tests;
 
 /// <summary>
-/// The two ways to start a snapshot from an element: <c>rootRef</c> and the focused control. Build server only: it opens windows.
+/// The two ways to start a snapshot from an element, <c>rootRef</c> and the focused control, and the desktop as window. Build server only: it opens windows.
 /// </summary>
 [Collection("CursorOverlayWindow")]
 public sealed class SnapshotRootWindowTests : IDisposable
@@ -26,6 +26,7 @@ public sealed class SnapshotRootWindowTests : IDisposable
     [BuildServerTheory]
     [InlineData("rootRef", ErrorCodes.InvalidArgument)]
     [InlineData("focused-control", ErrorCodes.FocusFailed)]
+    [InlineData("desktop", ErrorCodes.InvalidArgument)]
     public void AProtectedWindow_IsOutOfReach(string way, string refusal)
     {
         using var other = new ClassicApp("powershell.exe", "WinGuiMcp other window");
@@ -37,24 +38,38 @@ public sealed class SnapshotRootWindowTests : IDisposable
         string outcome;
         try
         {
-            SnapshotEnvelope snapshot;
-            if (way == "rootRef")
+            string box;
+            if (way == "desktop")
+                box = BoxIn(tools.Snapshot((int)NativeMethods.GetDesktopWindow(), "window", "control", includeOffscreen: true));
+            else if (way == "rootRef")
             {
-                var whole = tools.Snapshot((int)other.Window, "window", "control", includeOffscreen: true);
-                var foreign = All(whole.Tree).Single(n => HandleOf(n, whole) == other.Controls[Box]).Ref;
-                snapshot = tools.Snapshot((int)app.Window, "window", "control", includeOffscreen: true, foreign);
+                var foreign = BoxIn(tools.Snapshot((int)other.Window, "window", "control", includeOffscreen: true));
+                box = tools.Snapshot((int)app.Window, "window", "control", includeOffscreen: true, foreign).Tree.Ref;
             }
             else
             {
                 Focus(other);
-                snapshot = tools.Snapshot((int)app.Window, "focused-control", "control", includeOffscreen: true);
+                box = tools.Snapshot((int)app.Window, "focused-control", "control", includeOffscreen: true).Tree.Ref;
             }
-            tools.SetValue(snapshot.Tree.Ref, "beta", includeSnapshot: false);
+            tools.SetValue(box, "beta", includeSnapshot: false);
             outcome = "changed it";
         }
         catch (ToolException ex) { outcome = ex.Error.Code; }
 
         Assert.Equal($"{refusal}; shows alpha", $"{outcome}; shows {ClassicApp.Shown(other.Controls[Box])}");
+
+        string BoxIn(SnapshotEnvelope snapshot) => All(snapshot.Tree).Single(n => HandleOf(n, snapshot) == other.Controls[Box]).Ref;
+    }
+
+    /// <summary>Only the desktop window is no window for the tools: a control with a handle of its own still is one.</summary>
+    [BuildServerFact]
+    public void AChildWindow_HasASnapshot()
+    {
+        using var app = new ClassicApp("powershell.exe");
+
+        var snapshot = Tools(ProtectedWindows.None).Snapshot((int)app.Controls[Box], "window", "control", includeOffscreen: true);
+
+        Assert.Equal(app.Controls[Box], HandleOf(snapshot.Tree, snapshot));
     }
 
     /// <summary>The list of an open box is a window of its own, but the focus stays on the box.</summary>

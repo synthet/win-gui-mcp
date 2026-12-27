@@ -40,7 +40,7 @@ public class CursorOverlayTests
         session.RefTable.Add(Entry("w1e1", new Bbox(100, 200, 50, 20)));
         session.RefTable.Add(Entry("w1e2", new Bbox(300, 400, 10, 10)));
         session.RefTable.Add(Entry("w1e3", default));
-        var windows = new WindowEnumerator();
+        var windows = new WindowEnumerator { IsDesktop = _ => false };
         var input = new InputSimulator(inputs => (uint)inputs.Length);
         return new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture(),
             protectedWindows: protectedWindows, indicator: indicator)
