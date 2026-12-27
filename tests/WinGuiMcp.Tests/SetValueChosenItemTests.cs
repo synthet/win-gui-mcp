@@ -1,5 +1,6 @@
 using WinGuiMcp.Action;
 using WinGuiMcp.Common;
+using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Tests;
 
@@ -26,4 +27,13 @@ public sealed class SetValueChosenItemTests
         Assert.Equal(expected, error is null ? "ok" : error.Details?.ContainsKey("outcomeUnknown") is true ? "another item" : "no such item");
         Assert.True(error is null || error.Code == ErrorCodes.InvalidArgument);
     }
+
+    /// <summary>A multi-line text field of Windows shows a line break only for carriage return and line feed together.</summary>
+    [Theory]
+    [InlineData("a\nb", "a\r\nb")]
+    [InlineData("a\rb", "a\r\nb")]
+    [InlineData("a\r\nb", "a\r\nb")]
+    [InlineData("a\n\r\nb\n", "a\r\n\r\nb\r\n")]
+    [InlineData("a\fb", "a\fb")]
+    public void LineBreaks_AreThoseOfWindows(string text, string expected) => Assert.Equal(expected, ClassicControl.WithWindowsLineBreaks(text));
 }

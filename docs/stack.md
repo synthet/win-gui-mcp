@@ -97,7 +97,7 @@ Use the highest layer that works; fall downward only when required. Full table: 
 2. UIA tree + refs (snapshot, `find_element`)
 3. MSAA / IAccessible2 bridge (Phase 2+)
 4. Win32 window APIs (`list_windows`, focus)
-5. SendMessage (known contracts only, Phase 2+, opt-in)
+5. SendMessage (known contracts only; always on for writing to classic lists, combo boxes and multi-line fields, otherwise Phase 2+, opt-in)
 6. SendInput at cached bbox center
 7. Capture + ROI OCR / CV (Phase 3)
 

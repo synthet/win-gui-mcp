@@ -56,6 +56,9 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial int GetClassNameW(IntPtr hWnd, Span<char> lpClassName, int nMaxCount);
 
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? className, string? title);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetForegroundWindow(IntPtr hWnd);

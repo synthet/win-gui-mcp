@@ -173,13 +173,21 @@ public sealed class PatternExecutor
             try { isReadOnly = valPattern.IsReadOnly.Value; } catch { }
             if (!isReadOnly)
             {
-                var before = IsClassicList(entry.Element) ? ReadValue(entry.Element) : null;
-                if (TryWrite(() => Focus(entry.Element), () => { UiaCall.ThrowIfAbandoned(); valPattern.SetValue(value); }, out failed))
+                ClassicControl? classic = null;
+                string? before = null;
+                if (TryWrite(() => Focus(entry.Element), () =>
+                    {
+                        classic = Classic(entry.Element, value);
+                        before = classic is null && IsClassicList(entry.Element) ? ReadValue(entry.Element) : null;
+                        Write(valPattern, classic, value);
+                    }, out failed))
                 {
                     if (before is not null)
                         CheckChosen(value, before, ReadValue(entry.Element));
-                    return new ActionResult { Method = "ValuePattern" };
+                    return new ActionResult { Method = MethodOf(classic) };
                 }
+                if (failed is ToolException)
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed); // it says itself what has happened
             }
         }
 
@@ -200,6 +208,24 @@ public sealed class PatternExecutor
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
         throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support writable ValuePattern or RangeValuePattern.");
     }
+
+    /// <summary>Null for every control whose application notices a ValuePattern write, and when the control cannot be asked.</summary>
+    private static ClassicControl? Classic(AutomationElement element, string value)
+    {
+        try { return ClassicControl.For(element, value); }
+        catch (System.ComponentModel.Win32Exception) { return null; } // for example an application with higher rights
+    }
+
+    private static void Write(FlaUI.Core.Patterns.IValuePattern pattern, ClassicControl? classic, string value)
+    {
+        UiaCall.ThrowIfAbandoned();
+        if (classic is null)
+            pattern.SetValue(value);
+        else
+            classic.Write();
+    }
+
+    private static string MethodOf(ClassicControl? classic) => classic is null ? "ValuePattern" : "WindowMessage";
 
     /// <summary>
     /// A drop-down list or combo box that is a Windows control, also inside Windows Forms. Not a table cell or date field, which
@@ -332,15 +358,17 @@ public sealed class PatternExecutor
                     {
                         // Nothing was written, so the keyboard may do it. Not after a UIA timeout: the application hangs.
                     }
+                    // Outside the try: a list without this item must not get the text from the keyboard, where each letter chooses an item.
+                    var classic = composed is null ? null : Classic(entry.Element, composed);
                     if (composed is not null)
                     {
                         UiaCall.ThrowIfAbandoned();
                         try
                         {
-                            valPattern.SetValue(composed);
+                            Write(valPattern, classic, composed);
                             written = true;
                         }
-                        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
+                        catch (Exception ex) when (ex is not ToolException && UiaCall.MayGoOnAfter(ex))
                         {
                             // The value can be there in spite of the error, for example when the application's own change
                             // handler failed. Only a field that still holds the old text shows that nothing was written; one
@@ -355,7 +383,7 @@ public sealed class PatternExecutor
 
                     // Outside the try: when Enter fails, the value is there already and must not be typed as well.
                     if (written)
-                        return new ActionResult { Method = "ValuePattern", Submitted = submit ? TrySubmit(entry) : null };
+                        return new ActionResult { Method = MethodOf(classic), Submitted = submit ? TrySubmit(entry) : null };
                 }
                 else if (normMethod == "pattern")
                 {

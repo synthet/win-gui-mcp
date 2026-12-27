@@ -51,7 +51,7 @@
 
 **Acceptance criteria:**
 - [ ] `set_value` without ValuePattern → `PatternNotSupported`.
-- [ ] `type_text` reports `method: ValuePattern` or `SendInput` appropriately.
+- [ ] `type_text` reports `method: ValuePattern`, `WindowMessage` (classic lists, combo boxes and multi-line fields, see [tools.md](../../tools.md#set_value)) or `SendInput` appropriately.
 
 **Verification:** `(manual)` Notepad `type_text`; `set_value` in the WinForms and WPF samples.
 
