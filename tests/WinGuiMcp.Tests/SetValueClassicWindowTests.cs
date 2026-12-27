@@ -49,23 +49,64 @@ public sealed class SetValueClassicWindowTests
             if (!combo)
                 continue;
             Row("set_value other", e => executor.SetValue(Entry(e), "other").Method);
-            Row("select, closed", e => Select(executor, Entry, e));
-            Row("select, opened", e =>
+            Row("patterns", e => string.Join("+", e.GetSupportedPatterns().Select(p => p.Name)) + " children " + string.Join("+", e.FindAllChildren().Select(c => c.ControlType + ":" + string.Join("/", c.GetSupportedPatterns().Select(p => p.Name)))));
+            Row("edit inside", e =>
             {
-                e.Patterns.ExpandCollapse.Pattern.Expand();
-                try { return Select(executor, Entry, e); }
-                finally { e.Patterns.ExpandCollapse.Pattern.Collapse(); }
+                var edit = e.FindFirstDescendant(c => c.ByControlType(ControlType.Edit));
+                return edit is null ? "no edit" : executor.SetValue(Entry(edit), "beta").Method;
             });
+            Row("edit inside, other", e =>
+            {
+                var edit = e.FindFirstDescendant(c => c.ByControlType(ControlType.Edit));
+                return edit is null ? "no edit" : executor.SetValue(Entry(edit), "other").Method;
+            });
+            Row("select, stay open", e => Item(e, i => i.Patterns.SelectionItem.Pattern.Select()));
+            Row("select, invoke button", e => Item(e, i => i.Patterns.SelectionItem.Pattern.Select()) + "; " + Open(e));
+            Row("default action", e => Item(e, i => i.Patterns.LegacyIAccessible.Pattern.DoDefaultAction()));
+            Row("invoke", e => Item(e, i => i.Patterns.Invoke.Pattern.Invoke()));
+            Row("messages", e => app.SelectWithMessages(name, 1));
+        }
+
+        foreach (var name in app.Controls.Keys.Where(n => n.Contains("multiline")))
+        {
+            app.Reset(name);
+            var element = automation.FromHandle(app.Controls[name]);
+            string outcome;
+            try { element.Patterns.LegacyIAccessible.Pattern.SetValue("beta"); outcome = "ok"; } catch (Exception ex) { outcome = ex.GetType().Name; }
+            report.AppendLine($"{name,-16} legacy set value       {outcome,-28} {app.State(name)}");
+            app.Reset(name);
+            report.AppendLine($"{name,-16} messages               {app.ReplaceWithMessages(name, "beta"),-28} {app.State(name)}");
         }
 
         Assert.Fail("\n" + report);
     }
 
-    private static string Select(PatternExecutor executor, Func<AutomationElement, RefEntry> entry, AutomationElement combo)
+    private static string Open(AutomationElement combo)
     {
+        if (combo.Patterns.ExpandCollapse.IsSupported)
+        {
+            combo.Patterns.ExpandCollapse.Pattern.Expand();
+            return "expanded";
+        }
+        var button = combo.FindFirstDescendant(c => c.ByControlType(ControlType.Button));
+        if (button is null)
+            return "no button";
+        button.Patterns.Invoke.Pattern.Invoke();
+        return "button";
+    }
+
+    /// <summary>Opens the list and does something with the item "beta".</summary>
+    private static string Item(AutomationElement combo, Action<AutomationElement> act)
+    {
+        var how = Open(combo);
+        Thread.Sleep(500);
         var items = combo.FindAllDescendants(c => c.ByControlType(ControlType.ListItem));
         var item = items.FirstOrDefault(i => i.Name == "beta");
-        return item is null ? $"{items.Length} items" : executor.Select(entry(item)).Method;
+        if (item is null)
+            return $"{how}, {items.Length} items";
+        try { act(item); }
+        catch (Exception ex) { return $"{how}, {ex.GetType().Name}, item {string.Join("/", item.GetSupportedPatterns().Select(p => p.Name))}"; }
+        return how + ", done";
     }
 
     /// <summary>
@@ -160,8 +201,25 @@ public sealed class SetValueClassicWindowTests
                 SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, null);
             else
                 SendMessageW(hwnd, 0xC /* WM_SETTEXT */, 0, "start");
+            SendMessageW(hwnd, 0x14F /* CB_SHOWDROPDOWN */, 0, null);
             Settle();
             lock (_events) _events.Clear();
+        }
+
+        public string SelectWithMessages(string name, int index)
+        {
+            var hwnd = Controls[name];
+            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, index, null);
+            foreach (var code in new[] { 9 /* CBN_SELENDOK */, 1 /* CBN_SELCHANGE */ })
+                SendNumber(GetParent(hwnd), 0x111 /* WM_COMMAND */, (code << 16) | GetDlgCtrlID(hwnd), hwnd);
+            return "sent";
+        }
+
+        public string ReplaceWithMessages(string name, string text)
+        {
+            SendNumber(Controls[name], 0xB1 /* EM_SETSEL */, 0, -1);
+            SendMessageW(Controls[name], 0xC2 /* EM_REPLACESEL */, 1, text);
+            return "sent";
         }
 
         /// <summary>What the control shows, and what the application was told.</summary>
@@ -207,6 +265,15 @@ public sealed class SetValueClassicWindowTests
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern nint SendMessageW(nint window, uint message, nint wParam, string? lParam);
+
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+        private static extern nint SendNumber(nint window, uint message, nint wParam, nint lParam);
+
+        [DllImport("user32.dll")]
+        private static extern nint GetParent(nint window);
+
+        [DllImport("user32.dll")]
+        private static extern int GetDlgCtrlID(nint window);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
         private static extern nint GetText(nint window, uint message, nint size, StringBuilder text);
