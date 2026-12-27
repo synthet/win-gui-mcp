@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using WinGuiMcp.Action;
+using WinGuiMcp.Platform;
 
 namespace WinGuiMcp.Tests;
 
@@ -82,7 +83,7 @@ public sealed class RealInputWindowTests
     {
         using var app = new InputWindow();
         var input = new InputSimulator();
-        FocusByClick(app, input);
+        FocusTextBox(app);
 
         string Selected(string keys, int caret)
         {
@@ -111,7 +112,7 @@ public sealed class RealInputWindowTests
     {
         using var app = new InputWindow();
         var input = new InputSimulator();
-        FocusByClick(app, input);
+        FocusTextBox(app);
 
         app.On(box => { box.Text = "abc def"; box.Select(0, 0); return 0; });
         input.SendHotkey("ctrl+.");
@@ -127,24 +128,16 @@ public sealed class RealInputWindowTests
         Assert.Equal(typed, app.On(box => box.Text));
     }
 
-    /// <summary>Clicks into the window. The message says what was in the way when the text box does not get the focus.</summary>
-    private static void FocusByClick(InputWindow app, InputSimulator input)
+    /// <summary>
+    /// Without a click: one that comes right after the window has opened is lost now and then on the build server, while its
+    /// console is in front. These tests are about keys.
+    /// </summary>
+    private static void FocusTextBox(InputWindow app)
     {
-        var before = Front(app);
-        var (x, y) = app.Centre();
-        var report = "";
-        for (var click = 1; click <= 1; click++)
-        {
-            app.Pressed = null;
-            input.ClickAt(x, y, "left", 1);
-            if (SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 3000))
-                return;
-            GetCursorPos(out var at);
-            var under = GetAncestor(WindowFromPoint(at), 2);
-            report += $"\nclick {click}: pressed {app.Pressed ?? "nothing"}, pointer off by {at.X - x},{at.Y - y}, under it {(under == app.Handle ? "own" : Name(under))}, in front before [{before}], now [{Front(app)}], "
-                + app.On(box => $"active {Window.GetWindow(box)!.IsActive}, focus {Keyboard.FocusedElement?.GetType().Name ?? "none"}, capture {Mouse.Captured?.GetType().Name ?? "none"}");
-        }
-        Assert.Fail("The text box did not get the focus." + report);
+        new WindowEnumerator().FocusWindow(app.Handle);
+        app.On(box => box.Focus());
+        Assert.True(SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused) && GetForegroundWindow() == app.Handle, 5000),
+            $"The text box did not get the focus. In front: {Front(app)}, focus: {app.On(_ => Keyboard.FocusedElement?.GetType().Name ?? "none")}.");
     }
 
     private static string Front(InputWindow app) => GetForegroundWindow() == app.Handle ? "own" : Name(GetForegroundWindow());
