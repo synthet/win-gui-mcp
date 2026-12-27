@@ -23,6 +23,35 @@ public static partial class WindowOwnership
     /// <summary>The open list of a drop-down list or combo box is a top-level window. It belongs where its box is.</summary>
     internal static nint BoxOrSelf(nint window) => ClassicControl.BoxOf(window) is not 0 and var box ? box : window;
 
+    /// <summary>
+    /// The window with a fitting title that a menu, a drop-down list or a tooltip belongs to; 0 for any other window, and when
+    /// there is none. The visible window that owns it decides, through the menus in between. Many menus have no owner or a
+    /// hidden one: for them any window of the application with a fitting title is enough.
+    /// </summary>
+    internal static nint WindowOfPopup(nint popup, Func<string, bool> titleFits)
+    {
+        var owner = NativeMethods.GetWindow(popup, NativeMethods.GW_OWNER);
+        for (var depth = 0; owner != 0 && depth < 16; owner = NativeMethods.GetWindow(owner, NativeMethods.GW_OWNER), depth++)
+        {
+            if (!NativeMethods.IsWindowVisible(owner))
+                continue;
+            var title = WindowEnumerator.GetWindowTitle(owner);
+            if (title.Length > 0)
+                return titleFits(title) && RelatedWindows.IsPopupOf(popup, owner) ? owner : 0;
+            if ((NativeMethods.GetWindowLongW(owner, NativeMethods.GWL_STYLE) & NativeMethods.WS_CAPTION) == NativeMethods.WS_CAPTION)
+                return 0; // a dialog without a title, which does not fit either
+        }
+
+        var visible = new List<nint>();
+        NativeMethods.EnumWindows((window, _) =>
+        {
+            if (window != popup && NativeMethods.IsWindowVisible(window))
+                visible.Add(window);
+            return true;
+        }, 0);
+        return visible.FirstOrDefault(window => RelatedWindows.IsPopupOf(popup, window) && WindowEnumerator.GetWindowTitle(window) is { Length: > 0 } title && titleFits(title));
+    }
+
     public static WindowOwner Describe(nint hwnd)
     {
         if (hwnd == 0 || !NativeMethods.IsWindow(hwnd))
@@ -118,8 +147,14 @@ public static class TargetGuard
             throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
                 $"{step}: window belongs to '{owner.ProcessName}', which is not in target.processes ({string.Join(", ", target.Processes)}).",
                 new Dictionary<string, object?> { ["window"] = owner });
-        if (target.TitlePattern is { } pattern && !Regex.IsMatch(owner.Title, pattern, RegexOptions.IgnoreCase) && owner.Title.Length > 0
-            && target.Processes.Count == 0)
+        if (target.Processes.Count > 0 || target.TitlePattern is not { } pattern)
+            return;
+        // Some patterns match an empty text too, but there is no title that they could be about.
+        if (owner.Title.Length == 0)
+            throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
+                $"{step}: window {owner.Hwnd} ('{owner.ProcessName}') has no title to compare with target.titlePattern /{pattern}/, and it is not a menu or list of a window that matches. " +
+                $"If the scenario means this application, name it instead: target: {{ processes: [{(owner.ProcessName.Length > 0 ? owner.ProcessName : "app.exe")}] }}.");
+        if (!Regex.IsMatch(owner.Title, pattern, RegexOptions.IgnoreCase))
             throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
                 $"{step}: window title '{owner.Title}' does not match target.titlePattern /{pattern}/.");
     }
@@ -127,7 +162,7 @@ public static class TargetGuard
     /// <summary>
     /// For a window that may be inside another one, even of another process: one of the two must be allowed, as for the check
     /// of a named window and of a point, and neither may be a restricted system app. Many inner windows have no title, and
-    /// one without a title passes every titlePattern, so then only the outer window counts.
+    /// one without a title matches no titlePattern, so then only the outer window counts.
     /// </summary>
     internal static void EnsureWindowAllowed(ScenarioTarget? target, WindowOwner owner, WindowOwner topLevel, string step)
     {
@@ -139,11 +174,11 @@ public static class TargetGuard
         {
             EnsureWindowAllowed(target, topLevel, step);
         }
-        if (IsRestricted(topLevel) || owner.Title.Length == 0 && target?.Processes.Count == 0)
+        if (IsRestricted(topLevel))
             EnsureWindowAllowed(target, topLevel, step);
     }
 
-    private static bool IsRestricted(WindowOwner owner) => DeniedProcesses.Any(d => ForegroundGuard.SameProcess(owner.ProcessName, d));
+    internal static bool IsRestricted(WindowOwner owner) => DeniedProcesses.Any(d => ForegroundGuard.SameProcess(owner.ProcessName, d));
 
     public static void EnsureLaunchAllowed(ScenarioTarget? target, string? path, string? aumid, string step)
     {
