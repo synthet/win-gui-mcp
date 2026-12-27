@@ -51,45 +51,18 @@ public sealed class SetValueClassicWindowTests
             GetCursorPos(out var after);
             report.AppendLine($"{name,-16} {way,-18} {outcome,-32} {app.State(name)}; pointer {(before.Equals(after) ? "same" : $"{before.X},{before.Y} to {after.X},{after.Y}")}, input {(LastInput() == input ? "none" : "SENT")}, front {(front == GetForegroundWindow() ? "same" : "changed")} {(GetForegroundWindow() == app.Window ? "app" : "other")}");
         }
-        void Rows(string name)
+        foreach (var name in app.Controls.Keys)
         {
-            if (host.StartsWith("pwsh"))
+            if (ClassicApp.IsCombo(name))
             {
-                Row(name, "patterns", e => e.Properties.FrameworkId.ValueOrDefault + " " + e.ClassName + " " + string.Join("+", e.GetSupportedPatterns().Select(p => p.Name)));
-                Row(name, "set_value beta", e => executor.SetValue(Entry(e), "beta").Method);
-                Row(name, "set_value other", e => executor.SetValue(Entry(e), "other").Method);
+                Row(name, "set_value item 1", e => executor.SetValue(Entry(e), "item 1").Method);
+                Row(name, "set_value BETA", e => executor.SetValue(Entry(e), "BETA").Method);
+                Row(name, "messages, listed", _ => app.SelectWithMessages(name, 1));
+                if (name.Contains("combo"))
+                    Row(name, "messages, other", _ => app.ReplaceWithMessages(FindWindowExW(app.Controls[name], 0, null, null), "other"));
             }
-            Row(name, "invoke beta", e => Item(e, "beta", i => i.Patterns.Invoke.Pattern.Invoke()));
-            Row(name, "invoke item 90", e => Item(e, "item 90", i => i.Patterns.Invoke.Pattern.Invoke()));
-            Row(name, "select+invoke 90", e => Item(e, "item 90", i => { i.Patterns.SelectionItem.Pattern.Select(); i.Patterns.Invoke.Pattern.Invoke(); }));
-            Row(name, "open and close", e =>
-            {
-                if (e.Patterns.ExpandCollapse.IsSupported)
-                {
-                    e.Patterns.ExpandCollapse.Pattern.Expand();
-                    Thread.Sleep(300);
-                    e.Patterns.ExpandCollapse.Pattern.Collapse();
-                    return "collapsed";
-                }
-                var button = e.FindFirstDescendant(c => c.ByControlType(ControlType.Button));
-                button.Patterns.Invoke.Pattern.Invoke();
-                Thread.Sleep(300);
-                button.Patterns.Invoke.Pattern.Invoke();
-                return "same button";
-            });
-        }
-
-        foreach (var name in app.Controls.Keys.Where(n => ClassicApp.IsCombo(n)))
-            Rows(name);
-        using (var other = new WpfTestWindow(dialog: true)) // topmost, over the application
-        {
-            new WindowEnumerator().FocusWindow(other.Handle);
-            report.AppendLine("--- another window in front and over it");
-            foreach (var name in app.Controls.Keys.Where(n => ClassicApp.IsCombo(n)))
-            {
-                Row(name, "invoke beta", e => Item(e, "beta", i => i.Patterns.Invoke.Pattern.Invoke()));
-                new WindowEnumerator().FocusWindow(other.Handle);
-            }
+            else
+                Row(name, "messages", _ => app.ReplaceWithMessages(app.Controls[name], "beta"));
         }
 
         Assert.Fail("\n" + report);
@@ -113,6 +86,9 @@ public sealed class SetValueClassicWindowTests
 
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint FindWindowExW(nint parent, nint after, string? type, string? title);
 
     private static string Open(AutomationElement combo)
     {
@@ -246,14 +222,14 @@ public sealed class SetValueClassicWindowTests
             var hwnd = Controls[name];
             SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, index, null);
             foreach (var code in new[] { 9 /* CBN_SELENDOK */, 1 /* CBN_SELCHANGE */ })
-                SendNumber(GetParent(hwnd), 0x111 /* WM_COMMAND */, (code << 16) | GetDlgCtrlID(hwnd), hwnd);
+                SendNumber(GetParent(hwnd), 0x111 /* WM_COMMAND */, (code << 16) | (GetDlgCtrlID(hwnd) & 0xffff), hwnd);
             return "sent";
         }
 
-        public string ReplaceWithMessages(string name, string text)
+        public string ReplaceWithMessages(nint edit, string text)
         {
-            SendNumber(Controls[name], 0xB1 /* EM_SETSEL */, 0, -1);
-            SendMessageW(Controls[name], 0xC2 /* EM_REPLACESEL */, 1, text);
+            SendNumber(edit, 0xB1 /* EM_SETSEL */, 0, -1);
+            SendMessageW(edit, 0xC2 /* EM_REPLACESEL */, 1, text);
             return "sent";
         }
 
