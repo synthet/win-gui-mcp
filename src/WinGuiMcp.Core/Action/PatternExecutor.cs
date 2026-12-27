@@ -276,8 +276,12 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.SelectionItem.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support SelectionItemPattern.");
+        var box = ClassicControl.BoxOf(entry.Element);
         Act(entry, entry.Element.Patterns.SelectionItem, p => p.Select());
-        return new ActionResult { Method = "SelectionItemPattern" };
+        if (box == 0)
+            return new ActionResult { Method = "SelectionItemPattern" };
+        ClassicControl.ForHighlighted(box, entry.Element.Properties.Name.ValueOrDefault).Write();
+        return new ActionResult { Method = "WindowMessage" };
     }
 
     public ActionResult Expand(RefEntry entry)

@@ -40,7 +40,7 @@ Use the **highest layer that works** for each operation; fall downward only when
 | 2 | UIA tree + refs | Snapshot, `find_element`, semantic targeting | Primary navigation via screenshots |
 | 3 | MSAA / IAccessible2 bridge | Legacy controls, Firefox-style gaps (Phase 2+) | Replacing UIA when UIA works |
 | 4 | Win32 window APIs | `list_windows`, focus, geometry | Widget-level semantic control |
-| 5 | SendMessage | Known stable message contracts only. Always on for `set_value`, and `type_text` with a `ref`, on drop-down lists, combo boxes and multi-line text fields of Win32 and Windows Forms, where the ValuePattern does not tell the application ([tools.md](tools.md#set_value)). Anything else: Phase 2+, opt-in | Generic keyboard simulation |
+| 5 | SendMessage | Known stable message contracts only. Always on for `set_value`, `select`, and `type_text` with a `ref`, on drop-down lists, combo boxes and multi-line text fields of Win32 and Windows Forms, where the UIA patterns do not tell the application ([tools.md](tools.md#set_value)). Anything else: Phase 2+, opt-in | Generic keyboard simulation |
 | 6 | SendInput | Click/type/hotkey fallback, CV-sourced targets | When UIA pattern exists |
 | 7 | Capture + ROI OCR / CV | Inaccessible regions, icon-only affordances (Phase 3) | When UIA tree is sufficient |
 | — | Driver / virtual HID | — | **Out of scope** for all phases |

@@ -859,6 +859,8 @@ Input: `{ ref, includeSnapshot? }`. Uses `ExpandCollapsePattern.Expand()` or `Co
 
 Input: `{ ref, includeSnapshot? }`. Uses `SelectionItemPattern.Select()`. Returns `{ ok: true, method: "SelectionItemPattern" }`.
 
+**Items of an open drop-down list or combo box** (Win32 and Windows Forms): `SelectionItemPattern` only highlights such an item. The application does not hear of it, and the old choice comes back when the list closes. The server therefore closes the list and then chooses the item with window messages, as for [`set_value`](#set_value), so that the application is told: `method: "WindowMessage"`. It chooses exactly this item, also when another one has the same name. When the application changes the list as it closes and the item is no longer in its place: `InvalidArgument` with `outcomeUnknown: true`, and nothing is chosen. The times and dialogs of `set_value` apply.
+
 ### `get_text` (Implemented)
 
 Input: `{ ref, start?, limit? }`. Uses `TextPattern`, `ValuePattern`, or element `Name`. Returns `{ ok: true, ref, text }`. For a password field (`IsPassword`) it returns `{ ok: true, ref, protected: true }` without `text`, because an empty `text` would look like an empty field. It says nothing about the length then.

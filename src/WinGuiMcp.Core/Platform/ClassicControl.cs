@@ -21,10 +21,11 @@ internal sealed class ClassicControl
 
     private readonly nint _window;
     private readonly bool _forms;
-    private readonly string _text;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private string _text;
+    private int? _number; // of the item, when the caller means this one and not the first with its name
     private nint _edit;
-    private bool _editable, _takesText;
+    private bool _hasNames, _editable, _takesText;
 
     private ClassicControl(nint window, bool forms, string text) => (_window, _forms, _text) = (window, forms, text);
 
@@ -53,6 +54,57 @@ internal sealed class ClassicControl
         return null;
     }
 
+    /// <summary>The drop-down list or combo box that this item belongs to; 0 for an item of anything else.</summary>
+    public static nint BoxOf(AutomationElement item)
+    {
+        var list = item.Parent?.Properties.NativeWindowHandle.ValueOrDefault ?? 0;
+        if (!IsClass(list, "ComboLBox", out _))
+            return 0;
+        // The list is a window of its own and does not name its box.
+        nint box = 0;
+        var thread = NativeMethods.GetWindowThreadProcessId(list, out _);
+        var info = new NativeMethods.COMBOBOXINFO { cbSize = Marshal.SizeOf<NativeMethods.COMBOBOXINFO>() };
+        NativeMethods.EnumWindows((window, _) =>
+        {
+            if (NativeMethods.GetWindowThreadProcessId(window, out uint _) == thread)
+                NativeMethods.EnumChildWindows(window, (child, _) =>
+                {
+                    if (IsClass(child, "COMBOBOX", out var _) && NativeMethods.GetComboBoxInfo(child, ref info) && info.hwndList == list)
+                        box = child;
+                    return box == 0;
+                }, 0);
+            return box == 0;
+        }, 0);
+        return box;
+    }
+
+    /// <summary>
+    /// The item that UI Automation has just highlighted in the list of this box. That is no choice yet: the application does
+    /// not know of it, and the old choice comes back when the list closes.
+    /// </summary>
+    /// <param name="name">What the item should be called.</param>
+    /// <exception cref="ToolException">Another item is highlighted, or none.</exception>
+    public static ClassicControl ForHighlighted(nint box, string? name)
+    {
+        IsClass(box, "COMBOBOX", out var forms);
+        var control = new ClassicControl(box, forms, "");
+        try
+        {
+            control.ReadStyle();
+            var number = (int)control.Send(box, CB_GETCURSEL, 0, 0);
+            control._number = number;
+            control._text = (control._hasNames ? control.ItemText(number) : null) ?? "";
+            control._takesText = control._edit != 0 && control._hasNames && control.TakesText();
+            if (number >= 0 && (control._text.Length == 0 || string.IsNullOrEmpty(name) || control._text.Trim() == name.Trim()))
+                return control;
+        }
+        catch (Win32Exception ex)
+        {
+            throw NotTaken(ErrorCodes.InvalidState, $"The list did not say which item is highlighted (error {ex.NativeErrorCode}).");
+        }
+        throw NotTaken(ErrorCodes.InvalidState, "The list did not highlight the item.");
+    }
+
     /// <exception cref="ToolException">The control did not take the change. Something else may have changed.</exception>
     /// <exception cref="TimeoutException">The application stopped answering, and may have got the change.</exception>
     public void Write()
@@ -78,15 +130,15 @@ internal sealed class ClassicControl
             Act(_window, CB_SHOWDROPDOWN, 0, 0);
         // Each of these steps can make the application change the items, so the number of an item holds only until the next one.
         var item = FindItem();
-        if (_takesText && (item < 0 || _forms)) // without it, Windows Forms raises no TextChanged for a listed item
+        if (_takesText && (item < 0 ? _number is null : _forms)) // without it, Windows Forms raises no TextChanged for a listed item
         {
             ReplaceText();
             item = item < 0 ? item : FindItem();
-            if (item < 0)
+            if (item < 0 && _number is null)
                 return; // the text is there
         }
         if (item < 0)
-            throw NotTaken(ErrorCodes.InvalidArgument, "The application changed the list meanwhile, and it no longer has an item with this name.");
+            throw NotTaken(ErrorCodes.InvalidArgument, "The application changed the list meanwhile, and the item is no longer there.");
 
         UiaCall.ThrowIfAbandoned();
         if (Send(_window, CB_SETCURSEL, item, 0) != item)
@@ -107,17 +159,23 @@ internal sealed class ClassicControl
     /// <summary>False when the box cannot be used this way: its items have no text, or its field does not take this text.</summary>
     private bool IsUsableList()
     {
-        var style = NativeMethods.GetWindowLongW(_window, GwlStyle);
-        if ((style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE)) != 0 && (style & CBS_HASSTRINGS) == 0)
+        ReadStyle();
+        if (!_hasNames)
             return false;
-        _editable = (style & CBS_TYPE) != CBS_DROPDOWNLIST;
         var found = FindItem() >= 0;
         if (!_editable)
             return found ? true : throw new ToolException(ErrorCodes.InvalidArgument,
                 "The list has no item with this name. Nothing was changed. Expand it and take a snapshot to see its items.");
-        _edit = NativeMethods.FindWindowExW(_window, 0, "Edit", null);
         _takesText = _edit != 0 && TakesText();
         return _takesText || (found && !_forms);
+    }
+
+    private void ReadStyle()
+    {
+        var style = NativeMethods.GetWindowLongW(_window, GwlStyle);
+        _hasNames = (style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE)) == 0 || (style & CBS_HASSTRINGS) != 0;
+        _editable = (style & CBS_TYPE) != CBS_DROPDOWNLIST;
+        _edit = _editable ? NativeMethods.FindWindowExW(_window, 0, "Edit", null) : 0;
     }
 
     private bool IsUsableField()
@@ -138,6 +196,8 @@ internal sealed class ClassicControl
     /// </summary>
     private unsafe int FindItem()
     {
+        if (_number is { } number)
+            return !_hasNames || (ItemText(number) ?? "") == _text ? number : -1;
         fixed (char* text = _text)
             if ((int)Send(_window, CB_FINDSTRINGEXACT, -1, (nint)text) is >= 0 and var exact)
                 return exact;
@@ -232,7 +292,7 @@ internal sealed class ClassicControl
     private const int CBS_TYPE = 3, CBS_DROPDOWNLIST = 3, CBS_OWNERDRAWFIXED = 0x10, CBS_OWNERDRAWVARIABLE = 0x20, CBS_HASSTRINGS = 0x200;
     private const int ES_MULTILINE = 0x4, ES_PASSWORD = 0x20, ES_AUTOVSCROLL = 0x40, ES_AUTOHSCROLL = 0x80, ES_READONLY = 0x800, EN_CHANGE = 0x300;
     private const uint WM_SETTEXT = 0xC, EM_SETSEL = 0xB1, EM_SETMODIFY = 0xB9, EM_REPLACESEL = 0xC2, EM_GETLIMITTEXT = 0xD5, WM_COMMAND = 0x111;
-    private const uint CB_GETCOUNT = 0x146, CB_GETLBTEXT = 0x148, CB_GETLBTEXTLEN = 0x149, CB_SETCURSEL = 0x14E, CB_SHOWDROPDOWN = 0x14F, CB_GETDROPPEDSTATE = 0x157, CB_FINDSTRINGEXACT = 0x158;
+    private const uint CB_GETCOUNT = 0x146, CB_GETCURSEL = 0x147, CB_GETLBTEXT = 0x148, CB_GETLBTEXTLEN = 0x149, CB_SETCURSEL = 0x14E, CB_SHOWDROPDOWN = 0x14F, CB_GETDROPPEDSTATE = 0x157, CB_FINDSTRINGEXACT = 0x158;
     private const int CBN_SELCHANGE = 1, CBN_SELENDOK = 9, ErrorTimeout = 1460;
     private const uint SMTO_ABORTIFHUNG = 2;
 }

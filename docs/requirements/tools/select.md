@@ -14,6 +14,7 @@ Schema: [tools.md#select](../../tools.md#select).
 
 **Acceptance criteria:**
 - [ ] List/combo item selection without coordinate click when pattern exists.
+- [ ] The application gets the change notification for an item of an open classic drop-down list or combo box ([tools.md](../../tools.md#select)).
 
 **Verification:** `(manual)` List selection in sample app.
 
