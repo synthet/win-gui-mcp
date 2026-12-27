@@ -38,16 +38,26 @@ public sealed class ProtectedChildInputTests : IDisposable
     [InlineData("type_text by handle", true)]
     [InlineData("press_key", false)]
     [InlineData("press_key", true)]
+    [InlineData("hotkey", false)]
+    [InlineData("hotkey", true)]
+    [InlineData("drag", false)]
+    [InlineData("drag", true)]
+    [InlineData("scroll", false)]
+    [InlineData("scroll", true)]
     public void InputForTheWindowAroundAProtectedOne_IsRefused(string way, bool allowSelf)
     {
         using var app = new ClassicApp("powershell.exe");
-        var click = way == "click";
-        var inner = app.Controls[click ? List : Field];
+        var mouse = way is "click" or "drag" or "scroll";
+        var control = mouse ? List : Field;
+        var inner = app.Controls[control];
         var tools = Tools(ProtectedWindows.Detect(inner.ToString()));
-        if (click)
+        if (mouse)
+        {
+            app.Open(List); // chooses "alpha"
+            app.Close(List);
             PutInTheMiddle(inner, app.Window);
-        else
-            Focus(_snapshots, app, Field);
+        }
+        Focus(_snapshots, app, control);
         var window = tools.Snapshot((int)app.Window, "window", "control", includeOffscreen: true).Tree.Ref;
 
         string outcome;
@@ -58,13 +68,21 @@ public sealed class ProtectedChildInputTests : IDisposable
                 "click" => tools.Click(window, null, null, "left", 1, false, allowSelf),
                 "type_text" => tools.TypeText("x", window, false, false, false, allowSelf: allowSelf),
                 "type_text by handle" => tools.TypeText("x", null, false, false, false, allowSelf: allowSelf, handle: (int)app.Window),
-                _ => tools.PressKey("x", (int)app.Window, allowSelf: allowSelf)
+                "press_key" => tools.PressKey("x", (int)app.Window, allowSelf: allowSelf),
+                "hotkey" => tools.Hotkey("x", (int)app.Window, false, allowSelf),
+                "drag" => tools.Drag(window, null, null, window, null, null, "left", false, allowSelf),
+                "scroll" => tools.Scroll(window, null, null, "down", 1, false, allowSelf),
+                _ => throw new ArgumentOutOfRangeException(nameof(way))
             };
             outcome = "sent";
         }
         catch (ToolException ex) { outcome = ex.Error.Code; }
-        var reached = SpinWait.SpinUntil(() => click ? SendMessageW(inner, 0x157 /* CB_GETDROPPEDSTATE */, 0, 0) != 0 : ClassicApp.Shown(inner) == "x",
-            TimeSpan.FromSeconds(allowSelf ? 5 : 2));
+        var reached = SpinWait.SpinUntil(() => way switch
+        {
+            "click" or "drag" => SendMessageW(inner, 0x157 /* CB_GETDROPPEDSTATE */, 0, 0) != 0,
+            "scroll" => ClassicApp.Shown(inner) != "alpha",
+            _ => ClassicApp.Shown(inner) == "x"
+        }, TimeSpan.FromSeconds(allowSelf ? 5 : 2));
 
         Assert.Equal(allowSelf ? "sent; reached" : $"{ErrorCodes.TargetNotAllowed}; not reached", $"{outcome}; {(reached ? "reached" : "not reached")}");
     }
@@ -82,6 +100,7 @@ public sealed class ProtectedChildInputTests : IDisposable
 
         Assert.Equal($"{ErrorCodes.TargetNotAllowed}; shows alpha",
             $"{SetValue(Tools(ProtectedWindows.Detect("pwsh")), inner.Window, inner.Controls[List])}; shows {ClassicApp.Shown(inner.Controls[List])}");
+        Assert.Contains("pwsh", ProtectedWindows.OpenProcessNames()); // or the startup warning says that no open window matches
     }
 
     /// <summary>The field inside a combo box is a window of its own.</summary>

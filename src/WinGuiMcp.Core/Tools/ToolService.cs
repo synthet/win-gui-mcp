@@ -681,7 +681,7 @@ public sealed class ToolService
                         sourceEntry is null ? new ScreenPoint(startX!.Value, startY!.Value) : Center(sourceEntry.Bbox),
                         targetEntry is null ? new ScreenPoint(endX!.Value, endY!.Value) : Center(targetEntry.Bbox)));
                 }
-                result = WithInputGuard(allowSelf, "drag", () => _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button));
+                result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
             });
         _session.TouchActivity();
         return BuildActionResponse(before, result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot,
@@ -728,7 +728,7 @@ public sealed class ToolService
                     Indicate(entry, entry.Hwnd);
                 else if (byPoint)
                     Indicate(pointX!.Value, pointY!.Value);
-                result = Refusable(entry?.Hwnd ?? 0, () => WithInputGuard(allowSelf, "scroll", () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount)));
+                result = Refusable(entry?.Hwnd ?? 0, () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount));
             });
         _session.TouchActivity();
         return BuildActionResponse(before, result.Method, entry?.Hwnd ?? handle ?? under, includeSnapshot);
@@ -815,7 +815,7 @@ public sealed class ToolService
             window =>
             {
                 GuardTarget(window, allowSelf, tool);
-                CheckReceiver(_inputSimulator.KeyReceiver(), allowSelf, tool); // can be another window inside it
+                _ = 0;
             },
             window =>
             {

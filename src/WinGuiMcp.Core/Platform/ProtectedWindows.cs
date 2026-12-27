@@ -70,7 +70,7 @@ public sealed class ProtectedWindows
     }
 
     /// <summary>Process names that own a visible top-level window now.</summary>
-    private static HashSet<string> OpenProcessNames()
+    internal static HashSet<string> OpenProcessNames()
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         NativeMethods.EnumWindows((hWnd, _) =>
