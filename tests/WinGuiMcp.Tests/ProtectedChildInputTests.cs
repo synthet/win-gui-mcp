@@ -120,6 +120,7 @@ public sealed class ProtectedChildInputTests : IDisposable
         using var outer = new ClassicApp("powershell.exe", "WinGuiMcp outer window");
         SetParent(inner.Window, outer.Window);
         var box = inner.Controls[List];
+        Assert.True(SetCursorPos(1, 1)); // an open list chooses the item under the pointer, also without a click
         var list = inner.Open(List); // chooses "alpha"
         Assert.Equal(outer.Window, NativeMethods.GetAncestor(box, NativeMethods.GA_ROOT));
         Assert.True(NativeMethods.GetWindowRect(list, out var area));
@@ -136,7 +137,9 @@ public sealed class ProtectedChildInputTests : IDisposable
         catch (ToolException ex) { outcome = ex.Error.Code; }
         SpinWait.SpinUntil(() => ClassicApp.Shown(box) == "beta", TimeSpan.FromSeconds(allowSelf ? 5 : 1));
 
-        Assert.Equal(allowSelf ? "sent; shows beta" : $"{ErrorCodes.TargetNotAllowed}; shows alpha", $"{outcome}; shows {ClassicApp.Shown(box)}");
+        var open = SendMessageW(box, 0x157 /* CB_GETDROPPEDSTATE */, 0, 0) != 0; // a click closes it
+        Assert.Equal(allowSelf ? "sent; shows beta, closed" : $"{ErrorCodes.TargetNotAllowed}; shows alpha, open",
+            $"{outcome}; shows {ClassicApp.Shown(box)}, {(open ? "open" : "closed")}");
     }
 
     /// <summary>The field inside a combo box is a window of its own.</summary>
@@ -257,6 +260,9 @@ public sealed class ProtectedChildInputTests : IDisposable
 
     [DllImport("user32.dll")]
     private static extern nint SendMessageW(nint window, int message, nint first, nint second);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
 
     [DllImport("user32.dll")]
     private static extern bool ScreenToClient(nint window, ref NativeMethods.POINT point);
