@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
@@ -5,6 +6,7 @@ using FlaUI.UIA3;
 using Interop.UIAutomationClient;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
+using WinGuiMcp.Common;
 using WinGuiMcp.Overlay;
 using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
@@ -361,7 +363,7 @@ public sealed class ScenarioRefRealWindowTests : IDisposable
     /// The first check of a step runs before any deadline, so looking up the box of an open list must not wait for its application.
     /// </summary>
     [BuildServerFact]
-    public void TheOpenListOfAnApplicationThatHangs_IsLookedUpAtOnce()
+    public async Task TheOpenListOfAnApplicationThatHangs_IsLookedUpAtOnce()
     {
         using var app = new ClassicApp("powershell.exe");
         var list = app.Open(List);
@@ -375,8 +377,8 @@ public sealed class ScenarioRefRealWindowTests : IDisposable
 
         var lookup = Task.Run(() => (Box: WindowOwnership.BoxOrSelf(list), At: WindowOwnership.AtPoint(x, y).Hwnd, OfBox: WindowOwnership.Describe(app.Controls[List]).ProcessName));
 
-        Assert.True(lookup.Wait(TimeSpan.FromSeconds(3)), "The lookup waits for the application.");
-        Assert.Equal((app.Controls[List], (int)app.Window, "powershell.exe"), lookup.Result);
+        Assert.True(await Task.WhenAny(lookup, Task.Delay(TimeSpan.FromSeconds(3))) == lookup, "The lookup waits for the application.");
+        Assert.Equal((app.Controls[List], (int)app.Window, "powershell.exe"), await lookup);
     }
 
     private ToolService Tools(UiaDispatcher dispatcher)
