@@ -75,6 +75,21 @@ public sealed class SetValueClassicWindowTests
         Compare(results, expected);
     }
 
+    /// <summary>Temporary measurement.</summary>
+    [BuildServerTheory]
+    [InlineData("powershell.exe")]
+    [InlineData("pwsh.exe")]
+    public void Measure_ItemsOfAnOpenList(string host)
+    {
+        using var app = new ClassicApp(host);
+        var lines = new List<string>();
+        foreach (var name in Lists.Concat(Combos))
+            foreach (var tool in new[] { "select", "click" })
+                foreach (var item in new[] { "beta", "item 1" })
+                    lines.Add("measured " + app.Pick(tool, name, item));
+        Assert.Fail("\n" + string.Join("\n", lines));
+    }
+
     /// <summary>What must stay as it was.</summary>
     [BuildServerTheory]
     [InlineData("powershell.exe")]
@@ -255,9 +270,9 @@ public sealed class SetValueClassicWindowTests
 
         public AutomationElement Element(string control) => _automation.FromHandle(Controls[control]);
 
-        public RefEntry Entry(AutomationElement element) => new()
+        public RefEntry Entry(AutomationElement element, Bbox? bbox = null) => new()
         {
-            Ref = "w1e1", Hwnd = Window, Bbox = new Bbox(0, 0, 0, 0), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
+            Ref = "w1e1", Hwnd = Window, Bbox = bbox ?? new Bbox(0, 0, 0, 0), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
             Element = element, Node = new UemNode { Ref = "w1e1", Source = "uia", Role = "ComboBox" }
         };
 
@@ -298,6 +313,37 @@ public sealed class SetValueClassicWindowTests
                 told = _told.Where(t => t.Control == control).Select(t => Meaning(t.Event)).Where(e => e.Length > 0).Distinct().Order(StringComparer.Ordinal).ToArray();
             return $"{control}, {value}{(open ? ", open" : "")}{(inside ? ", inside" : "")}: {outcome}; shows {text}; told {(told.Length == 0 ? "nothing" : string.Join(" ", told))}"
                 .Replace('\r', '|').Replace('\n', '|');
+        }
+
+        public string Pick(string tool, string control, string item)
+        {
+            var hwnd = Controls[control];
+            SendMessageW(hwnd, 0x14F, 0, 0);
+            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, 0);
+            var box = Element(control);
+            box.Patterns.ExpandCollapse.Pattern.Expand();
+            Settle();
+            lock (_told) _told.Clear();
+            string outcome, tree = "";
+            try
+            {
+                var found = box.FindAllDescendants(c => c.ByControlType(ControlType.ListItem));
+                var one = found.First(e => e.Name == item);
+                tree = $"{found.Length} items, list {one.Parent.ClassName} {one.Parent.Properties.NativeWindowHandle.ValueOrDefault != 0}, box {one.Parent.Parent.ClassName}, {string.Join("+", one.GetSupportedPatterns().Select(p => p.Name))}";
+                var r = one.BoundingRectangle;
+                var entry = Entry(one, new Bbox(r.X, r.Y, r.Width, r.Height));
+                outcome = (tool == "select" ? Executor.Select(entry) : Executor.Click(entry, "left", 1)).Method;
+            }
+            catch (ToolException ex) { outcome = ex.Error.Code + " " + ex.Message; }
+            catch (Exception ex) { outcome = ex.GetType().Name + " " + ex.Message; }
+            Settle();
+            var open = SendMessageW(hwnd, 0x157, 0, 0) != 0;
+            string Shown() { var text = new StringBuilder(200); GetText(hwnd, 0xD, 200, text); return text.ToString(); }
+            string Told() { lock (_told) return string.Join(" ", _told.Where(t => t.Control == control).Select(t => t.Event)); }
+            var first = $"shows {Shown()}, index {SendMessageW(hwnd, 0x147, 0, 0)}, told {Told()}, open {open}";
+            SendMessageW(hwnd, 0x14F, 0, 0);
+            Settle();
+            return $"{control}, {tool} {item}: {outcome}; {first}; closed: shows {Shown()}, told {Told()} | {tree}";
         }
 
         private static string Meaning(string code) => code switch
