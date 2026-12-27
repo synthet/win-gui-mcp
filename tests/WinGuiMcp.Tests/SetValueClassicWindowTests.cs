@@ -54,7 +54,7 @@ public sealed class SetValueClassicWindowTests
 
         if (host != "pwsh.exe")
             return;
-        var cell = automation.FromHandle(app.Controls["grid"]).FindFirstDescendant(c => c.ByControlType(ControlType.ComboBox));
+        var cell = automation.FromHandle(app.Controls["grid"]).FindFirstDescendant(c => c.ByControlType(ControlType.ComboBox))!;
         Assert.Equal("Germany", cell.Patterns.Value.Pattern.Value.Value);
         Assert.Equal("ValuePattern", executor.SetValue(Entry(app.Window, cell), "US").Method); // the cell takes the code and shows the name
         Assert.Equal("United States", cell.Patterns.Value.Pattern.Value.Value);
