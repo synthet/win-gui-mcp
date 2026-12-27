@@ -101,9 +101,42 @@ public sealed class ProtectedChildInputTests : IDisposable
         Assert.Equal($"{ErrorCodes.TargetNotAllowed}; shows alpha",
             $"{SetValue(Tools(ProtectedWindows.Detect("pwsh")), inner.Window, inner.Controls[List])}; shows {ClassicApp.Shown(inner.Controls[List])}");
         Assert.Contains("pwsh", ProtectedWindows.OpenProcessNames());
-        var detected = ProtectedWindows.Detect("pwsh");
-        Assert.DoesNotContain("No open window matches", detected.StartupWarning ?? "");
-        Assert.False(detected.ProtectsNothing);
+        // Not from Detect: that says nothing about the entries when the tests have a host window.
+        var (matched, unmatched) = ProtectedWindows.MatchEntries([], ["pwsh"], _ => false, ProtectedWindows.OpenProcessNames());
+        Assert.Equal(["pwsh"], matched);
+        Assert.DoesNotContain("No open window matches", ProtectedWindows.DescribeGap(hostFound: false, matched, unmatched));
+    }
+
+    /// <summary>
+    /// The open list is a window of its own that does not name its box, and here the box is inside a window of another
+    /// application. Only the box is listed: the name of its process would protect the list too.
+    /// </summary>
+    [BuildServerTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheOpenListOfAProtectedBox_IsProtectedInsideAnotherApplication(bool allowSelf)
+    {
+        using var inner = new ClassicApp("pwsh.exe", "WinGuiMcp inner window");
+        using var outer = new ClassicApp("powershell.exe", "WinGuiMcp outer window");
+        SetParent(inner.Window, outer.Window);
+        var box = inner.Controls[List];
+        var list = inner.Open(List); // chooses "alpha"
+        Assert.Equal(outer.Window, NativeMethods.GetAncestor(box, NativeMethods.GA_ROOT));
+        Assert.True(NativeMethods.GetWindowRect(list, out var area));
+        var line = (int)SendMessageW(box, 0x154 /* CB_GETITEMHEIGHT */, 0, 0);
+        var second = new NativeMethods.POINT { X = area.Left + 20, Y = area.Top + 1 + line + line / 2 };
+        Assert.Equal(list, NativeMethods.WindowFromPoint(second));
+
+        string outcome;
+        try
+        {
+            Tools(ProtectedWindows.Detect(box.ToString())).Click(null, second.X, second.Y, "left", 1, false, allowSelf);
+            outcome = "sent";
+        }
+        catch (ToolException ex) { outcome = ex.Error.Code; }
+        SpinWait.SpinUntil(() => ClassicApp.Shown(box) == "beta", TimeSpan.FromSeconds(allowSelf ? 5 : 1));
+
+        Assert.Equal(allowSelf ? "sent; shows beta" : $"{ErrorCodes.TargetNotAllowed}; shows alpha", $"{outcome}; shows {ClassicApp.Shown(box)}");
     }
 
     /// <summary>The field inside a combo box is a window of its own.</summary>

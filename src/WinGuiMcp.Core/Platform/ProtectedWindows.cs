@@ -210,7 +210,7 @@ public sealed class ProtectedWindows
 
     private static nint Root(nint hwnd) => NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT);
 
-    private static string ProcessNameOf(nint hwnd)
+    internal static string ProcessNameOf(nint hwnd)
     {
         NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
         try

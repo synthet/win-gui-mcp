@@ -19,24 +19,25 @@ public sealed class PointInWindowTests
 
     public static TheoryData<string> Actions => ["click", "scroll", "drag"];
 
-    private ToolException? Run(string action, nint handle, Func<nint> top, bool withHandle = true, nint protectedWindow = 0)
+    private ToolException? Run(string action, nint handle, Func<nint> top, bool withHandle = true, nint protectedWindow = 0, int clickCount = 1)
     {
         var windows = new WindowEnumerator();
-        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; });
+        nint Under(int x, int y) => x == 5 && top() is var at && at != 0 ? at : handle; // the foreground when none is there
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { WindowUnder = Under };
         var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
             new PatternExecutor(input, windows) { TopWindowAt = (x, _) => x == 5 ? top() : 0 }, input, new WindowCapture(),
             protectedWindows: new ProtectedWindows(new Dictionary<nint, string> { [protectedWindow] = ProtectedWindows.ReasonHostWindow }, [], h => h, _ => ""))
         {
             Focus = _ => { },
             Foreground = () => handle,
-            WindowUnder = (x, _) => x == 5 && top() is var at && at != 0 ? at : handle // the foreground when none is there
+            WindowUnder = Under
         };
         int? pinned = withHandle ? (int)handle : null;
         try
         {
             _ = action switch
             {
-                "click" => tools.Click(null, 5, 5, "left", 1, false, handle: pinned),
+                "click" => tools.Click(null, 5, 5, "left", clickCount, false, handle: pinned),
                 "scroll" => tools.Scroll(null, 5, 5, "down", 1, false, handle: pinned),
                 _ => tools.Drag(null, 5, 5, null, 300, 300, "left", false, handle: pinned)
             };
@@ -123,6 +124,27 @@ public sealed class PointInWindowTests
         using var target = new HiddenWindow();
         using var popup = new HiddenWindow(HiddenWindow.Popup, target.Handle);
         AssertGotToTheInput(Run(action, target.Handle, () => popup.Handle));
+    }
+
+    /// <summary>The first click can bring another window to the point. Nothing is protected here, so only <c>handle</c> asks for the check.</summary>
+    [Theory]
+    [InlineData("another window", 1, "ok, 3 sent")]
+    [InlineData("another window", 2, "VisibilityMismatch, 3 sent, outcomeUnknown: True")]
+    [InlineData("another window", 3, "VisibilityMismatch, 3 sent, outcomeUnknown: True")]
+    [InlineData("a popup of the window", 2, "ok, 5 sent")]
+    [InlineData("a protected window", 2, "TargetNotAllowed, 3 sent, outcomeUnknown: True")]
+    [InlineData("another window, without handle", 2, "ok, 5 sent")]
+    public void WithHandle_EveryClickMustBeInTheWindow(string comesUp, int clickCount, string expected)
+    {
+        using var target = new HiddenWindow();
+        using var other = comesUp.StartsWith("a popup") ? new HiddenWindow(HiddenWindow.Popup, target.Handle) : new HiddenWindow();
+
+        var ex = Run("click", target.Handle, () => _sent < 3 /* move, down, up */ ? target.Handle : other.Handle, withHandle: !comesUp.EndsWith("without handle"),
+            protectedWindow: comesUp == "a protected window" ? other.Handle : 0, clickCount);
+
+        Assert.Equal(expected, ex is null ? $"ok, {_sent} sent" : $"{ex.Error.Code}, {_sent} sent, outcomeUnknown: {ex.Error.Details?.GetValueOrDefault("outcomeUnknown")}");
+        if (ex?.Error.Code == ErrorCodes.VisibilityMismatch)
+            Assert.DoesNotContain("no mouse input was sent", ex.Message); // the first click was
     }
 
     /// <summary>1 is the target, 2 is the window at the point. The application of the target is 7.</summary>
