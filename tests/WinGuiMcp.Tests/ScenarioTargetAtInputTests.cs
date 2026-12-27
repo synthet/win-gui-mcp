@@ -141,6 +141,20 @@ public sealed class ScenarioTargetAtInputTests
         Assert.Equal(3, _sent);
     }
 
+    /// <summary>The same when the focus is in another control by then, which is checked with the window around it.</summary>
+    [Theory]
+    [InlineData("any.exe", "sent 2, ")]
+    [InlineData("regedit.exe", "sent 1, TargetNotAllowed")]
+    public async Task ATitleThatTheFirstPressChanges_DoesNotStopTheRestInAnotherControl(string second, string expected)
+    {
+        const int first = 0x7FFFFF03, next = 0x7FFFFF04;
+        var result = await Run("press_key", """{"key":"tab","count":2}""", () => _sent == 0 ? first : next,
+            window => window == Allowed ? Owner(window, "any.exe", _sent == 0 ? "Untitled" : "*Untitled") : Owner(window, window == next ? second : "any.exe", ""),
+            _ => Allowed, new ScenarioTarget([], "^(Test|Untitled)$"));
+
+        Assert.Equal(expected, $"sent {_sent}, {result.ErrorCode}");
+    }
+
     [Fact]
     public async Task NoWindowInFront_IsNotCalledAStaleHandle()
     {
