@@ -35,7 +35,7 @@ public sealed class SetValueClassicWindowTests
         foreach (var name in Fields)
             results.Add(app.Set(tool, name, "one\ntwo"));
 
-        const string chosen = "SelectedIndexChanged";
+        const string chosen = "SelectedIndexChanged SelectionChangeCommitted";
         var expected = new List<string>();
         foreach (var (name, forms) in new[] { ("raw list", ""), ("forms list", " " + chosen) })
             expected.AddRange([
@@ -48,8 +48,31 @@ public sealed class SetValueClassicWindowTests
                 $"{name}, other: WindowMessage; shows other; told {text}", $"{name}, other, inside: WindowMessage; shows other; told {text}",
                 $"{name}, beta, open: WindowMessage; shows beta; told {listed}"]);
         expected.AddRange(["raw multiline, one|two: WindowMessage; shows one||two; told EN_CHANGE", "forms multiline, one|two: WindowMessage; shows one||two; told EN_CHANGE TextChanged"]);
+        Compare(results, expected);
+    }
+
+    private static void Compare(IReadOnlyCollection<string> results, IReadOnlyCollection<string> expected)
+    {
         var wrong = results.Zip(expected).Where(r => r.First != r.Second).Select(r => $"got      {r.First}\nexpected {r.Second}").ToList();
         Assert.True(wrong.Count == 0 && results.Count == expected.Count, $"{wrong.Count} of {results.Count} are wrong.\n" + string.Join("\n", wrong));
+    }
+
+    /// <summary>Lists that change while the tool works, fields without scrolling, and names that Windows does not search for.</summary>
+    [BuildServerTheory]
+    [InlineData("set_value")]
+    [InlineData("type_text")]
+    public void HardCases(string tool)
+    {
+        using var app = new ClassicApp("powershell.exe");
+        const string longText = "a text that is much too wide for this field and does not scroll";
+        string[] results = [app.Set(tool, "reloading list", "beta"), app.Set(tool, "reloading list", "beta", open: true), app.Set(tool, "fixed multiline", "1\n2\n3\n4\n5\n6"),
+            app.Set(tool, "raw combo", longText), app.Set(tool, "odd list", ""), app.Set(tool, "odd list", "gap")];
+        string[] expected = [
+            "reloading list, beta: WindowMessage; shows beta; told CBN_SELCHANGE", "reloading list, beta, open: WindowMessage; shows beta; told CBN_SELCHANGE",
+            "fixed multiline, 1|2|3|4|5|6: WindowMessage; shows 1||2||3||4||5||6; told EN_CHANGE", $"raw combo, {longText}: WindowMessage; shows {longText}; told CBN_EDITCHANGE",
+            "odd list, : WindowMessage; shows ; told CBN_SELCHANGE SelectedIndexChanged SelectionChangeCommitted",
+            "odd list, gap: WindowMessage; shows  gap ; told CBN_SELCHANGE SelectedIndexChanged SelectionChangeCommitted"];
+        Compare(results, expected);
     }
 
     /// <summary>What must stay as it was.</summary>
@@ -86,8 +109,17 @@ public sealed class SetValueClassicWindowTests
     public void AnApplicationThatOpensADialog_DoesNotHoldUpTheCall()
     {
         using var app = new ClassicApp("powershell.exe");
-        Assert.Equal("asking list, beta: WindowMessage; shows beta; told CBN_SELCHANGE SelectedIndexChanged", app.Set("set_value", "asking list", "beta"));
+        Assert.Equal("asking list, beta: WindowMessage; shows beta; told CBN_SELCHANGE SelectedIndexChanged SelectionChangeCommitted", app.Set("set_value", "asking list", "beta"));
         Assert.False(IsWindowEnabled(app.Window)); // the dialog is open
+    }
+
+    /// <summary>As above, on the first of the two notifications: the application still gets the second one.</summary>
+    [BuildServerFact]
+    public void ADialogOnTheFirstNotification_DoesNotKeepTheSecondOneBack()
+    {
+        using var app = new ClassicApp("powershell.exe");
+        Assert.Equal("committing list, beta: WindowMessage; shows beta; told CBN_SELCHANGE SelectedIndexChanged SelectionChangeCommitted", app.Set("set_value", "committing list", "beta"));
+        Assert.False(IsWindowEnabled(app.Window));
     }
 
     [BuildServerFact]
@@ -115,18 +147,19 @@ public sealed class SetValueClassicWindowTests
               [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr w, int m, IntPtr a, string l);
               static string[] items = { "alpha", "beta", "item 10", "item 1" };
               Dictionary<IntPtr, string> names = new Dictionary<IntPtr, string>();
-              int y = 5, id = 100;
+              int x = 5, y = 5, id = 100, reloads = 0;
               static void Say(string line) { Console.Out.WriteLine(line); Console.Out.Flush(); }
               void Add(string name, IntPtr handle) { names[handle] = name; Say("control " + name + "=" + handle); y += 45; }
               void Raw(string name, string type, uint style, int height) {
-                IntPtr h = CreateWindowExW(0x200, type, "", 0x50010000 | style, 5, y, 200, height, Handle, (IntPtr)(++id), IntPtr.Zero, IntPtr.Zero);
+                IntPtr h = CreateWindowExW(0x200, type, "", 0x50010000 | style, x, y, 200, height, Handle, (IntPtr)(++id), IntPtr.Zero, IntPtr.Zero);
                 if (type == "COMBOBOX") foreach (string s in items) SendMessageW(h, 0x143, IntPtr.Zero, s);
                 Add(name, h);
               }
               ComboBox Box(string name, ComboBoxStyle style) {
-                ComboBox box = new ComboBox(); box.DropDownStyle = style; box.SetBounds(5, y, 200, 25); Controls.Add(box); box.Items.AddRange(items);
+                ComboBox box = new ComboBox(); box.DropDownStyle = style; box.SetBounds(x, y, 200, 25); Controls.Add(box); box.Items.AddRange(items);
                 box.TextChanged += delegate { Say("told " + name + "=TextChanged"); };
                 box.SelectedIndexChanged += delegate { Say("told " + name + "=SelectedIndexChanged"); };
+                box.SelectionChangeCommitted += delegate { Say("told " + name + "=SelectionChangeCommitted"); };
                 Add(name, box.Handle);
                 return box;
               }
@@ -147,18 +180,25 @@ public sealed class SetValueClassicWindowTests
                 column.DataSource = new[] { new Country { Code = "DE", Name = "Germany" }, new Country { Code = "US", Name = "United States" } };
                 grid.Columns.Add(column); grid.Rows.Add("DE");
                 Add("grid", grid.Handle);
+                x = 230; y = 5;
+                Raw("reloading list", "COMBOBOX", 3, 200); Raw("fixed multiline", "EDIT", 4, 40);
+                Box("committing list", ComboBoxStyle.DropDownList).SelectionChangeCommitted += delegate { new Form().ShowDialog(); };
+                ComboBox odd = Box("odd list", ComboBoxStyle.DropDownList); odd.Items.Clear(); odd.Items.AddRange(new object[] { "alpha", "", " gap " });
                 Add("window", Handle);
               }
               protected override void WndProc(ref Message m) {
                 string name;
                 if (m.Msg == 0x111 && names.TryGetValue(m.LParam, out name)) Say("told " + name + "=" + ((m.WParam.ToInt64() >> 16) & 0xffff));
+                // Puts one more item at the top when it gets the focus, and another one when the list closes.
+                if (m.Msg == 0x111 && names.TryGetValue(m.LParam, out name) && name == "reloading list" && ((m.WParam.ToInt64() >> 16) & 0xffff) == (reloads == 0 ? 3 : 8) && reloads < 2)
+                  { reloads++; SendMessageW(m.LParam, 0x14A, IntPtr.Zero, "a new item"); }
                 base.WndProc(ref m);
               }
             }
             '@
             Add-Type -AssemblyName System.Windows.Forms, System.Drawing
             Add-Type -TypeDefinition $code -ReferencedAssemblies REFERENCES
-            $form = New-Object ClassicForm -Property @{ Text = 'WinGuiMcp classic controls'; Width = 260; Height = 540; Left = 100; Top = 60; StartPosition = 'Manual'; TopMost = $true }
+            $form = New-Object ClassicForm -Property @{ Text = 'WinGuiMcp classic controls'; Width = 480; Height = 540; Left = 100; Top = 60; StartPosition = 'Manual'; TopMost = $true }
             [System.Windows.Forms.Application]::Run($form)
             """;
 
