@@ -63,27 +63,21 @@ public sealed class SnapshotRootWindowTests : IDisposable
     [InlineData("pwsh.exe")]
     public void TheFocusedControl_IsFound_AlsoWithItsListOpen(string host)
     {
+        const string List = "forms list"; // Windows Forms takes the arrow keys away from "raw list"
         using var app = new ClassicApp(host);
         var tools = Tools(ProtectedWindows.None);
-        Focus(app);
+        Focus(app, List);
 
         var closed = Focused();
-        app.Open(Box); // chooses "alpha"
+        app.Open(List); // chooses "alpha"
         var open = Focused();
-        string State() => $"shows {ClassicApp.Shown(app.Controls[Box])}, number {Send(app.Controls[Box], 0x147, 0, 0)}, open {Send(app.Controls[Box], 0x157, 0, 0)}, front {NativeMethods.GetForegroundWindow() == app.Window}, focus on box {Focused() == app.Controls[Box]}";
-        var log = State();
-        for (var i = 0; i < 3; i++)
-        {
-            var result = tools.PressKey("Down", handle: null);
-            Thread.Sleep(700);
-            log += "\n" + System.Text.Json.JsonSerializer.Serialize(result) + "\n" + State();
-        }
-        var moved = false;
+        tools.PressKey("Down", handle: null);
+        var moved = SpinWait.SpinUntil(() => ClassicApp.Shown(app.Controls[List]) == "beta", TimeSpan.FromSeconds(5));
         var afterwards = Focused();
-        app.Close(Box);
+        app.Close(List);
 
-        Assert.True(moved, log);
-        Assert.Equal((app.Controls[Box], app.Controls[Box], app.Controls[Box]), (closed, open, afterwards));
+        Assert.True(moved, "The key did not reach the list.");
+        Assert.Equal((app.Controls[List], app.Controls[List], app.Controls[List]), (closed, open, afterwards));
 
         nint Focused()
         {
@@ -92,10 +86,10 @@ public sealed class SnapshotRootWindowTests : IDisposable
         }
     }
 
-    private void Focus(ClassicApp app)
+    private void Focus(ClassicApp app, string control = Box)
     {
         new WindowEnumerator().FocusWindow(app.Window);
-        app.Element(Box).Focus();
+        app.Element(control).Focus();
         nint now = 0;
         Assert.True(SpinWait.SpinUntil(() =>
         {
@@ -103,8 +97,6 @@ public sealed class SnapshotRootWindowTests : IDisposable
             return _snapshots.Automation.FocusedElement() is { } focused && (now = PatternExecutor.ContainingWindow(focused)) == app.Window;
         }, TimeSpan.FromSeconds(10)), $"The focus is in window {now}, not in {app.Window}.");
     }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint Send(nint window, uint message, nint w, nint l);
 
     private nint HandleOf(UemNode node, SnapshotEnvelope snapshot) =>
         _session.RefTable.Resolve(node.Ref, Guid.Parse(snapshot.SnapshotId)).Element.Properties.NativeWindowHandle.ValueOrDefault;
