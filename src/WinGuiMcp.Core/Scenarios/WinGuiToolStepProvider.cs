@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
 using WinGuiMcp.Platform;
@@ -110,7 +109,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
                 var owner = OwnerOf(checkedWindow);
                 // As it was at first: the input of this step may have changed its title since.
                 if (!outer.TryGetValue(root, out var topLevel))
-                    outer[root] = topLevel = OrWindowOfPopup(root == checkedWindow ? owner : OwnerOf(root), step.Target);
+                    outer[root] = topLevel = root == checkedWindow ? owner : OwnerOf(root);
                 TargetGuard.EnsureWindowAllowed(step.Target, owner, topLevel, step.Name);
                 passed.Add(window);
             }
@@ -138,11 +137,11 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         // Each window with the one around it. A point and the foreground already give the outer one.
         var owners = new List<(WindowOwner Window, WindowOwner TopLevel)>();
         if (ScenarioExpression.TryNum(a["handle"], out var h))
-            owners.Add(WithTopLevel((nint)(long)h, step.Target));
+            owners.Add(WithTopLevel((nint)(long)h));
         foreach (var key in new[] { "ref", "sourceRef", "targetRef" })
             if (a[key]?.ToString() is { Length: > 0 } r)
                 owners.Add(WithTopLevel(_session.TryGetHandle(RefFormat.Parse(r).WindowIndex) ?? throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
-                    $"{step.Name}: the window of ref {r} is no longer open or was never read; take a new snapshot."), step.Target));
+                    $"{step.Name}: the window of ref {r} is no longer open or was never read; take a new snapshot.")));
         foreach (var (xk, yk) in new[] { ("x", "y"), ("startX", "startY"), ("endX", "endY") })
             if (ScenarioExpression.TryNum(a[xk], out var x) && ScenarioExpression.TryNum(a[yk], out var y))
                 owners.Add(Alone(OwnerAtPoint((int)x, (int)y)));
@@ -152,27 +151,15 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         foreach (var (window, topLevel) in owners)
             TargetGuard.EnsureWindowAllowed(step.Target, window, topLevel, step.Name);
 
-        (WindowOwner, WindowOwner) Alone(WindowOwner owner) => (owner, OrWindowOfPopup(owner, step.Target));
+        static (WindowOwner, WindowOwner) Alone(WindowOwner owner) => (owner, owner);
     }
 
-    private (WindowOwner Window, WindowOwner TopLevel) WithTopLevel(nint window, ScenarioTarget? target)
+    private (WindowOwner Window, WindowOwner TopLevel) WithTopLevel(nint window)
     {
         window = WindowOwnership.BoxOrSelf(window);
         var root = TopLevel(window);
         var owner = OwnerOf(window);
-        return (owner, OrWindowOfPopup(root == window ? owner : OwnerOf(root), target));
-    }
-
-    /// <summary>
-    /// A menu, a drop-down list or a tooltip has no title that a target with only a titlePattern could be compared with. It
-    /// counts as the window that it belongs to, unless it is of a restricted system app itself.
-    /// </summary>
-    private WindowOwner OrWindowOfPopup(WindowOwner topLevel, ScenarioTarget? target)
-    {
-        if (target is not { Processes.Count: 0, TitlePattern: { } pattern } || topLevel is not { Pid: not 0, Title.Length: 0 } || TargetGuard.IsRestricted(topLevel))
-            return topLevel;
-        var window = WindowOwnership.WindowOfPopup(topLevel.Hwnd, new Regex(pattern, RegexOptions.IgnoreCase).IsMatch);
-        return window == 0 ? topLevel : OwnerOf(window);
+        return (owner, root == window ? owner : OwnerOf(root));
     }
 
     /// <summary>

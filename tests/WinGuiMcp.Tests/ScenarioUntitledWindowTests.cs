@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using System.Windows.Threading;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Perception;
@@ -21,13 +22,41 @@ public sealed class ScenarioUntitledWindowTests : IDisposable
     private const uint TitleBar = 0x00C00000, Popup = 0x80000000, Child = 0x40000000, Visible = 0x10000000, NoActivate = 0x08000000;
 
     private readonly List<nint> _windows = [];
+    private readonly Thread _thread;
+    private readonly Dispatcher _owner;
     private int _sent;
 
-    public void Dispose() => _windows.AsEnumerable().Reverse().ToList().ForEach(w => DestroyWindow(w));
+    /// <summary>
+    /// The windows need a thread that handles their messages until they are closed. A test goes on in another thread after an
+    /// await, and there it could not close them: every message to all windows of the desktop would then wait for ever.
+    /// </summary>
+    public ScenarioUntitledWindowTests()
+    {
+        using var ready = new ManualResetEventSlim();
+        Dispatcher? owner = null;
+        _thread = new Thread(() =>
+        {
+            owner = Dispatcher.CurrentDispatcher;
+            ready.Set();
+            Dispatcher.Run();
+        }) { IsBackground = true };
+        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.Start();
+        ready.Wait();
+        _owner = owner!;
+    }
+
+    public void Dispose()
+    {
+        _owner.Invoke(() => _windows.AsEnumerable().Reverse().ToList().ForEach(w => DestroyWindow(w)));
+        _owner.InvokeShutdown();
+        Assert.True(_thread.Join(TimeSpan.FromSeconds(5)));
+        Assert.DoesNotContain(_windows, NativeMethods.IsWindow);
+    }
 
     private nint Window(string title, uint style, nint owner = 0)
     {
-        var window = CreateWindowExW(NoActivate, "STATIC", title, style | Visible, 40, 40, 120, 60, owner, 0, 0, 0);
+        var window = _owner.Invoke(() => CreateWindowExW(NoActivate, "STATIC", title, style | Visible, 40, 40, 120, 60, owner, 0, 0, 0));
         Assert.NotEqual(0, window);
         _windows.Add(window);
         return window;
