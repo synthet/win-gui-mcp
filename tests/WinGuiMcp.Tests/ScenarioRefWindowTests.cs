@@ -60,7 +60,7 @@ public sealed class ScenarioRefWindowTests : IDisposable
     {
         long clock = 0;
         var inner = Element();
-        var session = new SnapshotSession(new SystemClock());
+        var session = new SnapshotSession(new SystemClock()) { IsOpen = _ => true };
         Assert.Equal(1, session.RegisterWindow(Outer));
         session.RefTable.Add(Entry("w1e1", inner));
         session.RefTable.Add(Entry("w1e2", Element()));
