@@ -333,7 +333,7 @@ Returns a pruned UIA accessibility tree with stable refs.
 
 **Output:** Snapshot envelope per [data-model.md](data-model.md).
 
-**Open lists:** the list of an open Win32 or Windows Forms drop-down list or combo box shows below its box, with its items. UI Automation itself continues from there with every other window on the desktop; the server leaves those out, here and in `find_element` and `wait_for`. Take a snapshot of another window with its own `handle`.
+**Open lists:** the list of an open Win32 or Windows Forms drop-down list or combo box shows below its box, with its items. UI Automation itself continues from there with every other window on the desktop; the server leaves those out, here and in `find_element` and `wait_for`. While such a list is open, `wait_for` searches at most 100 levels below the window. Take a snapshot of another window with its own `handle`.
 
 **Depth:** a result holds at most 27 levels below its root, whatever `maxDepth` says, because JSON readers stop at 64 levels and each level of the tree takes two. A `snapshotDelta` has the same limit. An element whose children were left out has `states: ["truncated"]`. To see them, call `snapshot` again with its ref as `rootRef`. `find_element` searches all levels that were read, also those that the result left out.
 

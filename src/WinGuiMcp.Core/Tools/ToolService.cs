@@ -1178,7 +1178,7 @@ public sealed class ToolService
             var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
             if (root is not null)
             {
-                var match = _snapshotBuilder.FindNamed(handle, root, target);
+                var match = _snapshotBuilder.FindNamed(handle, root, target, whole: true);
                 if (match is null || match.IsOffscreen)
                     return ("gone", "Element", target);
             }

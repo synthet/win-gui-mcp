@@ -183,12 +183,9 @@ public sealed class UiaSnapshotBuilder : IDisposable
     private static AutomationElement[] OwnChildren(AutomationElement element)
     {
         var children = element.FindAllChildren();
-        // Null for the root of a walk, which has nothing in the cache.
-        if (TryGetControlType(element) is { } type && type != ControlType.ComboBox)
-            return children;
-
         nint box;
-        using (CacheRequest.ForceNoCache())
+        // Live for the root of a walk, which has nothing in the cache, and for a box, because the cache may report a failed read as "none".
+        using (TryGetControlType(element) is null or ControlType.ComboBox ? CacheRequest.ForceNoCache() : null)
             box = element.Properties.NativeWindowHandle.ValueOrDefault;
         if (!ClassicControl.IsBox(box))
             return children;
@@ -221,11 +218,12 @@ public sealed class UiaSnapshotBuilder : IDisposable
         error is FlaUI.Core.Exceptions.ElementNotAvailableException || (error.InnerException ?? error).HResult == unchecked((int)0x80040201); // UIA_E_ELEMENTNOTAVAILABLE
 
     /// <summary>The first element below the root with this name or AutomationId.</summary>
-    internal AutomationElement? FindNamed(nint window, AutomationElement root, string target)
+    /// <param name="whole">Null has to mean that there is none: an element that vanishes meanwhile, and may have been replaced, is an error.</param>
+    internal AutomationElement? FindNamed(nint window, AutomationElement root, string target, bool whole = false)
     {
         var condition = Automation.ConditionFactory;
         return Search(window, () => root.FindFirstDescendant(condition.ByName(target).Or(condition.ByAutomationId(target))),
-            () => FirstBelow(root, e => e.Properties.Name.ValueOrDefault == target || e.Properties.AutomationId.ValueOrDefault == target));
+            () => FirstBelow(root, e => e.Properties.Name.ValueOrDefault == target || e.Properties.AutomationId.ValueOrDefault == target, whole));
     }
 
     /// <param name="match">May get the name and the like from the cache. It has to ask for anything else live.</param>
@@ -241,13 +239,13 @@ public sealed class UiaSnapshotBuilder : IDisposable
         return ClassicControl.HasOpenList(window) ? walk() : found; // opened meanwhile
     }
 
-    internal AutomationElement? FirstBelow(AutomationElement root, Func<AutomationElement, bool> match)
+    internal AutomationElement? FirstBelow(AutomationElement root, Func<AutomationElement, bool> match, bool whole = false)
     {
         using var cache = UseCache ? CreateCacheRequest().Activate() : null;
-        return FirstBelow(root, match, 0);
+        return FirstBelow(root, match, whole, 0);
     }
 
-    private AutomationElement? FirstBelow(AutomationElement element, Func<AutomationElement, bool> match, int depth)
+    private AutomationElement? FirstBelow(AutomationElement element, Func<AutomationElement, bool> match, bool whole, int depth)
     {
         UiaCall.ThrowIfAbandoned();
         if (depth > MaxSearchDepth)
@@ -257,13 +255,13 @@ public sealed class UiaSnapshotBuilder : IDisposable
         {
             children = ReadChildren(element);
         }
-        catch (Exception ex) when (depth > 0 && HasVanished(ex))
+        catch (Exception ex) when (!whole && depth > 0 && HasVanished(ex))
         {
             return null;
         }
 
         foreach (var child in children)
-            if ((match(child) ? child : FirstBelow(child, match, depth + 1)) is { } found)
+            if ((match(child) ? child : FirstBelow(child, match, whole, depth + 1)) is { } found)
                 return found;
         return null;
     }

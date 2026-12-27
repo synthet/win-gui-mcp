@@ -113,6 +113,8 @@ public sealed class SnapshotCacheTests : IDisposable
         };
 
         Assert.Same(other, builder.FirstBelow(root, e => ReferenceEquals(e, other)));
+        // A new one may have taken its place, so this does not show that something is gone.
+        Assert.ThrowsAny<Exception>(() => builder.FirstBelow(root, _ => false, whole: true));
     }
 
     /// <summary>That is what makes it faster: an element without a value needs no call of its own.</summary>
