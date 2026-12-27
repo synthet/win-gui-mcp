@@ -18,7 +18,7 @@ Names resolve under the scenario roots: `./scenarios` and `<exe>/scenarios`. `--
 |---|---|
 | 0 `passed` | Every step ran and every assertion held |
 | 1 `failed` / `aborted` | A step failed, an assertion or `expect` was false, or a checkpoint was rejected |
-| 2 `blocked` | A guard stopped the run before the next input: `WritesNotAllowed`, `TargetNotAllowed`, `GuardFailed`. Only `press_key` with `count`, and `type_text` when the focus moves into a protected window while it types, can have sent something by then; `outcomeUnknown` and `sentCount` in the step's output say so |
+| 2 `blocked` | A guard stopped the run before the next input: `WritesNotAllowed`, `TargetNotAllowed`, `GuardFailed`. A step that needs several inputs, such as `press_key` with `count`, `type_text` or `scroll` by `ref`, can have sent some of them by then; `outcomeUnknown` in the step's output says so, and `sentCount`, when present, how many |
 | 3 `paused` | Stopped at a `checkpoint`; resume with the returned `resumeToken` |
 | 4 `invalid` | Structure, param or unknown-step error; nothing ran |
 
