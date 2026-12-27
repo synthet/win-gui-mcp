@@ -94,11 +94,17 @@ public sealed class ToolService
     }
 
     /// <summary>
-    /// For the mouse and the keys that an action on an element may need: they reach the window under the pointer or with the
-    /// keyboard focus, which can be a protected one inside the element.
+    /// For the mouse and the keys that an action may need: they reach the window under the pointer or with the keyboard focus,
+    /// which can be another one inside the target.
     /// </summary>
     private T WithInputGuard<T>(bool allowSelf, string tool, Func<T> action) =>
-        allowSelf || !_protectedWindows.Any ? action() : InputSimulator.WithCheck(window => CheckProtection(window, allowSelf, tool), action);
+        _checkTarget is null && (allowSelf || !_protectedWindows.Any) ? action() : InputSimulator.WithCheck(window => CheckReceiver(window, allowSelf, tool), action);
+
+    private void CheckReceiver(nint window, bool allowSelf, string tool)
+    {
+        CheckProtection(window, allowSelf, tool);
+        _checkTarget?.Invoke(window);
+    }
 
     private void CheckProtection(nint window, bool allowSelf, string tool)
     {
@@ -809,7 +815,7 @@ public sealed class ToolService
             window =>
             {
                 GuardTarget(window, allowSelf, tool);
-                CheckProtection(_inputSimulator.KeyReceiver(), allowSelf, tool); // can be a protected window inside it
+                CheckReceiver(_inputSimulator.KeyReceiver(), allowSelf, tool); // can be another window inside it
             },
             window =>
             {

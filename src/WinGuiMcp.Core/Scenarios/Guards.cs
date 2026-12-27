@@ -15,10 +15,13 @@ public static partial class WindowOwnership
 
     public static WindowOwner AtPoint(int x, int y)
     {
-        var hwnd = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
+        var hwnd = BoxOrSelf(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y }));
         var root = hwnd == 0 ? 0 : GetAncestor(hwnd, 2 /* GA_ROOT */);
         return Describe(root == 0 ? hwnd : root);
     }
+
+    /// <summary>The open list of a drop-down list or combo box is a top-level window. It belongs where its box is.</summary>
+    internal static nint BoxOrSelf(nint window) => ClassicControl.BoxOf(window) is not 0 and var box ? box : window;
 
     public static WindowOwner Describe(nint hwnd)
     {

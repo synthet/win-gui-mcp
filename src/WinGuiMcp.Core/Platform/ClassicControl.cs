@@ -103,10 +103,15 @@ internal sealed class ClassicControl
         nint box = 0;
         var thread = NativeMethods.GetWindowThreadProcessId(list, out var process);
         var info = new NativeMethods.COMBOBOXINFO { cbSize = Marshal.SizeOf<NativeMethods.COMBOBOXINFO>() };
-        NativeMethods.EnumWindows((window, _) =>
+        Search(ownWindows: true);
+        if (box == 0)
+            Search(ownWindows: false); // the box can be in a window inside one of another application
+        return box;
+
+        void Search(bool ownWindows) => NativeMethods.EnumWindows((window, _) =>
         {
             NativeMethods.GetWindowThreadProcessId(window, out var owner);
-            if (owner == process)
+            if (owner == process == ownWindows)
                 NativeMethods.EnumChildWindows(window, (child, _) =>
                 {
                     if (NativeMethods.GetWindowThreadProcessId(child, out uint _) == thread && IsBox(child)
@@ -116,7 +121,6 @@ internal sealed class ClassicControl
                 }, 0);
             return box == 0;
         }, 0);
-        return box;
     }
 
     /// <summary>

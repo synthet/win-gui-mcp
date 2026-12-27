@@ -47,7 +47,7 @@ public sealed class ProtectedChildInputTests : IDisposable
         if (click)
             PutInTheMiddle(inner, app.Window);
         else
-            Focus(app, Field);
+            Focus(_snapshots, app, Field);
         var window = tools.Snapshot((int)app.Window, "window", "control", includeOffscreen: true).Tree.Ref;
 
         string outcome;
@@ -160,7 +160,7 @@ public sealed class ProtectedChildInputTests : IDisposable
         catch (ToolException ex) { return ex.Error.Code; }
     }
 
-    private static void PutInTheMiddle(nint control, nint window)
+    internal static void PutInTheMiddle(nint control, nint window)
     {
         Assert.True(NativeMethods.GetWindowRect(window, out var frame));
         Assert.True(NativeMethods.GetWindowRect(control, out var box));
@@ -171,14 +171,14 @@ public sealed class ProtectedChildInputTests : IDisposable
         Assert.True(SpinWait.SpinUntil(() => NativeMethods.WindowFromPoint(middle) == control, 5000), "The control is not in the middle of the window.");
     }
 
-    private void Focus(ClassicApp app, string control)
+    internal static void Focus(UiaSnapshotBuilder snapshots, ClassicApp app, string control)
     {
         new WindowEnumerator().FocusWindow(app.Window);
         app.Element(control).Focus();
         Assert.True(SpinWait.SpinUntil(() =>
         {
             Thread.Sleep(100);
-            return _snapshots.Automation.FocusedElement()?.Properties.NativeWindowHandle.ValueOrDefault == app.Controls[control];
+            return snapshots.Automation.FocusedElement()?.Properties.NativeWindowHandle.ValueOrDefault == app.Controls[control];
         }, TimeSpan.FromSeconds(10)), $"{control} did not get the focus.");
     }
 
