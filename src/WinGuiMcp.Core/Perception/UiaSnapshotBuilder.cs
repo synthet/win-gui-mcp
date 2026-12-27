@@ -49,6 +49,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
     // Replaced by tests, which have no window.
     internal Func<AutomationElement, AutomationElement[]> ReadChildren { get; init; } = OwnChildren;
     internal Func<UIA3Automation, nint, AutomationElement> Attach { get; init; } = (automation, handle) => automation.FromHandle(handle);
+    internal Func<UIA3Automation, AutomationElement?> Focused { get; init; } = automation => automation.FocusedElement();
+    internal Func<AutomationElement, nint> TopWindowOf { get; init; } = Action.PatternExecutor.ContainingWindow;
 
     /// <summary>
     /// After a provider timeout: later calls get their own automation object. The old one is not disposed, because the
@@ -150,7 +152,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
 
             if (scope == "focused-control")
             {
-                var focused = Automation.FocusedElement();
+                var focused = Focused(Automation);
                 if (focused is not null)
                     root = focused;
             }
