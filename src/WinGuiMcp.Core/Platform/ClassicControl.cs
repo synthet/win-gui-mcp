@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using WinGuiMcp.Common;
 
 namespace WinGuiMcp.Platform;
@@ -24,6 +25,7 @@ internal sealed class ClassicControl
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private string _text;
     private int? _number; // of the item, when the caller means this one and not the first with its name
+    private int? _count; // of the items, when only this can show that the item has moved
     private nint _edit;
     private bool _hasNames, _editable, _takesText;
 
@@ -54,24 +56,32 @@ internal sealed class ClassicControl
         return null;
     }
 
-    /// <summary>The drop-down list or combo box that this item belongs to; 0 for an item of anything else.</summary>
-    public static nint BoxOf(AutomationElement item)
+    /// <summary>The window of the list that this item is in, when it is the list of a drop-down list or combo box; else 0.</summary>
+    public static nint ListOf(AutomationElement item)
     {
-        if (item.Properties.ControlType.ValueOrDefault != FlaUI.Core.Definitions.ControlType.ListItem)
+        if (item.Properties.ControlType.ValueOrDefault != ControlType.ListItem)
             return 0;
         var list = item.Parent?.Properties.NativeWindowHandle.ValueOrDefault ?? 0;
+        return IsClass(list, "ComboLBox", out _) ? list : 0;
+    }
+
+    /// <summary>The drop-down list or combo box that this window is the list of; 0 for any other window.</summary>
+    public static nint BoxOf(nint list)
+    {
         if (!IsClass(list, "ComboLBox", out _))
             return 0;
         // The list is a window of its own and does not name its box.
         nint box = 0;
-        var thread = NativeMethods.GetWindowThreadProcessId(list, out _);
+        var thread = NativeMethods.GetWindowThreadProcessId(list, out var process);
         var info = new NativeMethods.COMBOBOXINFO { cbSize = Marshal.SizeOf<NativeMethods.COMBOBOXINFO>() };
         NativeMethods.EnumWindows((window, _) =>
         {
-            if (NativeMethods.GetWindowThreadProcessId(window, out uint _) == thread)
+            NativeMethods.GetWindowThreadProcessId(window, out var owner);
+            if (owner == process)
                 NativeMethods.EnumChildWindows(window, (child, _) =>
                 {
-                    if (IsClass(child, "COMBOBOX", out var _) && NativeMethods.GetComboBoxInfo(child, ref info) && info.hwndList == list)
+                    if (NativeMethods.GetWindowThreadProcessId(child, out uint _) == thread && IsClass(child, "COMBOBOX", out var _)
+                        && NativeMethods.GetComboBoxInfo(child, ref info) && info.hwndList == list)
                         box = child;
                     return box == 0;
                 }, 0);
@@ -81,30 +91,55 @@ internal sealed class ClassicControl
     }
 
     /// <summary>
-    /// The item that UI Automation has just highlighted in the list of this box. That is no choice yet: the application does
-    /// not know of it, and the old choice comes back when the list closes.
+    /// To choose exactly this item of the box, also when another one has the same name. UI Automation cannot: it only
+    /// highlights the item in the open list. Changes nothing.
     /// </summary>
-    /// <param name="name">What the item should be called.</param>
-    /// <exception cref="ToolException">Another item is highlighted, or none.</exception>
-    public static ClassicControl ForHighlighted(nint box, string? name)
+    /// <exception cref="ToolException">The box is disabled, or the item is not in its list.</exception>
+    /// <exception cref="TimeoutException">The application does not answer.</exception>
+    public static ClassicControl ForItem(nint box, AutomationElement item)
     {
+        if (!NativeMethods.IsWindowEnabled(box) || !NativeMethods.IsWindowEnabled(NativeMethods.GetAncestor(box, NativeMethods.GA_ROOT)))
+            throw new ToolException(ErrorCodes.ElementNotEnabled, "The list is disabled. A dialog of the application may be open.");
         IsClass(box, "COMBOBOX", out var forms);
         var control = new ClassicControl(box, forms, "");
         try
         {
             control.ReadStyle();
-            var number = (int)control.Send(box, CB_GETCURSEL, 0, 0);
+            var number = control.NumberOf(item);
+            if (number < 0)
+                throw new ToolException(ErrorCodes.InvalidState, "The item was not found in its list. Nothing was changed. Take a new snapshot.");
             control._number = number;
             control._text = (control._hasNames ? control.ItemText(number) : null) ?? "";
             control._takesText = control._edit != 0 && control._hasNames && control.TakesText();
-            if (number >= 0 && (control._text.Length == 0 || string.IsNullOrEmpty(name) || control._text.Trim() == name.Trim()))
-                return control;
+            return control;
         }
         catch (Win32Exception ex)
         {
-            throw NotTaken(ErrorCodes.InvalidState, $"The list did not say which item is highlighted (error {ex.NativeErrorCode}).");
+            throw new ToolException(ErrorCodes.InvalidState, $"The list did not say what is in it (error {ex.NativeErrorCode}). Nothing was changed.");
         }
-        throw NotTaken(ErrorCodes.InvalidState, "The list did not highlight the item.");
+    }
+
+    /// <summary>By name when only one item has it, else by its place in the list.</summary>
+    private int NumberOf(AutomationElement item)
+    {
+        var name = item.Properties.Name.ValueOrDefault?.Trim() ?? "";
+        var count = (int)Send(_window, CB_GETCOUNT, 0, 0);
+        var same = new List<int>();
+        var clock = Stopwatch.StartNew();
+        for (var i = 0; _hasNames && name.Length > 0 && i < count; i++)
+        {
+            if (ItemText(i)?.Trim() == name)
+                same.Add(i);
+            if (clock.ElapsedMilliseconds > MaxCompareMs)
+                throw new TimeoutException("The application did not name the items of its list in time.");
+        }
+        if (same.Count == 1)
+            return same[0];
+
+        _count = count; // the name does not show whether the item is still at its place later
+        var items = item.Parent?.FindAllChildren(c => c.ByControlType(ControlType.ListItem)) ?? [];
+        var place = Array.FindIndex(items, i => i.Equals(item));
+        return items.Length == count && (same.Count == 0 || same.Contains(place)) ? place : -1;
     }
 
     /// <exception cref="ToolException">The control did not take the change. Something else may have changed.</exception>
@@ -199,7 +234,7 @@ internal sealed class ClassicControl
     private unsafe int FindItem()
     {
         if (_number is { } number)
-            return !_hasNames || (ItemText(number) ?? "") == _text ? number : -1;
+            return (_count is null || Send(_window, CB_GETCOUNT, 0, 0) == _count) && (!_hasNames || (ItemText(number) ?? "") == _text) ? number : -1;
         fixed (char* text = _text)
             if ((int)Send(_window, CB_FINDSTRINGEXACT, -1, (nint)text) is >= 0 and var exact)
                 return exact;
@@ -294,7 +329,7 @@ internal sealed class ClassicControl
     private const int CBS_TYPE = 3, CBS_DROPDOWNLIST = 3, CBS_OWNERDRAWFIXED = 0x10, CBS_OWNERDRAWVARIABLE = 0x20, CBS_HASSTRINGS = 0x200;
     private const int ES_MULTILINE = 0x4, ES_PASSWORD = 0x20, ES_AUTOVSCROLL = 0x40, ES_AUTOHSCROLL = 0x80, ES_READONLY = 0x800, EN_CHANGE = 0x300;
     private const uint WM_SETTEXT = 0xC, EM_SETSEL = 0xB1, EM_SETMODIFY = 0xB9, EM_REPLACESEL = 0xC2, EM_GETLIMITTEXT = 0xD5, WM_COMMAND = 0x111;
-    private const uint CB_GETCOUNT = 0x146, CB_GETCURSEL = 0x147, CB_GETLBTEXT = 0x148, CB_GETLBTEXTLEN = 0x149, CB_SETCURSEL = 0x14E, CB_SHOWDROPDOWN = 0x14F, CB_GETDROPPEDSTATE = 0x157, CB_FINDSTRINGEXACT = 0x158;
+    private const uint CB_GETCOUNT = 0x146, CB_GETLBTEXT = 0x148, CB_GETLBTEXTLEN = 0x149, CB_SETCURSEL = 0x14E, CB_SHOWDROPDOWN = 0x14F, CB_GETDROPPEDSTATE = 0x157, CB_FINDSTRINGEXACT = 0x158;
     private const int CBN_SELCHANGE = 1, CBN_SELENDOK = 9, ErrorTimeout = 1460;
     private const uint SMTO_ABORTIFHUNG = 2;
 }
