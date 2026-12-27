@@ -16,6 +16,7 @@ namespace WinGuiMcp.Tests;
 /// unless it is a menu or the like of a window that matches. The windows are real, small and never take the focus, so this
 /// runs on the build server only. SendInput is replaced: nothing is clicked.
 /// </summary>
+[Collection("CursorOverlayWindow")]
 public sealed class ScenarioUntitledWindowTests : IDisposable
 {
     private const string Title = "WinGuiMcp invoice 5";
