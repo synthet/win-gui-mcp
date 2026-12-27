@@ -75,21 +75,34 @@ public sealed class SetValueClassicWindowTests
         Compare(results, expected);
     }
 
-    /// <summary>Temporary measurement.</summary>
+    /// <summary>
+    /// UI Automation only highlights an item of an open list. Closing the list brings the old choice back, and the application
+    /// hears of neither.
+    /// </summary>
     [BuildServerTheory]
     [InlineData("powershell.exe")]
     [InlineData("pwsh.exe")]
-    public void Measure_ItemsOfAnOpenList(string host)
+    public void AnItemOfAnOpenList_IsChosen(string host)
     {
         using var app = new ClassicApp(host);
-        var lines = new List<string>();
-        foreach (var name in Lists.Concat(Combos))
-            foreach (var tool in new[] { "select", "click" })
-                foreach (var item in new[] { "beta", "item 1" })
-                    lines.Add("measured " + app.Pick(tool, name, item));
-        foreach (var name in Lists.Concat(Combos))
-            lines.AddRange(app.Dump(name).Select(l => $"measured {name}: {l}"));
-        Assert.Fail("\n" + string.Join("\n", lines));
+        const string chosen = "SelectedIndexChanged SelectionChangeCommitted";
+        var results = new List<string>();
+        var expected = new List<string>();
+        foreach (var (name, told) in new[] { ("raw list", "CBN_SELCHANGE"), ("forms list", $"CBN_SELCHANGE {chosen}"), ("raw combo", "CBN_SELCHANGE"), ("forms combo", $"CBN_EDITCHANGE CBN_SELCHANGE {chosen} TextChanged") })
+            foreach (var (item, number) in new[] { ("beta", 1), ("item 1", 3) })
+            {
+                results.Add(app.Pick("select", name, number));
+                expected.Add($"{name}, select {number}: WindowMessage; closed; shows {item}, number {number}; told {told}");
+                var clicked = app.Pick("click", name, number);
+                results.Add(clicked.Contains("told CBN_") && clicked.Contains("CBN_SELCHANGE") ? clicked[..clicked.IndexOf(" told", StringComparison.Ordinal)] : clicked);
+                expected.Add($"{name}, click {number}: InvokePattern; closed; shows {item}, number {number};");
+            }
+        results.Add(app.Pick("select", "twin list", 2)); // the first one has the same name
+        expected.Add($"twin list, select 2: WindowMessage; closed; shows twin, number 2; told CBN_SELCHANGE {chosen}");
+        app.Set("set_value", "reloading list", "beta");
+        results.Add(app.Pick("select", "reloading list", 3)); // gets one more item at the top when it closes
+        expected.Add("reloading list, select 3: InvalidArgument, may have acted; closed; shows a new item, number 1; told nothing");
+        Compare(results, expected);
     }
 
     /// <summary>What must stay as it was.</summary>
@@ -209,6 +222,7 @@ public sealed class SetValueClassicWindowTests
                 Raw("reloading list", "COMBOBOX", 3, 200); Raw("fixed multiline", "EDIT", 4, 40);
                 Box("committing list", ComboBoxStyle.DropDownList).SelectionChangeCommitted += delegate { new Form().ShowDialog(); };
                 Box("closing list", ComboBoxStyle.DropDownList).SelectionChangeCommitted += delegate { Close(); };
+                ComboBox twin = Box("twin list", ComboBoxStyle.DropDownList); twin.Items.Clear(); twin.Items.AddRange(new object[] { "alpha", "twin", "twin" });
                 ComboBox odd = Box("odd list", ComboBoxStyle.DropDownList); odd.Items.Clear(); odd.Items.AddRange(new object[] { "alpha", "", " gap " });
                 Add("window", Handle);
               }
@@ -272,9 +286,9 @@ public sealed class SetValueClassicWindowTests
 
         public AutomationElement Element(string control) => _automation.FromHandle(Controls[control]);
 
-        public RefEntry Entry(AutomationElement element, Bbox? bbox = null) => new()
+        public RefEntry Entry(AutomationElement element) => new()
         {
-            Ref = "w1e1", Hwnd = Window, Bbox = bbox ?? new Bbox(0, 0, 0, 0), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
+            Ref = "w1e1", Hwnd = Window, Bbox = new Bbox(0, 0, 0, 0), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
             Element = element, Node = new UemNode { Ref = "w1e1", Source = "uia", Role = "ComboBox" }
         };
 
@@ -294,92 +308,62 @@ public sealed class SetValueClassicWindowTests
             Settle();
             lock (_told) _told.Clear();
 
-            string outcome;
-            try
+            var outcome = Outcome(() =>
             {
                 var element = Element(control);
                 if (inside)
                     element = element.FindFirstDescendant(c => c.ByControlType(ControlType.Edit))!;
-                outcome = (tool == "set_value" ? Executor.SetValue(Entry(element), value) : Executor.TypeText(Entry(element), value, clearFirst: true, submit: false)).Method;
-            }
-            catch (ToolException ex) { outcome = ex.Error.Code + (ex.Error.Details?.ContainsKey("outcomeUnknown") is true ? ", may have acted" : ""); }
-            catch (Exception ex) { outcome = ex.GetType().Name; }
+                return tool == "set_value" ? Executor.SetValue(Entry(element), value) : Executor.TypeText(Entry(element), value, clearFirst: true, submit: false);
+            });
             if (open)
                 SendMessageW(hwnd, 0x14F, 0, 0);
             Settle();
 
-            var text = new StringBuilder(200);
-            GetText(hwnd, 0xD /* WM_GETTEXT */, 200, text);
-            string[] told;
-            lock (_told)
-                told = _told.Where(t => t.Control == control).Select(t => Meaning(t.Event)).Where(e => e.Length > 0).Distinct().Order(StringComparer.Ordinal).ToArray();
-            return $"{control}, {value}{(open ? ", open" : "")}{(inside ? ", inside" : "")}: {outcome}; shows {text}; told {(told.Length == 0 ? "nothing" : string.Join(" ", told))}"
+            return $"{control}, {value}{(open ? ", open" : "")}{(inside ? ", inside" : "")}: {outcome}; shows {Shown(hwnd)}; told {Told(control)}"
                 .Replace('\r', '|').Replace('\n', '|');
         }
 
-        public List<string> Dump(string control)
-        {
-            var box = Element(control);
-            box.Patterns.ExpandCollapse.Pattern.Expand();
-            Settle();
-            var lines = new List<string>();
-            void Walk(AutomationElement element, int depth, int max)
-            {
-                var p = element.Properties;
-                lines.Add(new string('-', depth) + $" {p.ControlType.ValueOrDefault} '{p.Name.ValueOrDefault}' class {p.ClassName.ValueOrDefault} {p.FrameworkId.ValueOrDefault} hwnd {p.NativeWindowHandle.ValueOrDefault} at {p.BoundingRectangle.ValueOrDefault} {string.Join("+", element.GetSupportedPatterns().Select(x => x.Name))}");
-                if (depth < max)
-                    foreach (var child in element.FindAllChildren().Take(6))
-                        Walk(child, depth + 1, max);
-            }
-            Walk(box, 0, 3);
-            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
-            lines.Add($"GetComboBoxInfo {GetComboBoxInfo(Controls[control], ref info)}, box {Controls[control]}, list {info.List}, owner {GetWindow(info.List, 4)}, parent {GetAncestor(info.List, 1)}, visible {IsWindowVisible(info.List)}");
-            if (info.List != 0)
-                Walk(_automation.FromHandle(info.List), 0, 1);
-            foreach (var window in new[] { Window, info.List })
-            {
-                var windows = new WindowEnumerator();
-                var input = new InputSimulator();
-                using var worker = new UiaDispatcher();
-                var tools = new WinGuiMcp.Tools.Phase1Tools(new WinGuiMcp.Tools.ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WinGuiMcp.Capture.WindowCapture(), worker));
-                var text = tools.Snapshot((int)window).GetAwaiter().GetResult().StructuredContent?.ToString() ?? "null";
-                var at = text.IndexOf("item 10", StringComparison.Ordinal);
-                lines.Add($"snapshot of {(window == Window ? "window" : "list")}: item 10 at {at} of {text.Length}: {text[Math.Max(0, at - 250)..Math.Min(text.Length, Math.Max(0, at - 250) + 420)].ReplaceLineEndings(" ")}");
-            }
-            SendMessageW(Controls[control], 0x14F, 0, 0);
-            Settle();
-            return lines;
-        }
-
-        public string Pick(string tool, string control, string item)
+        /// <summary>Opens the list with the first item chosen, then uses the tool on the item with this number, from 0.</summary>
+        public string Pick(string tool, string control, int number)
         {
             var hwnd = Controls[control];
-            SendMessageW(hwnd, 0x14F, 0, 0);
             SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, 0);
-            var box = Element(control);
-            box.Patterns.ExpandCollapse.Pattern.Expand();
+            SendMessageW(hwnd, 0x14F /* CB_SHOWDROPDOWN */, 1, 0);
             Settle();
             lock (_told) _told.Clear();
-            string outcome, tree = "";
-            try
-            {
-                var found = box.FindAllDescendants(c => c.ByControlType(ControlType.ListItem));
-                var one = found.First(e => e.Name == item);
-                tree = $"{found.Length} items, list {one.Parent.ClassName} {one.Parent.Properties.NativeWindowHandle.ValueOrDefault != 0}, box {one.Parent.Parent.ClassName}, {string.Join("+", one.GetSupportedPatterns().Select(p => p.Name))}";
-                var r = one.BoundingRectangle;
-                var entry = Entry(one, new Bbox(r.X, r.Y, r.Width, r.Height));
-                outcome = (tool == "select" ? Executor.Select(entry) : Executor.Click(entry, "left", 1)).Method;
-            }
-            catch (ToolException ex) { outcome = ex.Error.Code + " " + ex.Message; }
-            catch (Exception ex) { outcome = ex.GetType().Name + " " + ex.Message; }
+
+            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
+            Assert.True(GetComboBoxInfo(hwnd, ref info));
+            var item = _automation.FromHandle(info.List).FindAllChildren(c => c.ByControlType(ControlType.ListItem))[number];
+            var outcome = Outcome(() => tool == "select" ? Executor.Select(Entry(item)) : Executor.Click(Entry(item), "left", 1));
             Settle();
-            var open = SendMessageW(hwnd, 0x157, 0, 0) != 0;
-            string Shown() { var text = new StringBuilder(200); GetText(hwnd, 0xD, 200, text); return text.ToString(); }
-            string Told() { lock (_told) return string.Join(" ", _told.Where(t => t.Control == control).Select(t => t.Event)); }
-            var first = $"shows {Shown()}, index {SendMessageW(hwnd, 0x147, 0, 0)}, told {Told()}, open {open}";
+            var open = SendMessageW(hwnd, 0x157 /* CB_GETDROPPEDSTATE */, 0, 0) != 0;
             SendMessageW(hwnd, 0x14F, 0, 0);
             Settle();
-            return $"{control}, {tool} {item}: {outcome}; {first}; closed: shows {Shown()}, told {Told()} | {tree}";
+            return $"{control}, {tool} {number}: {outcome}; {(open ? "open" : "closed")}; shows {Shown(hwnd)}, number {SendMessageW(hwnd, 0x147 /* CB_GETCURSEL */, 0, 0)}; told {Told(control)}";
+        }
+
+        private static string Outcome(Func<ActionResult> act)
+        {
+            try { return act().Method; }
+            catch (ToolException ex) { return ex.Error.Code + (ex.Error.Details?.ContainsKey("outcomeUnknown") is true ? ", may have acted" : ""); }
+            catch (Exception ex) { return ex.GetType().Name; }
+        }
+
+        private static string Shown(nint control)
+        {
+            var text = new StringBuilder(200);
+            GetText(control, 0xD /* WM_GETTEXT */, 200, text);
+            return text.ToString();
+        }
+
+        private string Told(string control)
+        {
+            lock (_told)
+            {
+                var told = _told.Where(t => t.Control == control).Select(t => Meaning(t.Event)).Where(e => e.Length > 0).Distinct().Order(StringComparer.Ordinal).ToArray();
+                return told.Length == 0 ? "nothing" : string.Join(" ", told);
+            }
         }
 
         private static string Meaning(string code) => code switch
@@ -410,9 +394,6 @@ public sealed class SetValueClassicWindowTests
 
     private struct ComboInfo { public int Size, L1, T1, R1, B1, L2, T2, R2, B2, State; public nint Combo, Edit, List; }
     [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(nint box, ref ComboInfo info);
-    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint which);
-    [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint which);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
 
     [DllImport("user32.dll")]
     private static extern bool EnableWindow(nint window, bool enable);
