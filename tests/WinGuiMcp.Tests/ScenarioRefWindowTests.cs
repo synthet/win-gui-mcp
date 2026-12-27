@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
@@ -5,6 +6,7 @@ using FlaUI.UIA3;
 using Interop.UIAutomationClient;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
+using WinGuiMcp.Common;
 using WinGuiMcp.Overlay;
 using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
@@ -66,7 +68,7 @@ public sealed class ScenarioRefWindowTests : IDisposable
         Provider(innerProcess, window, isChild, innerTitle).ExecuteAsync(
             new StepInvocation(tool, JsonNode.Parse(args)!.AsObject(), false, target ?? new ScenarioTarget(["allowed.exe"], null), RunDir: ""), CancellationToken.None);
 
-    private WinGuiToolStepProvider Provider(string innerProcess, nint window = Inner, bool isChild = false, string innerTitle = "Test", ProtectedWindows? protectedWindows = null)
+    private WinGuiToolStepProvider Provider(string innerProcess, nint window = Inner, bool isChild = false, string innerTitle = "Test", ProtectedWindows? protectedWindows = null, string outerProcess = "allowed.exe")
     {
         long clock = 0;
         var inner = Element();
@@ -96,7 +98,8 @@ public sealed class ScenarioRefWindowTests : IDisposable
         return new WinGuiToolStepProvider(tools, session, new WindowCapture())
         {
             OwnerOf = w => w == 0 ? new WindowOwner(0, 0, "", "", "")
-                : w == Inner ? new WindowOwner((int)w, 1, innerProcess, "Test", innerTitle) : new WindowOwner((int)w, 1, "allowed.exe", "Test", "Test"),
+                : w == Inner ? new WindowOwner((int)w, 1, innerProcess, "Test", innerTitle) : new WindowOwner((int)w, 1, w == Outer ? outerProcess : "allowed.exe", "Test", "Test"),
+            OwnerAtPoint = (_, _) => new WindowOwner((int)Outer, 1, "allowed.exe", "Test", "Test"),
             TopLevel = w => isChild && w == Inner ? Outer : w
         };
     }
@@ -140,6 +143,26 @@ public sealed class ScenarioRefWindowTests : IDisposable
 
         Assert.True(_indicator.Marks == (allowed ? 1 : 0), $"{result.ErrorCode}: {result.ErrorMessage}");
         Assert.Equal(!allowed, result.ErrorCode == ScenarioErrorCodes.TargetNotAllowed);
+    }
+
+    /// <summary>The first check, of a window that the step names itself, by the same rule. The window does not exist, so an allowed step fails later.</summary>
+    [Theory]
+    [InlineData("other.exe", true, "allowed.exe", true)]
+    [InlineData("other.exe", false, "allowed.exe", false)]
+    [InlineData("regedit.exe", true, "allowed.exe", false)]
+    [InlineData("allowed.exe", true, "regedit.exe", false)]
+    public async Task AWindowNamedByItsHandle_IsCheckedWithTheWindowAroundIt(string process, bool isChild, string around, bool allowed)
+    {
+        foreach (var tool in new[] { "focus_window", "click" })
+        {
+            var args = tool == "click" ? $$"""{"handle":{{Inner}},"x":1,"y":1}""" : $$"""{"handle":{{Inner}}}""";
+            var result = await Provider(process, isChild: isChild, outerProcess: around).ExecuteAsync(
+                new StepInvocation(tool, JsonNode.Parse(args)!.AsObject(), false, new ScenarioTarget(["allowed.exe"], null), RunDir: ""), CancellationToken.None);
+
+            Assert.False(result.Ok);
+            Assert.True(allowed == (result.ErrorCode == ErrorCodes.WindowGone), $"{tool}: {result.ErrorCode}: {result.ErrorMessage}");
+            Assert.Equal(!allowed, result.GuardViolation);
+        }
     }
 
     /// <summary>Some applications do not tell which window an element is in. Then only the window of the ref counts.</summary>
@@ -305,19 +328,22 @@ public sealed class ScenarioRefRealWindowTests : IDisposable
     [InlineData("click")]
     [InlineData("select")]
     [InlineData("click at a point")]
+    [InlineData("click in a snapshot of the list")]
+    [InlineData("select in a snapshot of the list")]
     public async Task AnItemOfAnOpenList_IsAllowedWhenItsBoxIs(string way)
     {
         using var inner = new ClassicApp("pwsh.exe", "WinGuiMcp inner window");
         using var outer = new ClassicApp("powershell.exe", "WinGuiMcp outer window");
         SetParent(inner.Window, outer.Window);
-        inner.Open(List); // chooses "alpha"
+        var list = inner.Open(List); // chooses "alpha"
         var box = inner.Controls[List];
         using var dispatcher = new UiaDispatcher();
         var tools = Tools(dispatcher);
         var item = await dispatcher.InvokeAsync(() =>
         {
-            var snapshot = tools.Snapshot((int)outer.Window, "window", "control", includeOffscreen: true);
-            var node = All(snapshot.Tree).FirstOrDefault(n =>
+            var ofTheList = way.EndsWith("snapshot of the list");
+            var snapshot = tools.Snapshot((int)(ofTheList ? list : outer.Window), "window", "control", includeOffscreen: true);
+            var node = ofTheList ? snapshot.Tree : All(snapshot.Tree).FirstOrDefault(n =>
                 _session.RefTable.Resolve(n.Ref, Guid.Parse(snapshot.SnapshotId)).Element.Properties.NativeWindowHandle.ValueOrDefault == box);
             var found = node is null ? null : All(node).FirstOrDefault(n => n.Role == "ListItem" && n.Name == "beta");
             return found is null ? null : _session.RefTable.Resolve(found.Ref, Guid.Parse(snapshot.SnapshotId));
@@ -331,6 +357,28 @@ public sealed class ScenarioRefRealWindowTests : IDisposable
         SpinWait.SpinUntil(() => ClassicApp.Shown(box) == "beta", TimeSpan.FromSeconds(3));
 
         Assert.Equal("acted; shows beta", $"{(result.Ok ? "acted" : $"{result.ErrorCode}: {result.ErrorMessage}")}; shows {ClassicApp.Shown(box)}");
+    }
+
+    /// <summary>
+    /// The first check of a step runs before any deadline, so looking up the box of an open list must not wait for its application.
+    /// </summary>
+    [BuildServerFact]
+    public async Task TheOpenListOfAnApplicationThatHangs_IsLookedUpAtOnce()
+    {
+        using var app = new ClassicApp("powershell.exe");
+        var list = app.Open(List);
+        Assert.True(NativeMethods.GetWindowRect(list, out var area));
+        var (x, y) = ((area.Left + area.Right) / 2, (area.Top + area.Bottom) / 2);
+        Assert.Equal(list, NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y }));
+        Assert.NotEqual(0u, NativeMethods.GetWindowThreadProcessId(app.Window, out var pid));
+        using var process = Process.GetProcessById((int)pid);
+        Assert.Equal(0, NtSuspendProcess(process.Handle));
+        Assert.Equal(0, SendMessageTimeoutW(app.Window, 0, 0, 0, 0, 500, out _)); // it does not answer
+
+        var lookup = Task.Run(() => (Box: WindowOwnership.BoxOrSelf(list), At: WindowOwnership.AtPoint(x, y).Hwnd, OfBox: WindowOwnership.Describe(app.Controls[List]).ProcessName));
+
+        Assert.True(await Task.WhenAny(lookup, Task.Delay(TimeSpan.FromSeconds(3))) == lookup, "The lookup waits for the application.");
+        Assert.Equal((app.Controls[List], (int)app.Window, "powershell.exe"), await lookup);
     }
 
     private ToolService Tools(UiaDispatcher dispatcher)
@@ -356,6 +404,13 @@ public sealed class ScenarioRefRealWindowTests : IDisposable
 
     [DllImport("user32.dll")]
     private static extern nint SendMessageW(nint window, int message, nint first, nint second);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessageTimeoutW(nint window, int message, nint first, nint second, uint flags, uint milliseconds, out nint result);
+
+    /// <summary>Stops all threads of an application that the test has started.</summary>
+    [DllImport("ntdll.dll")]
+    private static extern int NtSuspendProcess(nint process);
 
     [DllImport("user32.dll")]
     private static extern nint SetWindowLongPtrW(nint window, int index, nint value);

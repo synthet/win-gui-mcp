@@ -88,10 +88,9 @@ public sealed class ProtectedWindows
         void Add(nint window)
         {
             NativeMethods.GetWindowThreadProcessId(window, out var process);
-            if (!NativeMethods.IsWindowVisible(window) || seen.Contains(process) || ProcessNameOf(window) is not { Length: > 0 } name)
-                return; // without a name the window has just closed, and the process may have another one
-            seen.Add(process);
-            names.Add(name);
+            // By the process and not by the window, which can close meanwhile while the process has another one.
+            if (process != 0 && NativeMethods.IsWindowVisible(window) && seen.Add(process) && ProcessName(process) is { Length: > 0 } name)
+                names.Add(name);
         }
     }
 
@@ -210,9 +209,16 @@ public sealed class ProtectedWindows
 
     private static nint Root(nint hwnd) => NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT);
 
-    private static string ProcessNameOf(nint hwnd)
+    internal static string ProcessNameOf(nint hwnd)
     {
         NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        return ProcessName(pid);
+    }
+
+    private static string ProcessName(uint pid)
+    {
+        if (pid == 0)
+            return string.Empty; // the window is closed; process 0 is not its process, and it has a name of its own
         try
         {
             using var p = Process.GetProcessById((int)pid);

@@ -98,6 +98,10 @@ public class ProtectedWindowsTests
 
     // wgui-hvud3: the server reports at startup that it found no host window.
 
+    /// <summary>Windows says process 0 for a window that has just closed, and that is not "idle".</summary>
+    [Fact]
+    public void AClosedWindow_HasNoProcessName() => Assert.Equal("", ProtectedWindows.ProcessNameOf(0x7FFFFFF0));
+
     [Fact]
     public void MatchEntries_CountsOnlyEntriesWithAnOpenWindow()
     {

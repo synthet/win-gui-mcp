@@ -97,8 +97,13 @@ public sealed class ToolService
     /// For the mouse and the keys that an action may need: they reach the window under the pointer or with the keyboard focus,
     /// which can be another one inside the target.
     /// </summary>
-    private T WithInputGuard<T>(bool allowSelf, string tool, Func<T> action) =>
-        _checkTarget is null && (allowSelf || !_protectedWindows.Any) ? action() : InputSimulator.WithCheck(window => CheckReceiver(window, allowSelf, tool), action);
+    /// <param name="alsoCheck">Another check of the caller, after these.</param>
+    private T WithInputGuard<T>(bool allowSelf, string tool, Func<T> action, System.Action? alsoCheck = null) =>
+        alsoCheck is null && _checkTarget is null && (allowSelf || !_protectedWindows.Any) ? action() : InputSimulator.WithCheck(window =>
+        {
+            CheckReceiver(window, allowSelf, tool);
+            alsoCheck?.Invoke();
+        }, action);
 
     private void CheckReceiver(nint window, bool allowSelf, string tool)
     {
@@ -227,7 +232,7 @@ public sealed class ToolService
     /// <param name="alsoCheck">Another check of the caller that is more important than an outdated screenshot.</param>
     private nint CheckPoint(int? handle, int x, int y, bool allowSelf, string tool, System.Action? alsoCheck = null)
     {
-        nint? wanted = handle is null ? null : NativeMethods.GetAncestor(handle.Value, NativeMethods.GA_ROOT) is var root and not 0 ? root : handle.Value;
+        var wanted = TopLevelOf(handle);
         for (var waited = 0; ; waited += PointRetryMs)
         {
             var last = waited >= PointWaitMs;
@@ -249,6 +254,9 @@ public sealed class ToolService
             Pause(PointRetryMs);
         }
     }
+
+    private static nint? TopLevelOf(int? handle) =>
+        handle is null ? null : NativeMethods.GetAncestor(handle.Value, NativeMethods.GA_ROOT) is var root and not 0 ? root : handle.Value;
 
     private const int PointRetryMs = 50;
     private const int PointWaitMs = 200;
@@ -288,8 +296,8 @@ public sealed class ToolService
     private static ToolException NotInWindow(nint top, nint window, int x, int y) =>
         new(ErrorCodes.VisibilityMismatch,
             top == 0
-                ? $"No window is at ({x}, {y}), so no mouse input was sent."
-                : $"{Described(top)} is at ({x}, {y}), not window {window}, so no mouse input was sent. If you mean that window, pass its handle.",
+                ? $"No window is at ({x}, {y}), so this mouse input was not sent."
+                : $"{Described(top)} is at ({x}, {y}), not window {window}, so this mouse input was not sent. If you mean that window, pass its handle.",
             RelatedWindows.Explain(window));
 
     /// <summary>A pointer action's optional <c>handle</c> must be a live, allowed window, also when a ref is given.</summary>
@@ -595,10 +603,15 @@ public sealed class ToolService
                 () =>
                 {
                     Indicate(pointX.Value, pointY.Value);
+                    var wanted = TopLevelOf(handle); // a click may close it
                     result = WithInputGuard(allowSelf, "click", () =>
                     {
                         _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
                         return new ActionResult { Method = "SendInput" };
+                    }, wanted is null ? null : () =>
+                    {
+                        if (!IsInWindow(wanted.Value, pointX.Value, pointY.Value, out var top))
+                            throw NotInWindow(top, wanted.Value, pointX.Value, pointY.Value);
                     });
                 });
             window = handle ?? window;

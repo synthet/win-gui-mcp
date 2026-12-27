@@ -134,21 +134,32 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
             return;
         }
 
-        var owners = new List<WindowOwner>();
+        // Each window with the one around it. A point and the foreground already give the outer one.
+        var owners = new List<(WindowOwner Window, WindowOwner TopLevel)>();
         if (ScenarioExpression.TryNum(a["handle"], out var h))
-            owners.Add(OwnerOf((nint)(long)h));
+            owners.Add(WithTopLevel((nint)(long)h));
         foreach (var key in new[] { "ref", "sourceRef", "targetRef" })
             if (a[key]?.ToString() is { Length: > 0 } r)
-                owners.Add(OwnerOf(_session.TryGetHandle(RefFormat.Parse(r).WindowIndex) ?? throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
+                owners.Add(WithTopLevel(_session.TryGetHandle(RefFormat.Parse(r).WindowIndex) ?? throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
                     $"{step.Name}: the window of ref {r} is no longer open or was never read; take a new snapshot.")));
         foreach (var (xk, yk) in new[] { ("x", "y"), ("startX", "startY"), ("endX", "endY") })
             if (ScenarioExpression.TryNum(a[xk], out var x) && ScenarioExpression.TryNum(a[yk], out var y))
-                owners.Add(OwnerAtPoint((int)x, (int)y));
+                owners.Add(Alone(OwnerAtPoint((int)x, (int)y)));
         if (owners.Count == 0 || SendsKeysToForeground(tool, a))
-            owners.Add(ForegroundOwner());
+            owners.Add(Alone(ForegroundOwner()));
 
-        foreach (var owner in owners)
-            TargetGuard.EnsureWindowAllowed(step.Target, owner, step.Name);
+        foreach (var (window, topLevel) in owners)
+            TargetGuard.EnsureWindowAllowed(step.Target, window, topLevel, step.Name);
+
+        static (WindowOwner, WindowOwner) Alone(WindowOwner owner) => (owner, owner);
+    }
+
+    private (WindowOwner Window, WindowOwner TopLevel) WithTopLevel(nint window)
+    {
+        window = WindowOwnership.BoxOrSelf(window);
+        var root = TopLevel(window);
+        var owner = OwnerOf(window);
+        return (owner, root == window ? owner : OwnerOf(root));
     }
 
     /// <summary>
