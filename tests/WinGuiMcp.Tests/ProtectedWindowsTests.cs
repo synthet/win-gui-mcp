@@ -47,6 +47,22 @@ public class ProtectedWindowsTests
         Assert.Empty(ProtectedWindows.ParseConfigured(null).Handles);
     }
 
+    /// <summary>wgui-y1xcw: a panel listed by its own handle, with a button in it and another one beside it.</summary>
+    [Theory]
+    [InlineData(0x12, true)]
+    [InlineData(0x11, true)]
+    [InlineData(0x13, false)]
+    [InlineData(0x10, false)]
+    public void AChildWindow_IsProtectedWithTheWindowsInIt(int hwnd, bool found)
+    {
+        var pw = new ProtectedWindows(new Dictionary<nint, string> { [0x11] = ProtectedWindows.ReasonConfigured }, [], root: _ => 0x10, processName: _ => "")
+        {
+            Parent = h => h switch { 0x12 => 0x11, 0x11 or 0x13 => 0x10, _ => 0 }
+        };
+
+        Assert.Equal(found ? 0x11 : 0, pw.Find(hwnd)?.Handle ?? 0);
+    }
+
     [Fact]
     public void Find_HostWindowsConfiguredHandlesAndProcessNames()
     {

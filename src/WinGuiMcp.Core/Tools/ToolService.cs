@@ -72,11 +72,27 @@ public sealed class ToolService
     private void GuardTarget(nint target, bool allowSelf, string tool)
     {
         UiaCall.SetTarget(target);
-        _protectedWindows.Check(target, allowSelf, tool);
-        // The open list of a box is a window of its own, which nobody protects.
-        if (ClassicControl.BoxOf(target) is not 0 and var box)
-            _protectedWindows.Check(box, allowSelf, tool);
+        CheckProtection(target, allowSelf, tool);
         _checkTarget?.Invoke(target);
+    }
+
+    /// <summary>
+    /// As <see cref="GuardTarget"/>, and for protection also the window that the element is really in: a snapshot can hold
+    /// elements of another window, which its own window owns or contains.
+    /// </summary>
+    private void GuardRef(RefEntry entry, bool allowSelf, string tool)
+    {
+        GuardTarget(entry.Hwnd, allowSelf, tool);
+        if (!allowSelf && _protectedWindows.Any) // the question goes to the application
+            CheckProtection(_patternExecutor.HandleOf(entry.Element), allowSelf, tool);
+    }
+
+    private void CheckProtection(nint window, bool allowSelf, string tool)
+    {
+        _protectedWindows.Check(window, allowSelf, tool);
+        // The open list of a box is a window of its own, which nobody protects.
+        if (ClassicControl.BoxOf(window) is not 0 and var box)
+            _protectedWindows.Check(box, allowSelf, tool);
     }
 
     [ThreadStatic] private static Action<nint>? _checkTarget;
@@ -548,7 +564,7 @@ public sealed class ToolService
             var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
             var entry = _session.RefTable.Resolve(refValue, snapshotId);
             EnsureRefInWindow(refValue, entry.Hwnd, handle);
-            GuardTarget(entry.Hwnd, allowSelf, "click");
+            GuardRef(entry, allowSelf, "click");
             Indicate(entry, entry.Hwnd);
             result = Refusable(entry.Hwnd, () => _patternExecutor.Click(entry, button, clickCount));
             window = entry.Hwnd;
@@ -620,7 +636,7 @@ public sealed class ToolService
                     return;
                 }
                 if (sourceEntry is not null)
-                    GuardTarget(sourceEntry.Hwnd, allowSelf, "drag");
+                    GuardRef(sourceEntry, allowSelf, "drag");
                 else if (startX.HasValue && startY.HasValue)
                     under = GuardPoint(startX.Value, startY.Value, allowSelf, "drag");
                 GuardEnd();
@@ -628,7 +644,7 @@ public sealed class ToolService
                 void GuardEnd()
                 {
                     if (targetEntry is not null)
-                        GuardTarget(targetEntry.Hwnd, allowSelf, "drag");
+                        GuardRef(targetEntry, allowSelf, "drag");
                     else if (endX.HasValue && endY.HasValue)
                         GuardPoint(endX.Value, endY.Value, allowSelf, "drag");
                 }
@@ -683,7 +699,7 @@ public sealed class ToolService
             () =>
             {
                 if (entry is not null)
-                    GuardTarget(entry.Hwnd, allowSelf, "scroll");
+                    GuardRef(entry, allowSelf, "scroll");
                 else if (byPoint)
                     under = CheckPoint(handle, pointX!.Value, pointY!.Value, allowSelf, "scroll");
             },
@@ -720,7 +736,10 @@ public sealed class ToolService
 
         // Without a ref or handle the text goes to the foreground window, so that is the target.
         var window = entry?.Hwnd ?? handle ?? Foreground();
-        GuardTarget(window, allowSelf, "type_text");
+        if (entry is not null)
+            GuardRef(entry, allowSelf, "type_text");
+        else
+            GuardTarget(window, allowSelf, "type_text");
         if (entry is null && handle is not null)
             _windowEnumerator.FocusWindow(window);
 
@@ -740,7 +759,7 @@ public sealed class ToolService
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
-        GuardTarget(entry.Hwnd, allowSelf, "set_value");
+        GuardRef(entry, allowSelf, "set_value");
         Indicate(entry, entry.Hwnd);
         Refusable(entry.Hwnd, () => _patternExecutor.SetValue(entry, value));
         _session.TouchActivity();
@@ -896,7 +915,7 @@ public sealed class ToolService
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
-        GuardTarget(entry.Hwnd, allowSelf, "toggle");
+        GuardRef(entry, allowSelf, "toggle");
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Toggle(entry));
         _session.TouchActivity();
@@ -911,7 +930,7 @@ public sealed class ToolService
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
-        GuardTarget(entry.Hwnd, allowSelf, "select");
+        GuardRef(entry, allowSelf, "select");
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Select(entry));
         _session.TouchActivity();
@@ -926,7 +945,7 @@ public sealed class ToolService
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
-        GuardTarget(entry.Hwnd, allowSelf, "expand");
+        GuardRef(entry, allowSelf, "expand");
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Expand(entry));
         _session.TouchActivity();
@@ -941,7 +960,7 @@ public sealed class ToolService
         var (windowIndex, _) = RefFormat.Parse(refValue);
         var snapshotId = _session.GetCurrentSnapshotId(windowIndex);
         var entry = _session.RefTable.Resolve(refValue, snapshotId);
-        GuardTarget(entry.Hwnd, allowSelf, "collapse");
+        GuardRef(entry, allowSelf, "collapse");
         Indicate(entry, entry.Hwnd);
         var result = Refusable(entry.Hwnd, () => _patternExecutor.Collapse(entry));
         _session.TouchActivity();

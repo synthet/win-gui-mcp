@@ -122,7 +122,12 @@ public sealed class ProtectedWindows
         return (handles, names);
     }
 
-    /// <summary>The protected top-level window that <paramref name="hwnd"/> belongs to, and why; null when not protected.</summary>
+    internal Func<nint, nint> Parent { get; init; } = hwnd => NativeMethods.GetAncestor(hwnd, NativeMethods.GA_PARENT);
+
+    /// <summary>Whether any window can be protected.</summary>
+    public bool Any => _windows.Count > 0 || _processNames.Count > 0;
+
+    /// <summary>The protected window that <paramref name="hwnd"/> belongs to, and why; null when not protected.</summary>
     public (nint Handle, string Reason)? Find(nint hwnd)
     {
         if (hwnd == 0)
@@ -132,8 +137,12 @@ public sealed class ProtectedWindows
             root = hwnd;
         if (_windows.TryGetValue(root, out var reason))
             return (root, reason);
-        if (_windows.TryGetValue(hwnd, out reason))
-            return (hwnd, reason);
+        // A child window can be listed by itself. The windows in it are then protected too.
+        for (var window = hwnd; window != 0 && window != root; window = Parent(window))
+        {
+            if (_windows.TryGetValue(window, out reason))
+                return (window, reason);
+        }
         if (_processNames.Count > 0 && _processNames.Contains(_processName(root)))
             return (root, ReasonConfigured);
         return null;

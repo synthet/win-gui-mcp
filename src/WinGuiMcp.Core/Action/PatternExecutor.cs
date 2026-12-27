@@ -22,6 +22,7 @@ public sealed class PatternExecutor
     internal Action<int, int, string, int> Wheel { get; init; }
     internal Func<int, int, nint> TopWindowAt { get; init; } = (x, y) => Root(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y }));
     internal Func<AutomationElement, nint> WindowOf { get; init; } = ContainingWindow;
+    internal Func<AutomationElement, nint> HandleOf { get; init; } = NearestWindow;
     internal Func<RefEntry, nint, int, int, bool> IsInPopup { get; init; } = ShowsElementAt;
 
     /// <summary>The element with the keyboard focus. Set by <see cref="Tools.ToolService"/> unless a test has set it; without it typed text is not checked.</summary>
@@ -789,17 +790,23 @@ public sealed class PatternExecutor
             RelatedWindows.Explain(entry.Hwnd));
     }
 
+    /// <summary>Only against a tree without an end: the pages of a browser can be deeper than 64 levels.</summary>
+    private const int MaxDepth = 512;
+
     /// <summary>The top-level window that an element is really in; 0 when that cannot be read. A UIA timeout is not caught.</summary>
-    internal static nint ContainingWindow(AutomationElement element)
+    internal static nint ContainingWindow(AutomationElement element) => NearestWindow(element) is not 0 and var window ? Root(window) : 0;
+
+    /// <summary>The window of the element itself, else of the nearest element around it that has one. It can be a child window.</summary>
+    internal static nint NearestWindow(AutomationElement element)
     {
         try
         {
             var walker = element.Automation.TreeWalkerFactory.GetRawViewWalker();
             var current = element;
-            for (var depth = 0; current is not null && depth < 64; depth++)
+            for (var depth = 0; current is not null && depth < MaxDepth; depth++)
             {
                 if (current.Properties.NativeWindowHandle.TryGetValue(out var hwnd) && hwnd != 0)
-                    return Root(hwnd);
+                    return hwnd;
                 current = walker.GetParent(current);
             }
         }
