@@ -68,11 +68,14 @@ public sealed class SnapshotRootWindowTests : IDisposable
         Focus(app);
 
         var closed = Root();
-        var list = app.Open(Box);
+        app.Open(Box);
         var open = Root();
+        tools.PressKey("Down", handle: null);
+        Thread.Sleep(500);
+        var moved = Root();
         app.Close(Box);
 
-        Assert.Equal("ComboBox in the window; ListItem in the list", $"{closed}; {open}");
+        Assert.Equal("ComboBox in the window; ComboBox in the window; ListItem in the list", $"{closed}; {open}; {moved}");
 
         string Root()
         {
@@ -85,6 +88,7 @@ public sealed class SnapshotRootWindowTests : IDisposable
 
     private void Focus(ClassicApp app)
     {
+        new WindowEnumerator().FocusWindow(app.Window);
         app.Element(Box).Focus();
         nint now = 0;
         Assert.True(SpinWait.SpinUntil(() =>
