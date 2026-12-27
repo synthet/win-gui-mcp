@@ -49,6 +49,8 @@ public sealed class UiaSnapshotBuilder : IDisposable
     // Replaced by tests, which have no window.
     internal Func<AutomationElement, AutomationElement[]> ReadChildren { get; init; } = OwnChildren;
     internal Func<UIA3Automation, nint, AutomationElement> Attach { get; init; } = (automation, handle) => automation.FromHandle(handle);
+    internal Func<UIA3Automation, AutomationElement?> Focused { get; init; } = automation => automation.FocusedElement();
+    internal Func<AutomationElement, nint> TopWindowOf { get; init; } = Action.PatternExecutor.ContainingWindow;
 
     /// <summary>
     /// After a provider timeout: later calls get their own automation object. The old one is not disposed, because the
@@ -131,6 +133,9 @@ public sealed class UiaSnapshotBuilder : IDisposable
             var (wIdx, _) = RefFormat.Parse(rootRef);
             var snapId = session.GetCurrentSnapshotId(wIdx);
             var entry = session.RefTable.Resolve(rootRef, snapId);
+            // The refs of this snapshot count as elements of `handle`, also for the check for protected windows.
+            if (entry.Hwnd != handle)
+                throw new ToolException(ErrorCodes.InvalidArgument, $"rootRef {rootRef} belongs to window {entry.Hwnd}, not to handle {handle}. Pass that window as handle.");
             root = entry.Element;
         }
         else
@@ -150,9 +155,12 @@ public sealed class UiaSnapshotBuilder : IDisposable
 
             if (scope == "focused-control")
             {
-                var focused = Automation.FocusedElement();
+                var focused = Focused(Automation);
                 if (focused is not null)
+                {
+                    EnsureInWindow(TopWindowOf(focused), handle);
                     root = focused;
+                }
             }
         }
 
@@ -174,6 +182,16 @@ public sealed class UiaSnapshotBuilder : IDisposable
             Timestamp = DateTime.UtcNow.ToString("O"),
             Tree = tree
         };
+    }
+
+    /// <param name="window">The top-level window with the focus; 0 when that cannot be read.</param>
+    private static void EnsureInWindow(nint window, nint handle)
+    {
+        var root = NativeMethods.GetAncestor(handle, NativeMethods.GA_ROOT) is var top && top != 0 ? top : handle;
+        if (window != root)
+            throw new ToolException(ErrorCodes.FocusFailed, window == 0
+                ? $"Could not tell which window has the keyboard focus, so there is no focused control for {handle}."
+                : $"The keyboard focus is in window {window}, not in {handle}. Call focus_window first, or pass that window as handle.");
     }
 
     /// <summary>
