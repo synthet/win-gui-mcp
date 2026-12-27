@@ -11,7 +11,11 @@ using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
 
-/// <summary>wgui-51l2n: one provider call that never returns must not take the whole server down.</summary>
+/// <summary>
+/// wgui-51l2n: one provider call that never returns must not take the whole server down. Not beside other tests: the time
+/// limits are short.
+/// </summary>
+[Collection("CursorOverlayWindow")]
 public sealed class UiaRecoveryTests : IDisposable
 {
     private readonly ManualResetEventSlim _release = new();
