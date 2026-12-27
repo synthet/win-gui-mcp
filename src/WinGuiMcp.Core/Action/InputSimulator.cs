@@ -23,6 +23,7 @@ public sealed class InputSimulator
         _send = send;
         CheckTarget = _ => { }; // nothing reaches a window, so the windows of this desktop do not matter
         ButtonsSwapped = () => false; // nor do its mouse settings
+        KeyReceiver = () => Foreground();
     }
 
     /// <summary>Refuses a window that the server may not send input to, such as an elevated one.</summary>
@@ -37,16 +38,51 @@ public sealed class InputSimulator
     /// <summary>The window that gets the keys. Replaced in tests.</summary>
     internal Func<nint> Foreground { get; init; } = NativeMethods.GetForegroundWindow;
 
+    /// <summary>The window that a mouse event at this point reaches, which can be a child window. Replaced in tests.</summary>
+    internal Func<int, int, nint> WindowUnder { get; init; } = (x, y) =>
+        NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y }) is not 0 and var window ? window : NativeMethods.GetForegroundWindow();
+
+    /// <summary>The window with the keyboard focus, which can be a child window of the one in the foreground. Replaced in tests.</summary>
+    internal Func<nint> KeyReceiver { get; init; } = () =>
+    {
+        // Thread 0 is the one that gets the keys.
+        var info = new NativeMethods.GUITHREADINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.GUITHREADINFO>() };
+        return NativeMethods.GetGUIThreadInfo(0, ref info) && info.hwndFocus != 0 ? info.hwndFocus : NativeMethods.GetForegroundWindow();
+    };
+
+    [ThreadStatic] private static Action<nint>? _alsoCheck;
+
+    /// <summary>
+    /// Runs an action whose input must also pass <paramref name="check"/>, for the exact window that gets it, looked up right
+    /// before it is sent. Only for this call: another one runs without it.
+    /// </summary>
+    internal static T WithCheck<T>(Action<nint> check, Func<T> action)
+    {
+        var previous = _alsoCheck;
+        nint passed = 0;
+        _alsoCheck = window =>
+        {
+            if (window == passed)
+                return; // the same one for each character of a text
+            check(window);
+            passed = window;
+        };
+        try { return action(); }
+        finally { _alsoCheck = previous; }
+    }
+
+    private void CheckReceiver(nint window)
+    {
+        CheckTarget(window);
+        _alsoCheck?.Invoke(window);
+    }
+
     /// <summary>Grows with every input sent, so a caller can tell whether a failed call had already acted.</summary>
     internal int SentCount { get; private set; }
 
     public void ClickAt(int x, int y, string button, int clickCount)
     {
-        var target = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
-        if (target == 0)
-            target = NativeMethods.GetForegroundWindow();
-
-        CheckTarget(target);
+        CheckReceiver(WindowUnder(x, y));
         MoveMouse(x, y);
 
         var (down, up) = ButtonEvents(button);
@@ -65,20 +101,14 @@ public sealed class InputSimulator
 
     public void MoveTo(int x, int y)
     {
-        var target = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
-        if (target == 0)
-            target = NativeMethods.GetForegroundWindow();
-
-        CheckTarget(target);
+        CheckTarget(WindowUnder(x, y));
         MoveMouse(x, y);
     }
 
     public void Drag(int startX, int startY, int endX, int endY, string button = "left")
     {
-        var startTarget = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = startX, Y = startY });
-        if (startTarget == 0)
-            startTarget = NativeMethods.GetForegroundWindow();
-        CheckTarget(startTarget);
+        CheckReceiver(WindowUnder(startX, startY));
+        _alsoCheck?.Invoke(WindowUnder(endX, endY));
 
         var (down, up) = ButtonEvents(button);
 
@@ -127,11 +157,7 @@ public sealed class InputSimulator
 
     public void ScrollWheel(int x, int y, string direction, int clicks = 3)
     {
-        var target = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
-        if (target == 0)
-            target = NativeMethods.GetForegroundWindow();
-        CheckTarget(target);
-
+        CheckReceiver(WindowUnder(x, y));
         MoveMouse(x, y);
 
         var normDir = direction.ToLowerInvariant();
@@ -169,6 +195,7 @@ public sealed class InputSimulator
 
         TypeCharacters(text, window, Foreground, ch =>
         {
+            _alsoCheck?.Invoke(KeyReceiver()); // the text may move the focus
             var down = new NativeMethods.INPUT
             {
                 Type = NativeMethods.INPUT_KEYBOARD,
@@ -242,6 +269,7 @@ public sealed class InputSimulator
     public void SendHotkey(string keys)
     {
         CheckTarget(Foreground());
+        _alsoCheck?.Invoke(KeyReceiver());
 
         var parts = keys.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0)

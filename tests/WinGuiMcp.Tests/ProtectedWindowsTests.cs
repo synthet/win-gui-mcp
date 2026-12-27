@@ -63,6 +63,22 @@ public class ProtectedWindowsTests
         Assert.Equal(found ? 0x11 : 0, pw.Find(hwnd)?.Handle ?? 0);
     }
 
+    /// <summary>wgui-9brc4: a panel of the protected process, with a button in it, inside the window of another one.</summary>
+    [Theory]
+    [InlineData(0x12, 0x11)]
+    [InlineData(0x11, 0x11)]
+    [InlineData(0x13, 0)]
+    [InlineData(0x10, 0)]
+    public void AWindowOfAProtectedProcess_IsProtectedInsideAnotherOne(int hwnd, int found)
+    {
+        var pw = new ProtectedWindows(new Dictionary<nint, string>(), ["code"], root: _ => 0x10, processName: h => h == 0x11 ? "Code" : "other")
+        {
+            Parent = h => h switch { 0x12 => 0x11, 0x11 or 0x13 => 0x10, _ => 0 }
+        };
+
+        Assert.Equal(found, pw.Find(hwnd)?.Handle ?? 0);
+    }
+
     [Fact]
     public void Find_HostWindowsConfiguredHandlesAndProcessNames()
     {

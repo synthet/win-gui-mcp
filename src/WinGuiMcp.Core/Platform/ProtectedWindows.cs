@@ -137,16 +137,21 @@ public sealed class ProtectedWindows
             root = hwnd;
         if (_windows.TryGetValue(root, out var reason))
             return (root, reason);
-        // A child window can be listed by itself. The windows in it are then protected too.
+        if (IsOfProtectedProcess(root))
+            return (root, ReasonConfigured);
+        // A child window can be listed by itself, or be of another process than the window around it. The windows in it are
+        // then protected too.
         for (var window = hwnd; window != 0 && window != root; window = Parent(window))
         {
             if (_windows.TryGetValue(window, out reason))
                 return (window, reason);
+            if (IsOfProtectedProcess(window))
+                return (window, ReasonConfigured);
         }
-        if (_processNames.Count > 0 && _processNames.Contains(_processName(root)))
-            return (root, ReasonConfigured);
         return null;
     }
+
+    private bool IsOfProtectedProcess(nint window) => _processNames.Count > 0 && _processNames.Contains(_processName(window));
 
     /// <summary>
     /// What to report at startup when no host window was found; null when one was. The terminal's window can belong to a
