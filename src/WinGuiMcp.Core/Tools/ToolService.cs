@@ -75,7 +75,7 @@ public sealed class ToolService
         _protectedWindows.Check(target, allowSelf, tool);
         // The open list of a box is a window of its own, which nobody protects.
         if (ClassicControl.BoxOf(target) is not 0 and var box)
-            _protectedWindows.Check(NativeMethods.GetAncestor(box, NativeMethods.GA_ROOT), allowSelf, tool);
+            _protectedWindows.Check(box, allowSelf, tool);
         _checkTarget?.Invoke(target);
     }
 
