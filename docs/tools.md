@@ -623,10 +623,10 @@ Sets control value directly via UIA ValuePattern.
 
 **Classic controls** (Win32 and Windows Forms): the `ValuePattern` changes what a drop-down list, a combo box or a multi-line text field shows, but Windows does not tell the application, which may go on with the old value. For these controls `set_value`, and `type_text` with a `ref`, therefore send window messages instead: the ones that belong to a user's choice or to typing, never keyboard messages.
 
-- **Drop-down list:** `value` is the whole name of an item, in upper or lower case. When there is no such item: `InvalidArgument`, and nothing changes. An open list is closed.
+- **Drop-down list:** `value` is the whole name of an item, in upper or lower case and without the spaces around it. When several items have this name, the first one is chosen. When none has it: `InvalidArgument`, and nothing changes. An open list is closed. The list gets the focus first, because some applications fill it only then. When the application changes the list during the call and the item is gone: `InvalidArgument` with `outcomeUnknown: true`.
 - **Combo box:** chooses the item with that name; any other text goes into its text field. A `ref` of the text field inside the box works the same.
 - **Multi-line text field:** replaces the text. Every kind of line break becomes the one of Windows.
-- **Time:** the application has 5 s in all to take the change. When it shows a dialog because of it, that is a success, and `effect` names the dialog. When it stops answering: `Timeout` with `outcomeUnknown: true`.
+- **Time:** the application has 5 s to take the change. When it shows a dialog because of it, the call takes these 5 s or a few more and is a success, and `effect` names the dialog. The application gets every notification, even while its dialog is open. When it stops answering: `Timeout` with `outcomeUnknown: true`.
 - **Still the `ValuePattern`:** other controls, disabled ones, lists whose items have no text, text that is longer than the field allows a user to type, and applications that refuse the messages. A classic list then takes the first item that begins with `value`. The server reads it afterwards, for `set_value` only: `InvalidArgument` when no item begins with it, and `InvalidArgument` with `outcomeUnknown: true` when the list shows another item.
 
 ---

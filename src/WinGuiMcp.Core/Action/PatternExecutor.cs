@@ -173,14 +173,21 @@ public sealed class PatternExecutor
             try { isReadOnly = valPattern.IsReadOnly.Value; } catch { }
             if (!isReadOnly)
             {
-                var classic = Classic(entry.Element, value);
-                var before = classic is null && IsClassicList(entry.Element) ? ReadValue(entry.Element) : null;
-                if (TryWrite(() => Focus(entry.Element), () => Write(valPattern, classic, value), out failed))
+                ClassicControl? classic = null;
+                string? before = null;
+                if (TryWrite(() => Focus(entry.Element), () =>
+                    {
+                        classic = Classic(entry.Element, value);
+                        before = classic is null && IsClassicList(entry.Element) ? ReadValue(entry.Element) : null;
+                        Write(valPattern, classic, value);
+                    }, out failed))
                 {
                     if (before is not null)
                         CheckChosen(value, before, ReadValue(entry.Element));
                     return new ActionResult { Method = MethodOf(classic) };
                 }
+                if (failed is ToolException)
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed); // it says itself what has happened
             }
         }
 
@@ -361,7 +368,7 @@ public sealed class PatternExecutor
                             Write(valPattern, classic, composed);
                             written = true;
                         }
-                        catch (Exception ex) when (UiaCall.MayGoOnAfter(ex))
+                        catch (Exception ex) when (ex is not ToolException && UiaCall.MayGoOnAfter(ex))
                         {
                             // The value can be there in spite of the error, for example when the application's own change
                             // handler failed. Only a field that still holds the old text shows that nothing was written; one
