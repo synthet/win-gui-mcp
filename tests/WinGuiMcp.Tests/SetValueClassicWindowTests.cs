@@ -76,8 +76,8 @@ public sealed class SetValueClassicWindowTests
     }
 
     /// <summary>
-    /// UI Automation only highlights an item of an open list. Closing the list brings the old choice back, and the application
-    /// hears of neither.
+    /// UI Automation only highlights an item of an open list when it selects it: closing the list brings the old choice back, and
+    /// the application hears of neither. Invoking the item does nothing in Windows Forms of today's .NET.
     /// </summary>
     [BuildServerTheory]
     [InlineData("powershell.exe")]
@@ -88,17 +88,16 @@ public sealed class SetValueClassicWindowTests
         const string chosen = "SelectedIndexChanged SelectionChangeCommitted";
         var results = new List<string>();
         var expected = new List<string>();
-        foreach (var (name, told) in new[] { ("raw list", "CBN_SELCHANGE"), ("forms list", $"CBN_SELCHANGE {chosen}"), ("raw combo", "CBN_SELCHANGE"), ("forms combo", $"CBN_EDITCHANGE CBN_SELCHANGE {chosen} TextChanged") })
+        var text = host == "pwsh.exe" ? " TextChanged" : ""; // comes with the highlighting there
+        foreach (var (name, told) in new[] { ("raw list", "CBN_SELCHANGE"), ("forms list", $"CBN_SELCHANGE {chosen}{text}"), ("raw combo", "CBN_SELCHANGE"), ("forms combo", $"CBN_EDITCHANGE CBN_SELCHANGE {chosen} TextChanged") })
             foreach (var (item, number) in new[] { ("beta", 1), ("item 1", 3) })
-            {
-                results.Add(app.Pick("select", name, number));
-                expected.Add($"{name}, select {number}: WindowMessage; closed; shows {item}, number {number}; told {told}");
-                var clicked = app.Pick("click", name, number);
-                results.Add(clicked.Contains("told CBN_") && clicked.Contains("CBN_SELCHANGE") ? clicked[..clicked.IndexOf(" told", StringComparison.Ordinal)] : clicked);
-                expected.Add($"{name}, click {number}: InvokePattern; closed; shows {item}, number {number};");
-            }
+                foreach (var tool in new[] { "select", "click" })
+                {
+                    results.Add(app.Pick(tool, name, number));
+                    expected.Add($"{name}, {tool} {number}: WindowMessage; closed; shows {item}, number {number}; told {told}");
+                }
         results.Add(app.Pick("select", "twin list", 2)); // the first one has the same name
-        expected.Add($"twin list, select 2: WindowMessage; closed; shows twin, number 2; told CBN_SELCHANGE {chosen}");
+        expected.Add($"twin list, select 2: WindowMessage; closed; shows twin, number 2; told CBN_SELCHANGE {chosen}{text}");
         app.Set("set_value", "reloading list", "beta");
         results.Add(app.Pick("select", "reloading list", 3)); // gets one more item at the top when it closes
         expected.Add("reloading list, select 3: InvalidArgument, may have acted; closed; shows a new item, number 1; told nothing");

@@ -478,7 +478,7 @@ Clicks an element by ref or physical point.
 }
 ```
 
-`method` values: `InvokePattern`, `TogglePattern`, `SendInput`.
+`method` values: `InvokePattern`, `TogglePattern`, `SelectionItemPattern`, `ExpandCollapsePattern`, `WindowMessage` (an item of an open classic drop-down list or combo box, chosen as by [`select`](#select-implemented)), `SendInput`.
 
 **Execution (ref path):**
 
@@ -859,7 +859,7 @@ Input: `{ ref, includeSnapshot? }`. Uses `ExpandCollapsePattern.Expand()` or `Co
 
 Input: `{ ref, includeSnapshot? }`. Uses `SelectionItemPattern.Select()`. Returns `{ ok: true, method: "SelectionItemPattern" }`.
 
-**Items of an open drop-down list or combo box** (Win32 and Windows Forms): `SelectionItemPattern` only highlights such an item. The application does not hear of it, and the old choice comes back when the list closes. The server therefore closes the list and then chooses the item with window messages, as for [`set_value`](#set_value), so that the application is told: `method: "WindowMessage"`. It chooses exactly this item, also when another one has the same name. When the application changes the list as it closes and the item is no longer in its place: `InvalidArgument` with `outcomeUnknown: true`, and nothing is chosen. The times and dialogs of `set_value` apply.
+**Items of an open drop-down list or combo box** (Win32 and Windows Forms): `select` and a single left `click` do the same here. `SelectionItemPattern` only highlights such an item, and `InvokePattern` does nothing in Windows Forms of today's .NET. The application does not hear of it, and the old choice comes back when the list closes. The server therefore closes the list and then chooses the item with window messages, as for [`set_value`](#set_value), so that the application is told: `method: "WindowMessage"`. It chooses exactly this item, also when another one has the same name. When the application changes the list as it closes and the item is no longer in its place: `InvalidArgument` with `outcomeUnknown: true`, and nothing is chosen. The times and dialogs of `set_value` apply.
 
 ### `get_text` (Implemented)
 

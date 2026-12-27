@@ -57,6 +57,8 @@ internal sealed class ClassicControl
     /// <summary>The drop-down list or combo box that this item belongs to; 0 for an item of anything else.</summary>
     public static nint BoxOf(AutomationElement item)
     {
+        if (item.Properties.ControlType.ValueOrDefault != FlaUI.Core.Definitions.ControlType.ListItem)
+            return 0;
         var list = item.Parent?.Properties.NativeWindowHandle.ValueOrDefault ?? 0;
         if (!IsClass(list, "ComboLBox", out _))
             return 0;
