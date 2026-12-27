@@ -31,6 +31,12 @@ Gate tests launch real Windows apps (Calculator, Notepad, Explorer, samples). **
 
 If `dotnet build` fails because `WinGuiMcp.dll` is locked, reload/stop the MCP server in Cursor first.
 
+After a push, wait for the CI run of exactly that commit and list its failed tests (needs `gh`):
+
+```bash
+python scripts/wait_ci.py <full sha>
+```
+
 ## Agent slash commands
 
 Type `/` in Cursor chat. Full list: [AGENTS.md](../AGENTS.md#slash-commands).
