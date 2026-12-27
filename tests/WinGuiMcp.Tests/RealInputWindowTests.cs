@@ -82,9 +82,7 @@ public sealed class RealInputWindowTests
     {
         using var app = new InputWindow();
         var input = new InputSimulator();
-        var (x, y) = app.Centre();
-        input.ClickAt(x, y, "left", 1);
-        Assert.True(SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 5000), "The text box did not get the focus.");
+        FocusByClick(app, input);
 
         string Selected(string keys, int caret)
         {
@@ -113,9 +111,7 @@ public sealed class RealInputWindowTests
     {
         using var app = new InputWindow();
         var input = new InputSimulator();
-        var (x, y) = app.Centre();
-        input.ClickAt(x, y, "left", 1);
-        Assert.True(SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 5000), "The text box did not get the focus.");
+        FocusByClick(app, input);
 
         app.On(box => { box.Text = "abc def"; box.Select(0, 0); return 0; });
         input.SendHotkey("ctrl+.");
@@ -131,37 +127,24 @@ public sealed class RealInputWindowTests
         Assert.Equal(typed, app.On(box => box.Text));
     }
 
-    /// <summary>Temporary measurement.</summary>
-    [BuildServerFact]
-    public void Measure_WhyAClickDoesNotFocus()
+    /// <summary>Clicks into the window. The message says what was in the way when the text box does not get the focus.</summary>
+    private static void FocusByClick(InputWindow app, InputSimulator input)
     {
-        var lines = new List<string>();
-        var time = System.Diagnostics.Stopwatch.StartNew();
-        var tried = 0;
-        for (var i = 0; i < 80 && time.Elapsed < TimeSpan.FromSeconds(100); i++, tried++)
+        var before = Front(app);
+        var (x, y) = app.Centre();
+        var report = "";
+        for (var click = 1; click <= 1; click++)
         {
-            using var stop = new CancellationTokenSource();
-            var load = i % 2 == 0 ? [] : Enumerable.Range(0, Environment.ProcessorCount).Select(_ => new Thread(() => { while (!stop.IsCancellationRequested) { } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }).ToArray();
-            foreach (var t in load) t.Start();
-            try
-            {
-                using var app = new InputWindow();
-                var input = new InputSimulator();
-                var before = Front(app);
-                var (x, y) = app.Centre();
-                input.ClickAt(x, y, "left", 1);
-                if (SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 1500))
-                    continue;
-                GetCursorPos(out var at);
-                var line = $"{i} load {load.Length}: before [{before}] pressed {app.Pressed ?? "nothing"}, pointer {at.X - x},{at.Y - y}, now [{Front(app)}], under it {(GetAncestor(WindowFromPoint(at), 2) == app.Handle ? "the window" : Name(GetAncestor(WindowFromPoint(at), 2)))}, {app.On(box => $"active {Window.GetWindow(box)!.IsActive} focus {Keyboard.FocusedElement?.GetType().Name ?? "none"} logical {FocusManager.GetFocusedElement(Window.GetWindow(box)!)?.GetType().Name ?? "none"} capture {Mouse.Captured?.GetType().Name ?? "none"}")}";
-                input.ClickAt(x, y, "left", 1);
-                line += $"; after a second click {SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 1500)}, pressed {app.Pressed ?? "nothing"}, [{Front(app)}]";
-                lines.Add(line);
-            }
-            catch (Exception ex) { lines.Add($"{i} load {load.Length}: {ex.Message.ReplaceLineEndings(" ")}"); }
-            finally { stop.Cancel(); }
+            app.Pressed = null;
+            input.ClickAt(x, y, "left", 1);
+            if (SpinWait.SpinUntil(() => app.On(box => box.IsKeyboardFocused), 3000))
+                return;
+            GetCursorPos(out var at);
+            var under = GetAncestor(WindowFromPoint(at), 2);
+            report += $"\nclick {click}: pressed {app.Pressed ?? "nothing"}, pointer off by {at.X - x},{at.Y - y}, under it {(under == app.Handle ? "own" : Name(under))}, in front before [{before}], now [{Front(app)}], "
+                + app.On(box => $"active {Window.GetWindow(box)!.IsActive}, focus {Keyboard.FocusedElement?.GetType().Name ?? "none"}, capture {Mouse.Captured?.GetType().Name ?? "none"}");
         }
-        Assert.Fail($"measured {lines.Count} of {tried} without focus\n" + string.Join("\n", lines.Select(l => "measured " + l)));
+        Assert.Fail("The text box did not get the focus." + report);
     }
 
     private static string Front(InputWindow app) => GetForegroundWindow() == app.Handle ? "own" : Name(GetForegroundWindow());
