@@ -69,6 +69,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
     {
         var descriptor = Describe(step.Name)!;
         var passed = new HashSet<nint>();
+        var outer = new Dictionary<nint, WindowOwner>();
         try
         {
             if (!descriptor.ReadOnly && !step.DryRun)
@@ -83,7 +84,7 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         }
         catch (ToolException ex)
         {
-            // From the check of the target or of protected windows: another try would meet the same window.
+            // From the check of the target or of protected windows. These are never retried.
             return StepResult.Failure(ex.Error.Code, ex.Error.Message, ex.Error.Details is null ? null : JsonNode.Parse(ToolResponse.Serialize(ex.Error.Details)),
                 guard: ex.Error.Code == ErrorCodes.TargetNotAllowed);
         }
@@ -100,13 +101,16 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         void CheckAtInput(nint window)
         {
             if (passed.Contains(window))
-                return; // the first press may have changed its title
+                return;
             var checkedWindow = WindowOwnership.BoxOrSelf(window);
             var root = TopLevel(checkedWindow);
             try
             {
                 var owner = OwnerOf(checkedWindow);
-                TargetGuard.EnsureWindowAllowed(step.Target, owner, root == checkedWindow ? owner : OwnerOf(root), step.Name);
+                // As it was at first: the input of this step may have changed its title since.
+                if (!outer.TryGetValue(root, out var topLevel))
+                    outer[root] = topLevel = root == checkedWindow ? owner : OwnerOf(root);
+                TargetGuard.EnsureWindowAllowed(step.Target, owner, topLevel, step.Name);
                 passed.Add(window);
             }
             catch (ScenarioException ex)
