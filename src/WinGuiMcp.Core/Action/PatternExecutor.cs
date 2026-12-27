@@ -220,9 +220,9 @@ public sealed class PatternExecutor
         if (after is null || string.Equals(after.Trim(), value.Trim(), sameText))
             return;
         // Every item that begins with the value would have been taken, so an unchanged text that does not begin with it means: none.
-        if (after == before && !after.StartsWith(value, sameText))
+        if (after == before && (value.Length == 0 || !after.StartsWith(value, sameText)))
             throw new ToolException(ErrorCodes.InvalidArgument, "The list has no item with this name. Nothing was changed. Expand it and take a snapshot to see its items.");
-        throw new ToolException(ErrorCodes.InvalidArgument, "The list shows another item, usually the first one that begins with this value. Read it with get_text. To choose a later one, use type_text with the ref, method keyboard and the first letter of the item, and repeat it until the item shows.").AfterActing();
+        throw new ToolException(ErrorCodes.InvalidArgument, "The list shows another item, usually the first one that begins with this value. Read it with get_text. The list has the focus now: to choose a later item, use press_key with the handle of the window and the arrow keys.").AfterActing();
     }
 
     /// <summary>Null when the element has no RangeValuePattern.</summary>

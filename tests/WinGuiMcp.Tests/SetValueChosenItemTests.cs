@@ -14,6 +14,7 @@ public sealed class SetValueChosenItemTests
     [InlineData("beta", "alpha", null, "ok")] // not readable proves nothing
     [InlineData("", "", "", "ok")]
     [InlineData("other", "alpha", "alpha", "no such item")]
+    [InlineData("", "alpha", "alpha", "no such item")]
     [InlineData("item 1", "alpha", "item 10", "another item")]
     [InlineData("item 1", "item 10", "item 10", "another item")] // "item 1" can still be further down
     [InlineData("John", "John Smith", "John Smith", "another item")] // can be a second one with the same name

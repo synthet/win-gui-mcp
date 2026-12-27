@@ -34,9 +34,14 @@ public sealed class SetValueClassicWindowTests
             string outcome;
             try { outcome = executor.SetValue(Entry(app.Window, automation.FromHandle(hwnd)), value).Method; }
             catch (ToolException ex) { outcome = ex.Error.Code + (ex.Error.Details?.ContainsKey("outcomeUnknown") is true ? ", may have acted" : ""); }
+            return $"{control}, {value}: {outcome}; shows {Shown(control)}";
+        }
+
+        string Shown(string control)
+        {
             var text = new StringBuilder(200);
-            GetText(hwnd, 0xD /* WM_GETTEXT */, 200, text);
-            return $"{control}, {value}: {outcome}; shows {text}";
+            GetText(app.Controls[control], 0xD /* WM_GETTEXT */, 200, text);
+            return text.ToString();
         }
 
         var results = new[] { "raw list", "forms list", "raw combo", "forms combo" }
@@ -50,7 +55,15 @@ public sealed class SetValueClassicWindowTests
             $"{list}, item 1: InvalidArgument, may have acted; shows item 10" // Windows takes the first item that begins with the value
         }).Concat(new[] { "raw combo", "forms combo" }.SelectMany(combo => new[] { "beta", "BETA", "other", "item 1" }
             .Select(value => $"{combo}, {value}: ValuePattern; shows {value}"))), results);
-        Assert.Equal("raw list, item 1: InvalidArgument, may have acted; shows item 10", Set("raw list", "item 1", selected: 2));
+
+        // What the error advises: the list has the focus, so an arrow key goes on from there.
+        foreach (var list in new[] { "raw list", "forms list" })
+        {
+            Assert.Equal($"{list}, item 1: InvalidArgument, may have acted; shows item 10", Set(list, "item 1", selected: 2));
+            new WindowEnumerator().FocusWindow(app.Window);
+            new InputSimulator().SendHotkey("down");
+            Assert.True(SpinWait.SpinUntil(() => Shown(list) == "item 1", 5000), $"{list} shows {Shown(list)}");
+        }
 
         if (host != "pwsh.exe")
             return;
