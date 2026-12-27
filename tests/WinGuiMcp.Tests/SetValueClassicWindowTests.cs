@@ -48,7 +48,8 @@ public sealed class SetValueClassicWindowTests
                 $"{name}, other: WindowMessage; shows other; told {text}", $"{name}, other, inside: WindowMessage; shows other; told {text}",
                 $"{name}, beta, open: WindowMessage; shows beta; told {listed}"]);
         expected.AddRange(["raw multiline, one|two: WindowMessage; shows one||two; told EN_CHANGE", "forms multiline, one|two: WindowMessage; shows one||two; told EN_CHANGE TextChanged"]);
-        Assert.Equal(string.Join("\n", expected), string.Join("\n", results));
+        var wrong = results.Zip(expected).Where(r => r.First != r.Second).Select(r => $"got      {r.First}\nexpected {r.Second}").ToList();
+        Assert.True(wrong.Count == 0 && results.Count == expected.Count, $"{wrong.Count} of {results.Count} are wrong.\n" + string.Join("\n", wrong));
     }
 
     /// <summary>What must stay as it was.</summary>
@@ -139,7 +140,7 @@ public sealed class SetValueClassicWindowTests
                 ComboBox asking = Box("asking list", ComboBoxStyle.DropDownList);
                 asking.SelectedIndexChanged += delegate {
                   if (asking.SelectedIndex == 1) MessageBox.Show(this, "Really?");
-                  if (asking.SelectedIndex == 2) System.Threading.Thread.Sleep(30000);
+                  if (asking.SelectedIndex == 2) { int end = Environment.TickCount + 30000; while (Environment.TickCount < end) { } }
                 };
                 DataGridView grid = new DataGridView(); grid.SetBounds(5, y, 200, 80); grid.AllowUserToAddRows = false; Controls.Add(grid);
                 DataGridViewComboBoxColumn column = new DataGridViewComboBoxColumn(); column.ValueMember = "Code"; column.DisplayMember = "Name";
@@ -173,11 +174,11 @@ public sealed class SetValueClassicWindowTests
         {
             UiaWarmUp.Once();
             var references = "System.Windows.Forms, System.Drawing" + (host == "pwsh.exe"
-                ? ", System.Windows.Forms.Primitives, System.Drawing.Primitives, System.ComponentModel.Primitives, System.Collections, System.Console, System.Runtime, System.Runtime.InteropServices, System.Threading.Thread" : "");
+                ? ", System.Windows.Forms.Primitives, System.Drawing.Primitives, System.ComponentModel.Primitives, System.Collections, System.Console, System.Runtime, System.Runtime.InteropServices" : "");
             _process = Process.Start(new ProcessStartInfo(host,
                 ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Script.Replace("REFERENCES", references)))])
             {
-                RedirectStandardOutput = true, CreateNoWindow = true
+                RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true
             })!;
             var ready = new ManualResetEventSlim();
             _process.OutputDataReceived += (_, e) =>
@@ -193,11 +194,14 @@ public sealed class SetValueClassicWindowTests
                         ready.Set();
                 }
             };
+            var errors = new StringBuilder();
+            _process.ErrorDataReceived += (_, e) => { lock (errors) errors.AppendLine(e.Data); };
             _process.BeginOutputReadLine();
+            _process.BeginErrorReadLine();
             if (ready.Wait(TimeSpan.FromSeconds(60)))
                 return;
             Dispose();
-            Assert.Fail("The classic application did not start.");
+            Assert.Fail("The classic application did not start. " + errors);
         }
 
         public AutomationElement Element(string control) => _automation.FromHandle(Controls[control]);
