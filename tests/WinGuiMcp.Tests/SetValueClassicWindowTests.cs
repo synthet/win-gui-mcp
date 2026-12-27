@@ -87,6 +87,8 @@ public sealed class SetValueClassicWindowTests
             foreach (var tool in new[] { "select", "click" })
                 foreach (var item in new[] { "beta", "item 1" })
                     lines.Add("measured " + app.Pick(tool, name, item));
+        foreach (var name in Lists.Concat(Combos))
+            lines.AddRange(app.Dump(name).Select(l => $"measured {name}: {l}"));
         Assert.Fail("\n" + string.Join("\n", lines));
     }
 
@@ -315,6 +317,40 @@ public sealed class SetValueClassicWindowTests
                 .Replace('\r', '|').Replace('\n', '|');
         }
 
+        public List<string> Dump(string control)
+        {
+            var box = Element(control);
+            box.Patterns.ExpandCollapse.Pattern.Expand();
+            Settle();
+            var lines = new List<string>();
+            void Walk(AutomationElement element, int depth, int max)
+            {
+                var p = element.Properties;
+                lines.Add(new string('-', depth) + $" {p.ControlType.ValueOrDefault} '{p.Name.ValueOrDefault}' class {p.ClassName.ValueOrDefault} {p.FrameworkId.ValueOrDefault} hwnd {p.NativeWindowHandle.ValueOrDefault} at {p.BoundingRectangle.ValueOrDefault} {string.Join("+", element.GetSupportedPatterns().Select(x => x.Name))}");
+                if (depth < max)
+                    foreach (var child in element.FindAllChildren().Take(6))
+                        Walk(child, depth + 1, max);
+            }
+            Walk(box, 0, 3);
+            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
+            lines.Add($"GetComboBoxInfo {GetComboBoxInfo(Controls[control], ref info)}, box {Controls[control]}, list {info.List}, owner {GetWindow(info.List, 4)}, parent {GetAncestor(info.List, 1)}, visible {IsWindowVisible(info.List)}");
+            if (info.List != 0)
+                Walk(_automation.FromHandle(info.List), 0, 1);
+            foreach (var window in new[] { Window, info.List })
+            {
+                var windows = new WindowEnumerator();
+                var input = new InputSimulator();
+                using var worker = new UiaDispatcher();
+                var tools = new WinGuiMcp.Tools.Phase1Tools(new WinGuiMcp.Tools.ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows), input, new WinGuiMcp.Capture.WindowCapture(), worker));
+                var text = tools.Snapshot((int)window).GetAwaiter().GetResult().StructuredContent?.ToString() ?? "null";
+                var at = text.IndexOf("item 10", StringComparison.Ordinal);
+                lines.Add($"snapshot of {(window == Window ? "window" : "list")}: item 10 at {at} of {text.Length}: {text[Math.Max(0, at - 250)..Math.Min(text.Length, Math.Max(0, at - 250) + 420)].ReplaceLineEndings(" ")}");
+            }
+            SendMessageW(Controls[control], 0x14F, 0, 0);
+            Settle();
+            return lines;
+        }
+
         public string Pick(string tool, string control, string item)
         {
             var hwnd = Controls[control];
@@ -371,6 +407,12 @@ public sealed class SetValueClassicWindowTests
             _automation.Dispose();
         }
     }
+
+    private struct ComboInfo { public int Size, L1, T1, R1, B1, L2, T2, R2, B2, State; public nint Combo, Edit, List; }
+    [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(nint box, ref ComboInfo info);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint which);
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint which);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
 
     [DllImport("user32.dll")]
     private static extern bool EnableWindow(nint window, bool enable);
