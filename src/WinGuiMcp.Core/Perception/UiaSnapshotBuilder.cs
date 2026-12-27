@@ -13,6 +13,7 @@ namespace WinGuiMcp.Perception;
 public sealed class UiaSnapshotBuilder : IDisposable
 {
     private const int DefaultMaxDepth = 32;
+    private const int MaxSearchDepth = 100;
 
     private static readonly HashSet<ControlType> InteractiveTypes =
     [
@@ -46,7 +47,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
     }
 
     // Replaced by tests, which have no window.
-    internal Func<AutomationElement, AutomationElement[]> ReadChildren { get; init; } = e => e.FindAllChildren();
+    internal Func<AutomationElement, AutomationElement[]> ReadChildren { get; init; } = OwnChildren;
     internal Func<UIA3Automation, nint, AutomationElement> Attach { get; init; } = (automation, handle) => automation.FromHandle(handle);
 
     /// <summary>
@@ -82,6 +83,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
         cr.Add(Automation.PropertyLibrary.Element.IsEnabled);
         cr.Add(Automation.PropertyLibrary.Element.HasKeyboardFocus);
         cr.Add(Automation.PropertyLibrary.Element.IsOffscreen);
+        cr.Add(Automation.PropertyLibrary.Element.NativeWindowHandle);
 
         cr.Add(Automation.PatternLibrary.InvokePattern);
         cr.Add(Automation.PatternLibrary.ValuePattern);
@@ -172,6 +174,96 @@ public sealed class UiaSnapshotBuilder : IDisposable
             Timestamp = DateTime.UtcNow.ToString("O"),
             Tree = tree
         };
+    }
+
+    /// <summary>
+    /// The children of an element. Below a classic combo box with an open list, UI Automation goes on to every other window on
+    /// the desktop: these are left out. Windows Forms of today's .NET leaves out the list itself: it is added.
+    /// </summary>
+    private static AutomationElement[] OwnChildren(AutomationElement element)
+    {
+        var children = element.FindAllChildren();
+        nint box;
+        // Live for the root of a walk, which has nothing in the cache, and for a box, because the cache may report a failed read as "none".
+        using (TryGetControlType(element) is null or ControlType.ComboBox ? CacheRequest.ForceNoCache() : null)
+            box = element.Properties.NativeWindowHandle.ValueOrDefault;
+        if (!ClassicControl.IsBox(box))
+            return children;
+        // Also when the list does not show: it may have closed since the children were read.
+        var list = ClassicControl.OpenListOf(box);
+        var own = children.Select(child => (Element: child, Window: WindowOf(child)))
+            .Where(c => c.Window is { } window && (window == 0 || window == list || NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT) != window)).ToList();
+        if (list != 0 && !own.Exists(c => c.Window == list))
+            own.Add((element.Automation.FromHandle(list), list));
+        return [.. own.Select(c => c.Element)];
+    }
+
+    /// <summary>0 for an element that is no window of its own, null when it has vanished.</summary>
+    private static nint? WindowOf(AutomationElement element)
+    {
+        if (element.Properties.NativeWindowHandle.ValueOrDefault is var window && window != 0)
+            return window;
+        try
+        {
+            using var live = CacheRequest.ForceNoCache(); // the cache may report a failed read as "none"
+            return element.Properties.NativeWindowHandle.ValueOrDefault;
+        }
+        catch (Exception ex) when (HasVanished(ex))
+        {
+            return null;
+        }
+    }
+
+    private static bool HasVanished(Exception error) =>
+        error is FlaUI.Core.Exceptions.ElementNotAvailableException || (error.InnerException ?? error).HResult == unchecked((int)0x80040201); // UIA_E_ELEMENTNOTAVAILABLE
+
+    /// <summary>The first element below the root with this name or AutomationId.</summary>
+    /// <param name="whole">Null has to mean that there is none: an element that vanishes meanwhile, and may have been replaced, is an error.</param>
+    internal AutomationElement? FindNamed(nint window, AutomationElement root, string target, bool whole = false)
+    {
+        var condition = Automation.ConditionFactory;
+        return Search(window, () => root.FindFirstDescendant(condition.ByName(target).Or(condition.ByAutomationId(target))),
+            () => FirstBelow(root, e => e.Properties.Name.ValueOrDefault == target || e.Properties.AutomationId.ValueOrDefault == target, whole));
+    }
+
+    /// <param name="match">May get the name and the like from the cache. It has to ask for anything else live.</param>
+    internal AutomationElement? FindFirst(nint window, AutomationElement root, Func<AutomationElement, bool> match) =>
+        Search(window, () => root.FindAllDescendants().FirstOrDefault(match), () => FirstBelow(root, match));
+
+    /// <summary>With an open list, the search of UI Automation can go on to other windows, see <see cref="OwnChildren"/>.</summary>
+    private static AutomationElement? Search(nint window, Func<AutomationElement?> search, Func<AutomationElement?> walk)
+    {
+        if (ClassicControl.HasOpenList(window))
+            return walk();
+        var found = search();
+        return ClassicControl.HasOpenList(window) ? walk() : found; // opened meanwhile
+    }
+
+    internal AutomationElement? FirstBelow(AutomationElement root, Func<AutomationElement, bool> match, bool whole = false)
+    {
+        using var cache = UseCache ? CreateCacheRequest().Activate() : null;
+        return FirstBelow(root, match, whole, 0);
+    }
+
+    private AutomationElement? FirstBelow(AutomationElement element, Func<AutomationElement, bool> match, bool whole, int depth)
+    {
+        UiaCall.ThrowIfAbandoned();
+        if (depth > MaxSearchDepth)
+            throw new InvalidOperationException("The elements of the window go on without an end.");
+        AutomationElement[] children;
+        try
+        {
+            children = ReadChildren(element);
+        }
+        catch (Exception ex) when (!whole && depth > 0 && HasVanished(ex))
+        {
+            return null;
+        }
+
+        foreach (var child in children)
+            if ((match(child) ? child : FirstBelow(child, match, whole, depth + 1)) is { } found)
+                return found;
+        return null;
     }
 
     internal UemNode WalkElement(

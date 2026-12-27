@@ -93,6 +93,30 @@ public sealed class SnapshotCacheTests : IDisposable
         Assert.Equal("present", Assert.Single(Walk(Root(), field).Children!).Value);
     }
 
+    [Fact]
+    public void ASearchWithoutAnEnd_IsAnError()
+    {
+        var root = Root();
+        using var builder = new UiaSnapshotBuilder { ReadChildren = _ => [root] };
+
+        Assert.Throws<InvalidOperationException>(() => builder.FirstBelow(root, _ => false));
+    }
+
+    [Fact]
+    public void ASearch_GoesOnAfterAnElementThatHasVanished()
+    {
+        var (root, vanished, other) = (Root(), Element("vanished", [], []), Element("other", [], []));
+        using var builder = new UiaSnapshotBuilder
+        {
+            ReadChildren = e => ReferenceEquals(e, root) ? [vanished, other]
+                : ReferenceEquals(e, vanished) ? throw new COMException("gone", unchecked((int)0x80040201)) : []
+        };
+
+        Assert.Same(other, builder.FirstBelow(root, e => ReferenceEquals(e, other)));
+        // A new one may have taken its place, so this does not show that something is gone.
+        Assert.ThrowsAny<Exception>(() => builder.FirstBelow(root, _ => false, whole: true));
+    }
+
     /// <summary>That is what makes it faster: an element without a value needs no call of its own.</summary>
     [Fact]
     public void TheRestOfAChild_ComesFromTheCache()

@@ -65,6 +65,35 @@ internal sealed class ClassicControl
         return IsClass(list, "ComboLBox", out _) ? list : 0;
     }
 
+    /// <summary>The window of the list of this box while it shows; 0 for any other window.</summary>
+    public static nint OpenListOf(nint box)
+    {
+        var info = new NativeMethods.COMBOBOXINFO { cbSize = Marshal.SizeOf<NativeMethods.COMBOBOXINFO>() };
+        return IsBox(box) && NativeMethods.GetComboBoxInfo(box, ref info) && NativeMethods.IsWindowVisible(info.hwndList) ? info.hwndList : 0;
+    }
+
+    /// <summary>Also a box whose class an application has given a name of its own, as VB6 and Delphi do.</summary>
+    public static bool IsBox(nint window)
+    {
+        if (IsClass(window, "COMBOBOX", out _))
+            return true;
+        Span<char> type = stackalloc char[256];
+        return window != 0 && type[..(int)NativeMethods.RealGetWindowClassW(window, type, (uint)type.Length)].Equals("COMBOBOX", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether the application of this window shows the list of any box. Asks Windows only, not the application.</summary>
+    public static bool HasOpenList(nint window)
+    {
+        NativeMethods.GetWindowThreadProcessId(window, out var process);
+        for (nint list = 0; (list = NativeMethods.FindWindowExW(0, list, "ComboLBox", null)) != 0;)
+        {
+            NativeMethods.GetWindowThreadProcessId(list, out var owner);
+            if (owner == process && NativeMethods.IsWindowVisible(list))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>The drop-down list or combo box that this window is the list of; 0 for any other window.</summary>
     public static nint BoxOf(nint list)
     {
@@ -80,7 +109,7 @@ internal sealed class ClassicControl
             if (owner == process)
                 NativeMethods.EnumChildWindows(window, (child, _) =>
                 {
-                    if (NativeMethods.GetWindowThreadProcessId(child, out uint _) == thread && IsClass(child, "COMBOBOX", out var _)
+                    if (NativeMethods.GetWindowThreadProcessId(child, out uint _) == thread && IsBox(child)
                         && NativeMethods.GetComboBoxInfo(child, ref info) && info.hwndList == list)
                         box = child;
                     return box == 0;
