@@ -385,20 +385,6 @@ public sealed class SetValueClassicWindowTests
             return info.List;
         }
 
-        /// <summary>Opens the list with the first item chosen.</summary>
-        /// <returns>The window of the list.</returns>
-        public nint Open(string control)
-        {
-            var hwnd = Controls[control];
-            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, 0);
-            SendMessageW(hwnd, 0x14F /* CB_SHOWDROPDOWN */, 1, 0);
-            Settle();
-            lock (_told) _told.Clear();
-            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
-            Assert.True(GetComboBoxInfo(hwnd, ref info));
-            return info.List;
-        }
-
         public void Close(string control)
         {
             SendMessageW(Controls[control], 0x14F, 0, 0);

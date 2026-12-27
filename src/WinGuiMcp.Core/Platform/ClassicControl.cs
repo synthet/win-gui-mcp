@@ -65,6 +65,28 @@ internal sealed class ClassicControl
         return IsClass(list, "ComboLBox", out _) ? list : 0;
     }
 
+    /// <summary>The window of the list of this box while it shows; 0 for any other window.</summary>
+    public static nint OpenListOf(nint box)
+    {
+        var info = new NativeMethods.COMBOBOXINFO { cbSize = Marshal.SizeOf<NativeMethods.COMBOBOXINFO>() };
+        return IsBox(box) && NativeMethods.GetComboBoxInfo(box, ref info) && NativeMethods.IsWindowVisible(info.hwndList) ? info.hwndList : 0;
+    }
+
+    public static bool IsBox(nint window) => IsClass(window, "COMBOBOX", out _);
+
+    /// <summary>Whether the application of this window shows the list of any box. Asks Windows only, not the application.</summary>
+    public static bool HasOpenList(nint window)
+    {
+        NativeMethods.GetWindowThreadProcessId(window, out var process);
+        for (nint list = 0; (list = NativeMethods.FindWindowExW(0, list, "ComboLBox", null)) != 0;)
+        {
+            NativeMethods.GetWindowThreadProcessId(list, out var owner);
+            if (owner == process && NativeMethods.IsWindowVisible(list))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>The drop-down list or combo box that this window is the list of; 0 for any other window.</summary>
     public static nint BoxOf(nint list)
     {

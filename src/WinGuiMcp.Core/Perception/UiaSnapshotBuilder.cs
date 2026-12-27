@@ -46,7 +46,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
     }
 
     // Replaced by tests, which have no window.
-    internal Func<AutomationElement, AutomationElement[]> ReadChildren { get; init; } = e => e.FindAllChildren();
+    internal Func<AutomationElement, AutomationElement[]> ReadChildren { get; init; } = OwnChildren;
     internal Func<UIA3Automation, nint, AutomationElement> Attach { get; init; } = (automation, handle) => automation.FromHandle(handle);
 
     /// <summary>
@@ -172,6 +172,67 @@ public sealed class UiaSnapshotBuilder : IDisposable
             Timestamp = DateTime.UtcNow.ToString("O"),
             Tree = tree
         };
+    }
+
+    /// <summary>
+    /// The children of an element. Below a classic combo box with an open list, UI Automation goes on to every other window on
+    /// the desktop: these are left out. Windows Forms of today's .NET leaves out the list itself: it is added.
+    /// </summary>
+    private static AutomationElement[] OwnChildren(AutomationElement element)
+    {
+        var children = element.FindAllChildren();
+        // Null for the root of a walk, which has nothing in the cache.
+        if (TryGetControlType(element) is { } type && type != ControlType.ComboBox)
+            return children;
+
+        nint box, list;
+        var hasList = false;
+        using (CacheRequest.ForceNoCache())
+        {
+            box = element.Properties.NativeWindowHandle.ValueOrDefault;
+            if (!ClassicControl.IsBox(box))
+                return children;
+            // Also when the list does not show: it may have closed since the children were read.
+            list = ClassicControl.OpenListOf(box);
+            children = children.Where(child =>
+            {
+                nint window = child.Properties.NativeWindowHandle.ValueOrDefault;
+                hasList |= window != 0 && window == list;
+                return window == 0 || window == list || NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT) != window;
+            }).ToArray();
+        }
+        return list == 0 || hasList ? children : [.. children, element.Automation.FromHandle(list)];
+    }
+
+    /// <summary>The first element below the root with this name or AutomationId.</summary>
+    internal AutomationElement? FindNamed(nint window, AutomationElement root, string target)
+    {
+        var condition = Automation.ConditionFactory;
+        return Search(window, () => root.FindFirstDescendant(condition.ByName(target).Or(condition.ByAutomationId(target))),
+            () => Below(root).FirstOrDefault(e => e.Properties.Name.ValueOrDefault == target || e.Properties.AutomationId.ValueOrDefault == target));
+    }
+
+    internal IEnumerable<AutomationElement> FindAll(nint window, AutomationElement root) =>
+        Search<IEnumerable<AutomationElement>>(window, () => root.FindAllDescendants(), () => Below(root));
+
+    /// <summary>UI Automation searches faster than the walk, but with an open list it also finds other windows, see <see cref="OwnChildren"/>.</summary>
+    private static T Search<T>(nint window, Func<T> search, Func<T> walk)
+    {
+        if (ClassicControl.HasOpenList(window))
+            return walk();
+        var found = search();
+        return ClassicControl.HasOpenList(window) ? walk() : found; // opened meanwhile
+    }
+
+    private IEnumerable<AutomationElement> Below(AutomationElement element)
+    {
+        UiaCall.ThrowIfAbandoned();
+        foreach (var child in ReadChildren(element))
+        {
+            yield return child;
+            foreach (var next in Below(child))
+                yield return next;
+        }
     }
 
     internal UemNode WalkElement(

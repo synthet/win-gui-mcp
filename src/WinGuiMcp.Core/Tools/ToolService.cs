@@ -1134,11 +1134,10 @@ public sealed class ToolService
             return null;
         }
 
-        var cf = _snapshotBuilder.Automation.ConditionFactory;
-        var match = root.FindFirstDescendant(cf.ByName(target).Or(cf.ByAutomationId(target)));
+        var match = _snapshotBuilder.FindNamed(handle, root, target);
         if (match is null)
         {
-            match = root.FindAllDescendants().FirstOrDefault(e =>
+            match = _snapshotBuilder.FindAll(handle, root).FirstOrDefault(e =>
                 SafeProbe(() => e.Name?.Contains(target, StringComparison.OrdinalIgnoreCase) == true) ||
                 SafeProbe(() => e.AutomationId?.Contains(target, StringComparison.OrdinalIgnoreCase) == true));
         }
@@ -1179,8 +1178,7 @@ public sealed class ToolService
             var root = _snapshotBuilder.Automation.FromHandle((nint)handle);
             if (root is not null)
             {
-                var cf = _snapshotBuilder.Automation.ConditionFactory;
-                var match = root.FindFirstDescendant(cf.ByName(target).Or(cf.ByAutomationId(target)));
+                var match = _snapshotBuilder.FindNamed(handle, root, target);
                 if (match is null || match.IsOffscreen)
                     return ("gone", "Element", target);
             }
@@ -1210,7 +1208,7 @@ public sealed class ToolService
             return null;
         }
 
-        var match = root.FindAllDescendants().FirstOrDefault(e =>
+        var match = _snapshotBuilder.FindAll(handle, root).FirstOrDefault(e =>
             SafeProbe(() => HasValue(e, target)) ||
             SafeProbe(() => e.Name == target));
 
