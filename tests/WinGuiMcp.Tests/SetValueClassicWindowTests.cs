@@ -12,74 +12,107 @@ using WinGuiMcp.Session;
 
 namespace WinGuiMcp.Tests;
 
+/// <summary>As <see cref="BuildServerFactAttribute"/>, with parameters.</summary>
+public sealed class BuildServerTheoryAttribute : TheoryAttribute
+{
+    public BuildServerTheoryAttribute() => Skip = new BuildServerFactAttribute().Skip;
+}
+
 /// <summary>Whether a classic application notices what the server writes. Build server only: it types and takes the focus.</summary>
 [Collection("CursorOverlayWindow")]
 public sealed class SetValueClassicWindowTests
 {
-    [BuildServerFact]
-    public void Matrix()
+    [BuildServerTheory]
+    [InlineData("powershell.exe")]
+    [InlineData("pwsh.exe")]
+    public void Matrix(string host)
     {
         UiaWarmUp.Once();
-        using var app = new ClassicApp();
+        using var app = new ClassicApp(host);
         using var automation = new UIA3Automation();
         var executor = new PatternExecutor(new InputSimulator(), new WindowEnumerator());
         var report = new StringBuilder();
-        foreach (var name in app.Controls.Keys)
+        RefEntry Entry(AutomationElement element) => new()
         {
-            var hwnd = app.Controls[name];
-            var combo = name.Contains("combo") || name.Contains("list");
-            void Row(string way, Func<AutomationElement, string> act)
+            Ref = "w1e1", Hwnd = app.Window, Bbox = new Bbox(0, 0, 0, 0), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
+            Element = element, Node = new UemNode { Ref = "w1e1", Source = "uia", Role = "Edit" }
+        };
+        void Row(string name, string way, Func<AutomationElement, string> act)
+        {
+            app.Reset(name);
+            string outcome;
+            var element = automation.FromHandle(app.Controls[name]);
+            GetCursorPos(out var before);
+            var front = GetForegroundWindow();
+            var input = LastInput();
+            try { outcome = act(element); }
+            catch (Exception ex) { outcome = ex.GetType().Name + " " + ex.Message.Split('\n')[0].Trim(); }
+            Thread.Sleep(300);
+            GetCursorPos(out var after);
+            report.AppendLine($"{name,-16} {way,-18} {outcome,-32} {app.State(name)}; pointer {(before.Equals(after) ? "same" : $"{before.X},{before.Y} to {after.X},{after.Y}")}, input {(LastInput() == input ? "none" : "SENT")}, front {(front == GetForegroundWindow() ? "same" : "changed")} {(GetForegroundWindow() == app.Window ? "app" : "other")}");
+        }
+        void Rows(string name)
+        {
+            if (host.StartsWith("pwsh"))
             {
-                app.Reset(name);
-                string outcome;
-                try { outcome = act(automation.FromHandle(hwnd)); }
-                catch (ToolException ex) { outcome = ex.Error.Code + (ex.Error.Details?.ContainsKey("outcomeUnknown") is true ? "?" : ""); }
-                catch (Exception ex) { outcome = ex.GetType().Name + " " + ex.Message.Split('\n')[0].Trim(); }
-                report.AppendLine($"{name,-16} {way,-22} {outcome,-28} {app.State(name)}");
+                Row(name, "patterns", e => e.Properties.FrameworkId.ValueOrDefault + " " + e.ClassName + " " + string.Join("+", e.GetSupportedPatterns().Select(p => p.Name)));
+                Row(name, "set_value beta", e => executor.SetValue(Entry(e), "beta").Method);
+                Row(name, "set_value other", e => executor.SetValue(Entry(e), "other").Method);
             }
-            RefEntry Entry(AutomationElement element) => new()
+            Row(name, "invoke beta", e => Item(e, "beta", i => i.Patterns.Invoke.Pattern.Invoke()));
+            Row(name, "invoke item 90", e => Item(e, "item 90", i => i.Patterns.Invoke.Pattern.Invoke()));
+            Row(name, "select+invoke 90", e => Item(e, "item 90", i => { i.Patterns.SelectionItem.Pattern.Select(); i.Patterns.Invoke.Pattern.Invoke(); }));
+            Row(name, "open and close", e =>
             {
-                Ref = "w1e1", Hwnd = app.Window, Bbox = new Bbox(0, 0, 0, 0), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
-                Element = element, Node = new UemNode { Ref = "w1e1", Source = "uia", Role = "Edit" }
-            };
-
-            Row("keys", e => executor.TypeText(Entry(e), "b", clearFirst: false, submit: false, "keyboard").Method);
-            Row("set_value beta", e => executor.SetValue(Entry(e), "beta").Method);
-            Row("type_text auto beta", e => executor.TypeText(Entry(e), "beta", clearFirst: true, submit: false).Method);
-            if (!combo)
-                continue;
-            Row("set_value other", e => executor.SetValue(Entry(e), "other").Method);
-            Row("patterns", e => string.Join("+", e.GetSupportedPatterns().Select(p => p.Name)) + " children " + string.Join("+", e.FindAllChildren().Select(c => c.ControlType + ":" + string.Join("/", c.GetSupportedPatterns().Select(p => p.Name)))));
-            Row("edit inside", e =>
-            {
-                var edit = e.FindFirstDescendant(c => c.ByControlType(ControlType.Edit));
-                return edit is null ? "no edit" : executor.SetValue(Entry(edit), "beta").Method;
+                if (e.Patterns.ExpandCollapse.IsSupported)
+                {
+                    e.Patterns.ExpandCollapse.Pattern.Expand();
+                    Thread.Sleep(300);
+                    e.Patterns.ExpandCollapse.Pattern.Collapse();
+                    return "collapsed";
+                }
+                var button = e.FindFirstDescendant(c => c.ByControlType(ControlType.Button));
+                button.Patterns.Invoke.Pattern.Invoke();
+                Thread.Sleep(300);
+                button.Patterns.Invoke.Pattern.Invoke();
+                return "same button";
             });
-            Row("edit inside, other", e =>
-            {
-                var edit = e.FindFirstDescendant(c => c.ByControlType(ControlType.Edit));
-                return edit is null ? "no edit" : executor.SetValue(Entry(edit), "other").Method;
-            });
-            Row("select, stay open", e => Item(e, i => i.Patterns.SelectionItem.Pattern.Select()));
-            Row("select, invoke button", e => Item(e, i => i.Patterns.SelectionItem.Pattern.Select()) + "; " + Open(e));
-            Row("default action", e => Item(e, i => i.Patterns.LegacyIAccessible.Pattern.DoDefaultAction()));
-            Row("invoke", e => Item(e, i => i.Patterns.Invoke.Pattern.Invoke()));
-            Row("messages", e => app.SelectWithMessages(name, 1));
         }
 
-        foreach (var name in app.Controls.Keys.Where(n => n.Contains("multiline")))
+        foreach (var name in app.Controls.Keys.Where(n => ClassicApp.IsCombo(n)))
+            Rows(name);
+        using (var other = new WpfTestWindow(dialog: true)) // topmost, over the application
         {
-            app.Reset(name);
-            var element = automation.FromHandle(app.Controls[name]);
-            string outcome;
-            try { element.Patterns.LegacyIAccessible.Pattern.SetValue("beta"); outcome = "ok"; } catch (Exception ex) { outcome = ex.GetType().Name; }
-            report.AppendLine($"{name,-16} legacy set value       {outcome,-28} {app.State(name)}");
-            app.Reset(name);
-            report.AppendLine($"{name,-16} messages               {app.ReplaceWithMessages(name, "beta"),-28} {app.State(name)}");
+            new WindowEnumerator().FocusWindow(other.Handle);
+            report.AppendLine("--- another window in front and over it");
+            foreach (var name in app.Controls.Keys.Where(n => ClassicApp.IsCombo(n)))
+            {
+                Row(name, "invoke beta", e => Item(e, "beta", i => i.Patterns.Invoke.Pattern.Invoke()));
+                new WindowEnumerator().FocusWindow(other.Handle);
+            }
         }
 
         Assert.Fail("\n" + report);
     }
+
+    private static uint LastInput()
+    {
+        var info = new LastInputInfo { Size = 8 };
+        GetLastInputInfo(ref info);
+        return info.Time;
+    }
+
+    private struct LastInputInfo { public uint Size, Time; }
+    private record struct NativePoint(int X, int Y);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 
     private static string Open(AutomationElement combo)
     {
@@ -96,12 +129,12 @@ public sealed class SetValueClassicWindowTests
     }
 
     /// <summary>Opens the list and does something with the item "beta".</summary>
-    private static string Item(AutomationElement combo, Action<AutomationElement> act)
+    private static string Item(AutomationElement combo, string name, Action<AutomationElement> act)
     {
         var how = Open(combo);
         Thread.Sleep(500);
         var items = combo.FindAllDescendants(c => c.ByControlType(ControlType.ListItem));
-        var item = items.FirstOrDefault(i => i.Name == "beta");
+        var item = items.FirstOrDefault(i => i.Name == name);
         if (item is null)
             return $"{how}, {items.Length} items";
         try { act(item); }
@@ -123,10 +156,11 @@ public sealed class SetValueClassicWindowTests
               [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr w, int m, IntPtr a, string l);
               Dictionary<IntPtr, string> names = new Dictionary<IntPtr, string>();
               int y = 5, id = 100;
+              static object[] Items() { List<object> all = new List<object> { "alpha", "beta", "gamma" }; for (int i = 4; i <= 100; i++) all.Add("item " + i); return all.ToArray(); }
               static void Say(string line) { Console.Out.WriteLine(line); Console.Out.Flush(); }
               void Raw(string name, string type, uint style, int height) {
                 IntPtr h = CreateWindowExW(0x200, type, "", 0x50010000 | style, 5, y, 200, height, Handle, (IntPtr)(++id), IntPtr.Zero, IntPtr.Zero);
-                if (type == "COMBOBOX") foreach (string s in new[] { "alpha", "beta", "gamma" }) SendMessageW(h, 0x143, IntPtr.Zero, s);
+                if (type == "COMBOBOX") foreach (object s in Items()) SendMessageW(h, 0x143, IntPtr.Zero, (string)s);
                 names[h] = name; y += 45;
               }
               void Forms(string name, Control c) {
@@ -134,7 +168,7 @@ public sealed class SetValueClassicWindowTests
                 c.TextChanged += delegate { Say("ev " + name + " TextChanged"); };
                 ComboBox box = c as ComboBox;
                 if (box != null) {
-                  box.Items.AddRange(new object[] { "alpha", "beta", "gamma" });
+                  box.Items.AddRange(Items());
                   box.SelectedIndexChanged += delegate { Say("ev " + name + " SelectedIndexChanged=" + box.SelectedIndex); };
                   box.SelectionChangeCommitted += delegate { Say("ev " + name + " SelectionChangeCommitted"); };
                 }
@@ -159,9 +193,10 @@ public sealed class SetValueClassicWindowTests
               }
             }
             '@
-            Add-Type -TypeDefinition $code -ReferencedAssemblies System.Windows.Forms, System.Drawing
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            Add-Type -TypeDefinition $code -ReferencedAssemblies REFERENCES
             $form = New-Object ClassicForm -Property @{ Text = 'WinGuiMcp classic controls'; Width = 260; Height = 460; Left = 100; Top = 100; StartPosition = 'Manual'; TopMost = $true }
-            [Windows.Forms.Application]::Run($form)
+            [System.Windows.Forms.Application]::Run($form)
             """;
 
         private readonly Process _process;
@@ -170,10 +205,10 @@ public sealed class SetValueClassicWindowTests
         public nint Window { get; private set; }
         public Dictionary<string, nint> Controls { get; } = [];
 
-        public ClassicApp()
+        public ClassicApp(string host)
         {
-            _process = Process.Start(new ProcessStartInfo("powershell.exe",
-                ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Script))])
+            _process = Process.Start(new ProcessStartInfo(host,
+                ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Script.Replace("REFERENCES", host == "pwsh.exe" ? "System.Windows.Forms, System.Windows.Forms.Primitives, System.Drawing, System.Drawing.Primitives, System.ComponentModel.Primitives, System.Collections, System.Console, System.Runtime, System.Runtime.InteropServices" : "System.Windows.Forms, System.Drawing")))])
             {
                 RedirectStandardOutput = true, CreateNoWindow = true
             })!;
@@ -236,7 +271,7 @@ public sealed class SetValueClassicWindowTests
                 return state + ", told: " + string.Join(" ", _events.Where(e => e.StartsWith(name + " ")).Select(e => Meaning(e[(name.Length + 1)..])));
         }
 
-        private static bool IsCombo(string name) => name.Contains("combo") || name.Contains("list");
+        public static bool IsCombo(string name) => name.Contains("combo") || name.Contains("list");
 
         private static string Meaning(string code) => code switch
         {
