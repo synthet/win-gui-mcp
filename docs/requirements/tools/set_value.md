@@ -6,18 +6,19 @@ Schema: [tools.md#set_value](../../tools.md#set_value).
 
 ---
 
-### TR-P1-TOOL-SetValue-001 - ValuePattern only
+### TR-P1-TOOL-SetValue-001 - ValuePattern
 
 **Priority:** Must  
 **Depends on:** TR-P1-MOD-PatternExecutor-003  
 **Spec refs:** [tools.md#set_value](../../tools.md#set_value)
 
-**Requirement:** Tool SHALL set value via UIA ValuePattern.SetValue for `ref` and `value`. No SendInput fallback in Phase 1.
+**Requirement:** Tool SHALL set value via UIA ValuePattern.SetValue for `ref` and `value`. No SendInput fallback in Phase 1. For classic drop-down lists, combo boxes and multi-line text fields it sends the messages of a user's change instead, so that the application notices.
 
 **Acceptance criteria:**
 - [ ] Success returns `{ ok: true }`.
 - [ ] Missing ValuePattern → `PatternNotSupported`.
 - [ ] A classic drop-down list that takes no item, or another one, → `InvalidArgument`.
+- [ ] The application gets the change notification of a classic list, combo box or multi-line field.
 
 **Verification:** `(manual)` Text boxes of the WinForms and WPF samples. Not the Save dialog of Notepad: it ignores a name that was set.
 

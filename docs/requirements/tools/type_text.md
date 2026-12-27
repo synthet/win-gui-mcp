@@ -12,7 +12,7 @@ Schema: [tools.md#type_text](../../tools.md#type_text).
 **Depends on:** TR-P1-MOD-PatternExecutor-003, TR-P1-MOD-InputSimulator-003  
 **Spec refs:** [tools.md#type_text](../../tools.md#type_text)
 
-**Requirement:** Tool SHALL use ValuePattern.SetValue when the `ref` element supports a writable ValuePattern (`method` `auto` or `pattern`), replacing the value unless `append: true`. Otherwise SendInput Unicode keystrokes, sent only after keyboard focus is confirmed on the `ref` element or a descendant; if it is not keyboard-focusable or focus cannot be confirmed, fail with `FocusFailed` and send nothing (`wgui-q1qxw`). With `handle` and no `ref`, the window is checked for protection, then focused and verified, before anything is typed (`wgui-vikzx`). Report `method: ValuePattern` or SendInput equivalent; keyboard results include `target`.
+**Requirement:** Tool SHALL use ValuePattern.SetValue when the `ref` element supports a writable ValuePattern (`method` `auto` or `pattern`), replacing the value unless `append: true`. Otherwise SendInput Unicode keystrokes, sent only after keyboard focus is confirmed on the `ref` element or a descendant; if it is not keyboard-focusable or focus cannot be confirmed, fail with `FocusFailed` and send nothing (`wgui-q1qxw`). With `handle` and no `ref`, the window is checked for protection, then focused and verified, before anything is typed (`wgui-vikzx`). For classic drop-down lists, combo boxes and multi-line text fields, window messages take the place of ValuePattern.SetValue ([tools.md](../../tools.md#set_value)). Report `method: ValuePattern`, `WindowMessage` or SendInput equivalent; keyboard results include `target`.
 
 **Acceptance criteria:**
 - [ ] Optional `ref` focuses element via UIA SetFocus first.

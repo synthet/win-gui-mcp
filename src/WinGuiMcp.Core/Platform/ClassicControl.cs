@@ -1,0 +1,238 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using FlaUI.Core.AutomationElements;
+using WinGuiMcp.Common;
+
+namespace WinGuiMcp.Platform;
+
+/// <summary>
+/// Writes to a drop-down list, a combo box or a multi-line text field of Windows itself, also inside Windows Forms. The
+/// ValuePattern changes what these show, but the application is not told and may go on with the old value. This sends the
+/// messages of a user's choice or of typing instead. No keyboard messages, and nothing for any other control.
+/// </summary>
+internal sealed class ClassicControl
+{
+    /// <summary>The time for all messages together. After a dialog has used it up, each further one still gets a little.</summary>
+    private const int BudgetMs = 5000, LeastMs = 1000;
+    private const int MaxCompareMs = 2000;
+    private const int GwlStyle = -16, GwlId = -12;
+    private const uint GaParent = 1;
+
+    private readonly nint _window;
+    private readonly bool _forms;
+    private readonly string _text;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private nint _edit;
+    private bool _editable, _takesText;
+
+    private ClassicControl(nint window, bool forms, string text) => (_window, _forms, _text) = (window, forms, text);
+
+    /// <summary>
+    /// Null for every control that is not one of these, or that this way does not suit. Changes nothing. Focus the control
+    /// first: some applications fill a list only then.
+    /// </summary>
+    /// <exception cref="ToolException">The list has no such item.</exception>
+    /// <exception cref="TimeoutException">The application does not answer.</exception>
+    public static ClassicControl? For(AutomationElement element, string text)
+    {
+        var window = element.Properties.NativeWindowHandle.ValueOrDefault;
+        if (window == 0)
+            return null;
+        // The text field inside a combo box belongs to the box: the application hears only from the box.
+        var parent = NativeMethods.GetAncestor(window, GaParent);
+        if (IsClass(window, "EDIT", out _) && IsClass(parent, "COMBOBOX", out _))
+            window = parent;
+        if (!NativeMethods.IsWindowEnabled(window) || !NativeMethods.IsWindowEnabled(NativeMethods.GetAncestor(window, NativeMethods.GA_ROOT)))
+            return null; // messages would reach it all the same
+
+        if (IsClass(window, "COMBOBOX", out var forms))
+            return new ClassicControl(window, forms, text) is var box && box.IsUsableList() ? box : null;
+        if (IsClass(window, "EDIT", out forms))
+            return new ClassicControl(window, forms, WithWindowsLineBreaks(text)) is var field && field.IsUsableField() ? field : null;
+        return null;
+    }
+
+    /// <exception cref="ToolException">The control did not take the change. Something else may have changed.</exception>
+    /// <exception cref="TimeoutException">The application stopped answering, and may have got the change.</exception>
+    public void Write()
+    {
+        _clock.Restart();
+        try
+        {
+            if (_edit == _window)
+                ReplaceText();
+            else
+                Choose();
+        }
+        catch (Win32Exception ex)
+        {
+            throw NotTaken(ErrorCodes.InvalidState, $"The control did not take the change (error {ex.NativeErrorCode}).");
+        }
+    }
+
+    private void Choose()
+    {
+        // An open list puts the old choice back when it closes.
+        if (Send(_window, CB_GETDROPPEDSTATE, 0, 0) != 0)
+            Act(_window, CB_SHOWDROPDOWN, 0, 0);
+        // Each of these steps can make the application change the items, so the number of an item holds only until the next one.
+        var item = FindItem();
+        if (_takesText && (item < 0 || _forms)) // without it, Windows Forms raises no TextChanged for a listed item
+        {
+            ReplaceText();
+            item = item < 0 ? item : FindItem();
+            if (item < 0)
+                return; // the text is there
+        }
+        if (item < 0)
+            throw NotTaken(ErrorCodes.InvalidArgument, "The application changed the list meanwhile, and it no longer has an item with this name.");
+
+        UiaCall.ThrowIfAbandoned();
+        if (Send(_window, CB_SETCURSEL, item, 0) != item)
+            throw NotTaken(ErrorCodes.InvalidState, "The list did not take the item.");
+        try
+        {
+            Notify(_window, CBN_SELENDOK);
+            Notify(_window, CBN_SELCHANGE);
+        }
+        catch (Win32Exception) when (!NativeMethods.IsWindow(_window))
+        {
+            // The application has closed it because of the choice.
+        }
+    }
+
+    private static ToolException NotTaken(string code, string message) => new ToolException(code, message + " Look at the window before you repeat it.").AfterActing();
+
+    /// <summary>False when the box cannot be used this way: its items have no text, or its field does not take this text.</summary>
+    private bool IsUsableList()
+    {
+        var style = NativeMethods.GetWindowLongW(_window, GwlStyle);
+        if ((style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE)) != 0 && (style & CBS_HASSTRINGS) == 0)
+            return false;
+        _editable = (style & CBS_TYPE) != CBS_DROPDOWNLIST;
+        var found = FindItem() >= 0;
+        if (!_editable)
+            return found ? true : throw new ToolException(ErrorCodes.InvalidArgument,
+                "The list has no item with this name. Nothing was changed. Expand it and take a snapshot to see its items.");
+        _edit = NativeMethods.FindWindowExW(_window, 0, "Edit", null);
+        _takesText = _edit != 0 && TakesText();
+        return _takesText || (found && !_forms);
+    }
+
+    private bool IsUsableField()
+    {
+        _edit = _window;
+        // A single-line field tells the application by itself.
+        return (NativeMethods.GetWindowLongW(_window, GwlStyle) & ES_MULTILINE) != 0 && TakesText();
+    }
+
+    /// <summary>Not for read-only fields and passwords. Text over the limit would be cut off without an error.</summary>
+    private bool TakesText() =>
+        (NativeMethods.GetWindowLongW(_edit, GwlStyle) & (ES_READONLY | ES_PASSWORD)) == 0
+        && Send(_edit, EM_GETLIMITTEXT, 0, 0) is var limit && (limit < 0 || _text.Length <= limit); // negative: no limit
+
+    /// <summary>
+    /// The number of the first item with this name, or -1. Upper and lower case do not matter, nor do spaces around the name,
+    /// because UI Automation can show it without them. Windows itself does not find an empty name.
+    /// </summary>
+    private unsafe int FindItem()
+    {
+        fixed (char* text = _text)
+            if ((int)Send(_window, CB_FINDSTRINGEXACT, -1, (nint)text) is >= 0 and var exact)
+                return exact;
+        var name = _text.Trim();
+        if (_editable && name.Length == 0)
+            return -1; // empties the field
+        var count = (int)Send(_window, CB_GETCOUNT, 0, 0);
+        var clock = Stopwatch.StartNew();
+        for (var item = 0; item < count; item++)
+        {
+            if (string.Equals(ItemText(item)?.Trim(), name, StringComparison.InvariantCultureIgnoreCase))
+                return item;
+            // Thousands of items in a busy application. A box with a text field takes the name as text.
+            if (clock.ElapsedMilliseconds > MaxCompareMs)
+                return _editable ? -1 : throw new TimeoutException("The application did not name the items of its list in time.");
+        }
+        return -1;
+    }
+
+    private unsafe string? ItemText(int item)
+    {
+        var length = (int)Send(_window, CB_GETLBTEXTLEN, item, 0);
+        if (length is < 0 or > 10_000)
+            return null;
+        var buffer = new char[length + 100]; // the list can change in between
+        fixed (char* text = buffer)
+            length = (int)Send(_window, CB_GETLBTEXT, item, (nint)text);
+        return length < 0 ? null : new string(buffer, 0, Math.Min(length, buffer.Length));
+    }
+
+    /// <summary>Replaces all text, as typing over it does.</summary>
+    private unsafe void ReplaceText()
+    {
+        var style = NativeMethods.GetWindowLongW(_edit, GwlStyle);
+        fixed (char* text = _text)
+        {
+            if ((style & ((style & ES_MULTILINE) != 0 ? ES_AUTOVSCROLL : ES_AUTOHSCROLL)) != 0)
+            {
+                Act(_edit, EM_SETSEL, 0, -1);
+                Act(_edit, EM_REPLACESEL, 1, (nint)text);
+                return;
+            }
+            // A field that does not scroll takes only what a user could type: what fits into it. This has no such limit.
+            Act(_edit, WM_SETTEXT, 0, (nint)text);
+        }
+        Act(_edit, EM_SETMODIFY, 1, 0);
+        Notify(_edit, EN_CHANGE);
+    }
+
+    /// <summary>Tells the window around the control what has happened to the control.</summary>
+    private void Notify(nint control, int code) =>
+        Act(NativeMethods.GetAncestor(control, GaParent), WM_COMMAND, (code << 16) | (NativeMethods.GetWindowLongW(control, GwlId) & 0xFFFF), control);
+
+    /// <summary>
+    /// Changes something. An application that does not return from it, but answers, has got it: it shows a dialog, for example.
+    /// </summary>
+    private nint Act(nint window, uint message, nint wParam, nint lParam)
+    {
+        UiaCall.ThrowIfAbandoned();
+        try
+        {
+            return Send(window, message, wParam, lParam);
+        }
+        catch (TimeoutException) when (NativeMethods.SendMessageTimeoutW(_window, NativeMethods.WM_NULL, 0, 0, 0, 500, out _) != 0)
+        {
+            return 0;
+        }
+    }
+
+    private nint Send(nint window, uint message, nint wParam, nint lParam)
+    {
+        var left = Math.Max(BudgetMs - _clock.ElapsedMilliseconds, LeastMs);
+        if (NativeMethods.SendMessageTimeoutW(window, message, wParam, lParam, SMTO_ABORTIFHUNG, (uint)left, out var result) != 0)
+            return result;
+        var error = Marshal.GetLastPInvokeError();
+        if (error is 0 or ErrorTimeout)
+            throw new TimeoutException("The application did not answer in time.");
+        throw new Win32Exception(error);
+    }
+
+    private static bool IsClass(nint window, string type, out bool forms)
+    {
+        Span<char> buffer = stackalloc char[256];
+        var name = window == 0 ? "" : new string(buffer[..NativeMethods.GetClassNameW(window, buffer, buffer.Length)]);
+        forms = name.StartsWith("WindowsForms", StringComparison.OrdinalIgnoreCase) && name.Contains($".{type}.", StringComparison.OrdinalIgnoreCase);
+        return forms || name.Equals(type, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A multi-line field shows a line break only for both characters.</summary>
+    internal static string WithWindowsLineBreaks(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+
+    private const int CBS_TYPE = 3, CBS_DROPDOWNLIST = 3, CBS_OWNERDRAWFIXED = 0x10, CBS_OWNERDRAWVARIABLE = 0x20, CBS_HASSTRINGS = 0x200;
+    private const int ES_MULTILINE = 0x4, ES_PASSWORD = 0x20, ES_AUTOVSCROLL = 0x40, ES_AUTOHSCROLL = 0x80, ES_READONLY = 0x800, EN_CHANGE = 0x300;
+    private const uint WM_SETTEXT = 0xC, EM_SETSEL = 0xB1, EM_SETMODIFY = 0xB9, EM_REPLACESEL = 0xC2, EM_GETLIMITTEXT = 0xD5, WM_COMMAND = 0x111;
+    private const uint CB_GETCOUNT = 0x146, CB_GETLBTEXT = 0x148, CB_GETLBTEXTLEN = 0x149, CB_SETCURSEL = 0x14E, CB_SHOWDROPDOWN = 0x14F, CB_GETDROPPEDSTATE = 0x157, CB_FINDSTRINGEXACT = 0x158;
+    private const int CBN_SELCHANGE = 1, CBN_SELENDOK = 9, ErrorTimeout = 1460;
+    private const uint SMTO_ABORTIFHUNG = 2;
+}
