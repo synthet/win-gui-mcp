@@ -25,10 +25,23 @@ public static partial class WindowOwnership
 
     /// <summary>
     /// The window with a fitting title that a menu, a drop-down list or a tooltip belongs to; 0 for any other window, and when
-    /// there is none.
+    /// there is none. The visible window that owns it decides, through the menus in between. Many menus have no owner or a
+    /// hidden one: for them any window of the application with a fitting title is enough.
     /// </summary>
     internal static nint WindowOfPopup(nint popup, Func<string, bool> titleFits)
     {
+        var owner = NativeMethods.GetWindow(popup, NativeMethods.GW_OWNER);
+        for (var depth = 0; owner != 0 && depth < 16; owner = NativeMethods.GetWindow(owner, NativeMethods.GW_OWNER), depth++)
+        {
+            if (!NativeMethods.IsWindowVisible(owner))
+                continue;
+            var title = WindowEnumerator.GetWindowTitle(owner);
+            if (title.Length > 0)
+                return titleFits(title) && RelatedWindows.IsPopupOf(popup, owner) ? owner : 0;
+            if ((NativeMethods.GetWindowLongW(owner, NativeMethods.GWL_STYLE) & NativeMethods.WS_CAPTION) == NativeMethods.WS_CAPTION)
+                return 0; // a dialog without a title, which does not fit either
+        }
+
         var visible = new List<nint>();
         NativeMethods.EnumWindows((window, _) =>
         {
@@ -36,7 +49,7 @@ public static partial class WindowOwnership
                 visible.Add(window);
             return true;
         }, 0);
-        return visible.FirstOrDefault(window => WindowEnumerator.GetWindowTitle(window) is { Length: > 0 } title && titleFits(title) && RelatedWindows.IsPopupOf(popup, window));
+        return visible.FirstOrDefault(window => RelatedWindows.IsPopupOf(popup, window) && WindowEnumerator.GetWindowTitle(window) is { Length: > 0 } title && titleFits(title));
     }
 
     public static WindowOwner Describe(nint hwnd)
@@ -140,7 +153,7 @@ public static class TargetGuard
         if (owner.Title.Length == 0)
             throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
                 $"{step}: window {owner.Hwnd} ('{owner.ProcessName}') has no title to compare with target.titlePattern /{pattern}/, and it is not a menu or list of a window that matches. " +
-                $"If the scenario means this application, name it instead: target: {{ processes: [{owner.ProcessName}] }}.");
+                $"If the scenario means this application, name it instead: target: {{ processes: [{(owner.ProcessName.Length > 0 ? owner.ProcessName : "app.exe")}] }}.");
         if (!Regex.IsMatch(owner.Title, pattern, RegexOptions.IgnoreCase))
             throw new ScenarioException(ScenarioErrorCodes.TargetNotAllowed,
                 $"{step}: window title '{owner.Title}' does not match target.titlePattern /{pattern}/.");
