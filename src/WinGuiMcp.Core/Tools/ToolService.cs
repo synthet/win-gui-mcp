@@ -77,14 +77,20 @@ public sealed class ToolService
     }
 
     /// <summary>
-    /// As <see cref="GuardTarget"/>, and for protection also the window that the element is really in: a snapshot can hold
-    /// elements of another window, which its own window owns or contains.
+    /// As <see cref="GuardTarget"/>, and also for the window that the element is really in: a snapshot can hold elements of
+    /// another window, which its own window owns or contains.
     /// </summary>
     private void GuardRef(RefEntry entry, bool allowSelf, string tool)
     {
         GuardTarget(entry.Hwnd, allowSelf, tool);
-        if (!allowSelf && _protectedWindows.Any) // the question goes to the application
-            CheckProtection(_patternExecutor.HandleOf(entry.Element), allowSelf, tool);
+        var protects = !allowSelf && _protectedWindows.Any;
+        if (!protects && _checkTarget is null)
+            return; // the question goes to the application
+        var window = _patternExecutor.HandleOf(entry.Element);
+        if (protects)
+            CheckProtection(window, allowSelf, tool);
+        if (window != 0) // 0: the application does not tell
+            _checkTarget?.Invoke(window);
     }
 
     /// <summary>
