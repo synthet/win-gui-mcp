@@ -92,6 +92,22 @@ public sealed class InputReceiverCheckTests
             (error.Code, (int)error.Details!["sentCount"]!, (bool)error.Details["outcomeUnknown"]!, _sent, _checks));
     }
 
+    /// <summary>The first click can open or close a window at that place.</summary>
+    [Fact]
+    public void ASecondClick_IsNotSentIntoAProtectedWindowThatCameUp()
+    {
+        var clicked = false;
+        var input = new InputSimulator(events => { _sent++; clicked = _sent == 3 /* move, down, up */; return (uint)events.Length; })
+        {
+            WindowUnder = (_, _) => clicked ? Protected : Open, Foreground = () => Open, Pause = () => { }
+        };
+
+        var error = Assert.Throws<ToolException>(() => InputSimulator.WithCheck(Check, () => { input.ClickAt(1, 1, "left", 2); return 0; })).Error;
+
+        Assert.Equal((ErrorCodes.TargetNotAllowed, true), (error.Code, (bool)error.Details!["outcomeUnknown"]!));
+        Assert.Equal(3, _sent);
+    }
+
     [Fact]
     public void WithoutAFocusedWindow_TheOneInFrontCounts() =>
         Assert.Equal(Open, new InputSimulator(events => (uint)events.Length) { Foreground = () => Open }.KeyReceiver());

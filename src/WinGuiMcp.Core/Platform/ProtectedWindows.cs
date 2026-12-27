@@ -69,17 +69,28 @@ public sealed class ProtectedWindows
         };
     }
 
-    /// <summary>Process names that own a visible top-level window now.</summary>
-    private static HashSet<string> OpenProcessNames()
+    /// <summary>Process names that have a visible window now, also one inside a window of another application.</summary>
+    internal static HashSet<string> OpenProcessNames()
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<uint>();
         NativeMethods.EnumWindows((hWnd, _) =>
         {
             if (NativeMethods.IsWindowVisible(hWnd))
-                names.Add(ProcessNameOf(hWnd));
+            {
+                Add(hWnd);
+                NativeMethods.EnumChildWindows(hWnd, (child, _) => { Add(child); return true; }, IntPtr.Zero);
+            }
             return true;
         }, IntPtr.Zero);
         return names;
+
+        void Add(nint window)
+        {
+            NativeMethods.GetWindowThreadProcessId(window, out var process);
+            if (NativeMethods.IsWindowVisible(window) && seen.Add(process))
+                names.Add(ProcessNameOf(window));
+        }
     }
 
     /// <summary>
