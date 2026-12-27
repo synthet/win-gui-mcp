@@ -88,8 +88,10 @@ public sealed class ProtectedWindows
         void Add(nint window)
         {
             NativeMethods.GetWindowThreadProcessId(window, out var process);
-            if (NativeMethods.IsWindowVisible(window) && seen.Add(process))
-                names.Add(ProcessNameOf(window));
+            if (!NativeMethods.IsWindowVisible(window) || seen.Contains(process) || ProcessNameOf(window) is not { Length: > 0 } name)
+                return; // without a name the window has just closed, and the process may have another one
+            seen.Add(process);
+            names.Add(name);
         }
     }
 
