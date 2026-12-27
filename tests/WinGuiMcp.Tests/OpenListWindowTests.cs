@@ -53,6 +53,8 @@ public sealed class OpenListWindowTests
         using var other = new ClassicApp("powershell.exe", OtherTitle);
         using var app = new ClassicApp("powershell.exe");
         var tools = Tools(new ProtectedWindows(new Dictionary<nint, string> { [other.Window] = ProtectedWindows.ReasonConfigured }, [], root: h => h, processName: _ => ""));
+        other.Open("raw list"); // chooses "alpha"
+        other.Close("raw list");
         app.Open("raw list");
 
         var snapshot = tools.Snapshot((int)app.Window, "window", "control", includeOffscreen: true);
