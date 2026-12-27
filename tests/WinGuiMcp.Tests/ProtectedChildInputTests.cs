@@ -100,7 +100,10 @@ public sealed class ProtectedChildInputTests : IDisposable
 
         Assert.Equal($"{ErrorCodes.TargetNotAllowed}; shows alpha",
             $"{SetValue(Tools(ProtectedWindows.Detect("pwsh")), inner.Window, inner.Controls[List])}; shows {ClassicApp.Shown(inner.Controls[List])}");
-        Assert.Contains("pwsh", ProtectedWindows.OpenProcessNames()); // or the startup warning says that no open window matches
+        Assert.Contains("pwsh", ProtectedWindows.OpenProcessNames());
+        var detected = ProtectedWindows.Detect("pwsh");
+        Assert.DoesNotContain("No open window matches", detected.StartupWarning ?? "");
+        Assert.False(detected.ProtectsNothing);
     }
 
     /// <summary>The field inside a combo box is a window of its own.</summary>
