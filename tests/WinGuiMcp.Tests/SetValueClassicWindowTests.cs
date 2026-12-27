@@ -173,7 +173,7 @@ public sealed class SetValueClassicWindowTests
     /// An application in a process of its own, with controls of Windows itself ("raw") and of Windows Forms. A "combo" also
     /// takes text of your own. It writes down the notifications that its window receives, and the events of Windows Forms.
     /// </summary>
-    private sealed class ClassicApp : IDisposable
+    internal sealed class ClassicApp : IDisposable
     {
         private const string Script = """
             $code = @'
@@ -237,7 +237,7 @@ public sealed class SetValueClassicWindowTests
             '@
             Add-Type -AssemblyName System.Windows.Forms, System.Drawing
             Add-Type -TypeDefinition $code -ReferencedAssemblies REFERENCES
-            $form = New-Object ClassicForm -Property @{ Text = 'WinGuiMcp classic controls'; Width = 480; Height = 540; Left = 100; Top = 60; StartPosition = 'Manual'; TopMost = $true }
+            $form = New-Object ClassicForm -Property @{ Text = 'TITLE'; Width = 480; Height = 540; Left = 100; Top = 60; StartPosition = 'Manual'; TopMost = $true }
             [System.Windows.Forms.Application]::Run($form)
             """;
 
@@ -249,13 +249,13 @@ public sealed class SetValueClassicWindowTests
         public Dictionary<string, nint> Controls { get; } = [];
         public PatternExecutor Executor { get; } = new(new InputSimulator(), new WindowEnumerator());
 
-        public ClassicApp(string host)
+        public ClassicApp(string host, string title = "WinGuiMcp classic controls")
         {
             UiaWarmUp.Once();
             var references = "System.Windows.Forms, System.Drawing" + (host == "pwsh.exe"
                 ? ", System.Windows.Forms.Primitives, System.Drawing.Primitives, System.ComponentModel.Primitives, System.Collections, System.Console, System.Runtime, System.Runtime.InteropServices" : "");
             _process = Process.Start(new ProcessStartInfo(host,
-                ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Script.Replace("REFERENCES", references)))])
+                ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(Script.Replace("REFERENCES", references).Replace("TITLE", title)))])
             {
                 RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true
             })!;
@@ -326,20 +326,33 @@ public sealed class SetValueClassicWindowTests
         public string Pick(string tool, string control, int number)
         {
             var hwnd = Controls[control];
-            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, 0);
-            SendMessageW(hwnd, 0x14F /* CB_SHOWDROPDOWN */, 1, 0);
-            Settle();
-            lock (_told) _told.Clear();
-
-            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
-            Assert.True(GetComboBoxInfo(hwnd, ref info));
-            var item = _automation.FromHandle(info.List).FindAllChildren(c => c.ByControlType(ControlType.ListItem))[number];
+            var item = _automation.FromHandle(Open(control)).FindAllChildren(c => c.ByControlType(ControlType.ListItem))[number];
             var outcome = Outcome(() => tool == "select" ? Executor.Select(Entry(item)) : Executor.Click(Entry(item), "left", 1));
             Settle();
             var open = SendMessageW(hwnd, 0x157 /* CB_GETDROPPEDSTATE */, 0, 0) != 0;
             SendMessageW(hwnd, 0x14F, 0, 0);
             Settle();
             return $"{control}, {tool} {number}: {outcome}; {(open ? "open" : "closed")}; shows {Shown(hwnd)}, number {SendMessageW(hwnd, 0x147 /* CB_GETCURSEL */, 0, 0)}; told {Told(control)}";
+        }
+
+        /// <summary>Opens the list with the first item chosen.</summary>
+        /// <returns>The window of the list.</returns>
+        public nint Open(string control)
+        {
+            var hwnd = Controls[control];
+            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, 0);
+            SendMessageW(hwnd, 0x14F /* CB_SHOWDROPDOWN */, 1, 0);
+            Settle();
+            lock (_told) _told.Clear();
+            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
+            Assert.True(GetComboBoxInfo(hwnd, ref info));
+            return info.List;
+        }
+
+        public void Close(string control)
+        {
+            SendMessageW(Controls[control], 0x14F, 0, 0);
+            Settle();
         }
 
         private static string Outcome(Func<ActionResult> act)
@@ -349,7 +362,7 @@ public sealed class SetValueClassicWindowTests
             catch (Exception ex) { return ex.GetType().Name; }
         }
 
-        private static string Shown(nint control)
+        public static string Shown(nint control)
         {
             var text = new StringBuilder(200);
             GetText(control, 0xD /* WM_GETTEXT */, 200, text);
