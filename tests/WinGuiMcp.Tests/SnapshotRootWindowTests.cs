@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using WinGuiMcp.Action;
 using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
@@ -60,6 +61,51 @@ public sealed class SnapshotRootWindowTests : IDisposable
 
         string BoxIn(SnapshotEnvelope snapshot) => All(snapshot.Tree).Single(n => HandleOf(n, snapshot) == other.Controls[Box]).Ref;
     }
+
+    /// <summary>
+    /// wgui-y1xcw: UI Automation lists a window below the one that owns it, and a child window below its parent. The snapshot of
+    /// the outer window, which nobody protects, then holds elements of the protected one.
+    /// </summary>
+    [BuildServerTheory]
+    [InlineData("owned")]
+    [InlineData("child")]
+    public void AProtectedWindowInsideAnother_IsOutOfReach(string way)
+    {
+        using var inner = new ClassicApp("powershell.exe", "WinGuiMcp inner window");
+        using var outer = new ClassicApp("powershell.exe", "WinGuiMcp outer window");
+        inner.Open(Box); // chooses "alpha"
+        inner.Close(Box);
+        nint asked = inner.Window, protectedWindow = inner.Controls[Box];
+        if (way == "owned")
+        {
+            SetWindowLongPtrW(inner.Window, GwlpHwndParent, outer.Window);
+            Assert.Equal(outer.Window, GetWindow(inner.Window, GwOwner));
+            (asked, protectedWindow) = (outer.Window, inner.Window);
+        }
+        var tools = Tools(ProtectedWindows.Detect(protectedWindow.ToString()));
+
+        string outcome;
+        try
+        {
+            var snapshot = tools.Snapshot((int)asked, "window", "control", includeOffscreen: true);
+            var box = All(snapshot.Tree).SingleOrDefault(n => HandleOf(n, snapshot) == inner.Controls[Box]);
+            if (box is not null)
+                tools.SetValue(box.Ref, "beta", includeSnapshot: false);
+            outcome = box is null ? "not in the snapshot" : "changed it";
+        }
+        catch (ToolException ex) { outcome = ex.Error.Code; }
+
+        Assert.Equal($"{ErrorCodes.TargetNotAllowed}; shows alpha", $"{outcome}; shows {ClassicApp.Shown(inner.Controls[Box])}");
+    }
+
+    private const int GwlpHwndParent = -8;
+    private const uint GwOwner = 4;
+
+    [DllImport("user32.dll")]
+    private static extern nint SetWindowLongPtrW(nint window, int index, nint value);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint relation);
 
     /// <summary>Only the desktop window is no window for the tools: a control with a handle of its own still is one.</summary>
     [BuildServerFact]
