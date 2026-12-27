@@ -27,6 +27,7 @@ public sealed class PatternExecutor
     /// <summary>The element with the keyboard focus. Set by <see cref="Tools.ToolService"/> unless a test has set it; without it typed text is not checked.</summary>
     internal Func<AutomationElement?>? FocusedElement { get; set; }
     internal Action<int> Wait { get; init; } = Thread.Sleep;
+    internal Func<long> NowMs { get; init; } = () => (long)System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
 
     public PatternExecutor(
         InputSimulator inputSimulator,
@@ -490,11 +491,11 @@ public sealed class PatternExecutor
             // The first half of a character such as an emoji may not show on its own.
             if (misses >= maxMisses || spentMs >= budgetMs || char.IsHighSurrogate(ch))
                 return;
-            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var startMs = NowMs();
             for (var waited = 0; ; waited += stepMs)
             {
                 var now = ReadValue(element);
-                var tookMs = Math.Max(waited, clock.ElapsedMilliseconds);
+                var tookMs = Math.Max(waited, NowMs() - startMs);
                 if (now is null)
                 {
                     misses = maxMisses;
@@ -529,7 +530,7 @@ public sealed class PatternExecutor
 
         // A result is final once the field has stopped changing. The limits stay well below the 15 s a call may be silent.
         const int stepMs = 50, unknownQuietMs = 1000, wrongQuietMs = 2000, giveUpMs = 8000;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var startMs = NowMs();
         string? last = null;
         var sawWrongText = false;
         for (int waited = 0, quiet = 0; ; waited += stepMs, quiet += stepMs)
@@ -544,7 +545,7 @@ public sealed class PatternExecutor
             if (result == TypedTextResult.Arrived)
                 return true;
             sawWrongText |= result == TypedTextResult.Mismatch;
-            if (quiet >= (result == TypedTextResult.Unknown ? unknownQuietMs : wrongQuietMs) || waited >= giveUpMs || clock.ElapsedMilliseconds >= giveUpMs)
+            if (quiet >= (result == TypedTextResult.Unknown ? unknownQuietMs : wrongQuietMs) || waited >= giveUpMs || NowMs() - startMs >= giveUpMs)
                 return result == TypedTextResult.Unknown && !sawWrongText ? null : throw WrongText(text, after);
             Wait(stepMs);
         }
