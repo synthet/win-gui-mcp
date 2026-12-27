@@ -39,6 +39,7 @@ Schema: [tools.md#snapshot](../../tools.md#snapshot). Envelope: [data-model.md#s
 **Acceptance criteria:**
 - [ ] `detail: content` includes read-only text useful for verification.
 - [ ] Offscreen nodes excluded unless includeOffscreen true.
+- [x] The root is always in the window of `handle`: a `rootRef` of another window and a focus in another window are refused, and the refs of the window stay valid (`SnapshotRootTests`, `SnapshotRootWindowTests`).
 
 **Verification:** `(manual)` Notepad content vs control snapshots.
 

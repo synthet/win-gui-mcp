@@ -57,7 +57,7 @@ public sealed class SnapshotRootWindowTests : IDisposable
         Assert.Equal($"{refusal}; shows alpha", $"{outcome}; shows {ClassicApp.Shown(other.Controls[Box])}");
     }
 
-    /// <summary>The list of an open box is a window of its own, but belongs to the window of the box.</summary>
+    /// <summary>The list of an open box is a window of its own, but the focus stays on the box.</summary>
     [BuildServerTheory]
     [InlineData("powershell.exe")]
     [InlineData("pwsh.exe")]
@@ -67,22 +67,21 @@ public sealed class SnapshotRootWindowTests : IDisposable
         var tools = Tools(ProtectedWindows.None);
         Focus(app);
 
-        var closed = Root();
-        app.Open(Box);
-        var open = Root();
+        var closed = Focused();
+        app.Open(Box); // chooses "alpha"
+        var open = Focused();
         tools.PressKey("Down", handle: null);
-        Thread.Sleep(500);
-        var moved = Root();
+        var moved = SpinWait.SpinUntil(() => ClassicApp.Shown(app.Controls[Box]) == "beta", TimeSpan.FromSeconds(5));
+        var afterwards = Focused();
         app.Close(Box);
 
-        Assert.Equal("ComboBox in the window; ComboBox in the window; ListItem in the list", $"{closed}; {open}; {moved}");
+        Assert.True(moved, "The key did not reach the list.");
+        Assert.Equal((app.Controls[Box], app.Controls[Box], app.Controls[Box]), (closed, open, afterwards));
 
-        string Root()
+        nint Focused()
         {
-            var focused = _snapshots.Automation.FocusedElement();
-            var place = PatternExecutor.ContainingWindow(focused!) is var window && window == app.Window ? "the window" : window == ClassicControl.OpenListOf(app.Controls[Box]) ? "the list" : window.ToString();
-            try { return $"{tools.Snapshot((int)app.Window, "focused-control", "control", includeOffscreen: true).Tree.Role} in {place}"; }
-            catch (ToolException ex) { return $"{ex.Error.Code} in {place}"; }
+            var snapshot = tools.Snapshot((int)app.Window, "focused-control", "control", includeOffscreen: true);
+            return HandleOf(snapshot.Tree, snapshot);
         }
     }
 
