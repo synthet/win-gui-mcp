@@ -264,6 +264,7 @@ internal static partial class NativeMethods
     [LibraryImport("dwmapi.dll")]
     public static partial int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
+    public const uint GA_PARENT = 1;
     public const uint GA_ROOT = 2;
 
     [LibraryImport("user32.dll")]

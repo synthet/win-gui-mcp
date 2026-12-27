@@ -104,15 +104,15 @@ Landscape survey ([research/deep-research-report.md](research/deep-research-repo
 
 | Tool | Common codes |
 |------|----------------|
-| `snapshot` | `WindowGone`, `Timeout`, `CaptureFailed`, `UIPIBlocked`; with `rootRef` also `ElementNotFound` and `InvalidArgument`; with `scope: "focused-control"` also `FocusFailed` |
-| `find_element` | `ElementNotFound`, `Ambiguous`, `WindowGone`, `Timeout` |
+| `snapshot` | `WindowGone`, `InvalidArgument` (`handle` is `0` or the desktop window, or `rootRef` is of another window), `Timeout`, `CaptureFailed`, `UIPIBlocked`; with `rootRef` also `ElementNotFound`; with `scope: "focused-control"` also `FocusFailed` |
+| `find_element` | `ElementNotFound`, `Ambiguous`, `WindowGone`, `InvalidArgument` (`handle` as for `snapshot`, unknown `by` or `match`), `Timeout` |
 | `get_properties` | `ElementNotFound` |
 | `get_text` | `ElementNotFound`, `InvalidArgument` (`start` or `limit`), `Timeout`, `InvalidState` |
 | `click`, `type_text`, `set_value` | `ElementNotFound`, `PatternNotSupported`, `ElementNotEnabled`, `InvalidState`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`, `Timeout`; `type_text` also `TextMismatch`; `click`, `set_value` and `type_text` with a `ref` also `InvalidArgument` (classic drop-down lists); `InternalError` with `outcomeUnknown` when the application answered with another error; `click` and `type_text` with `handle` also `WindowGone`, `InvalidArgument`; `WindowGone` also with `includeSnapshot` when the action closed the window |
 | `expand`, `collapse`, `toggle`, `select` | `ElementNotFound`, `PatternNotSupported`, `InvalidState`, `Timeout`, `TargetNotAllowed`; `InternalError` with `outcomeUnknown` as for `click`; `select` also `ElementNotEnabled` and `InvalidArgument` (classic drop-down lists) |
 | `scroll`, `drag` | `ElementNotFound`, `InvalidArgument`, `VisibilityMismatch`, `UIPIBlocked`, `FocusFailed`, `TargetNotAllowed`, `Timeout`, `InternalError`; with `handle`, or with `includeSnapshot` when the action closed the window, also `WindowGone` |
 | `hotkey`, `press_key` | `InvalidArgument`, `WindowGone`, `FocusFailed` (`details.sentCount` once sending has started), `UIPIBlocked`, `TargetNotAllowed`, `InternalError`; `Timeout` as for `focus_window` |
-| `focus_window` | `WindowGone`, `FocusFailed`, `UIPIBlocked`, `Timeout` when the window does not respond |
+| `focus_window` | `WindowGone`, `InvalidArgument` (`handle` as for `snapshot`), `FocusFailed`, `UIPIBlocked`, `Timeout` when the window does not respond |
 | `launch_app` | `LaunchFailed`, `Timeout` |
 | `wait_for` | `Timeout`, `WindowGone`, `InvalidArgument`, `CaptureFailed` (`region-*`) |
 | `screenshot` | `WindowGone`, `CaptureFailed`, `InvalidArgument` (partial region, or a region value or `handle` that is not a number; `outputPath` outside the capture root or not `.png`) |
