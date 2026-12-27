@@ -68,7 +68,6 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
     public async Task<StepResult> ExecuteAsync(StepInvocation step, CancellationToken ct)
     {
         var descriptor = Describe(step.Name)!;
-        var refused = false;
         var passed = new HashSet<nint>();
         try
         {
@@ -84,7 +83,9 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         }
         catch (ToolException ex)
         {
-            return StepResult.Failure(ex.Error.Code, ex.Error.Message, ex.Error.Details is null ? null : JsonNode.Parse(ToolResponse.Serialize(ex.Error.Details)), guard: refused);
+            // From the check of the target or of protected windows: another try would meet the same window.
+            return StepResult.Failure(ex.Error.Code, ex.Error.Message, ex.Error.Details is null ? null : JsonNode.Parse(ToolResponse.Serialize(ex.Error.Details)),
+                guard: ex.Error.Code == ErrorCodes.TargetNotAllowed);
         }
         catch (ScenarioException ex)
         {
@@ -100,16 +101,16 @@ public sealed class WinGuiToolStepProvider : IScenarioStepProvider
         {
             if (passed.Contains(window))
                 return; // the first press may have changed its title
-            var root = TopLevel(window);
+            var checkedWindow = WindowOwnership.BoxOrSelf(window);
+            var root = TopLevel(checkedWindow);
             try
             {
-                var owner = OwnerOf(window);
-                TargetGuard.EnsureWindowAllowed(step.Target, owner, root == window ? owner : OwnerOf(root), step.Name);
+                var owner = OwnerOf(checkedWindow);
+                TargetGuard.EnsureWindowAllowed(step.Target, owner, root == checkedWindow ? owner : OwnerOf(root), step.Name);
                 passed.Add(window);
             }
             catch (ScenarioException ex)
             {
-                refused = true;
                 throw new ToolException(ex.Code, ex.Message, new Dictionary<string, object?> { ["handle"] = (int)window });
             }
         }

@@ -25,7 +25,7 @@ public sealed class ScenarioTargetAtInputTests
     {
         var windows = new WindowEnumerator();
         var session = new SnapshotSession(new SystemClock());
-        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { Foreground = atInput };
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { Foreground = atInput, WindowUnder = (_, _) => atInput() };
         using var dispatcher = new UiaDispatcher();
         var tools = new ToolService(session, windows, new UiaSnapshotBuilder(), new PatternExecutor(input, windows) { FocusedElement = () => null }, input, new WindowCapture(), dispatcher)
         {
