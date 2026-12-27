@@ -1,6 +1,10 @@
 using WinGuiMcp.Action;
+using WinGuiMcp.Capture;
 using WinGuiMcp.Common;
+using WinGuiMcp.Perception;
 using WinGuiMcp.Platform;
+using WinGuiMcp.Session;
+using WinGuiMcp.Tools;
 
 namespace WinGuiMcp.Tests;
 
@@ -106,6 +110,44 @@ public sealed class InputReceiverCheckTests
 
         Assert.Equal((ErrorCodes.TargetNotAllowed, true), (error.Code, (bool)error.Details!["outcomeUnknown"]!));
         Assert.Equal(3, _sent);
+    }
+
+    /// <summary>The same at a point and through the tool, which has to ask for the check.</summary>
+    [Theory]
+    [InlineData(1, false, "ok, 3 sent")]
+    [InlineData(2, false, "TargetNotAllowed, 3 sent, outcomeUnknown: True")]
+    [InlineData(3, false, "TargetNotAllowed, 3 sent, outcomeUnknown: True")]
+    [InlineData(2, true, "ok, 5 sent")]
+    public void AClickAtAPoint_LooksBeforeEveryClick(int clickCount, bool allowSelf, string expected)
+    {
+        nint Under(int x, int y) => _sent < 3 /* move, down, up */ ? Open : Protected;
+        var windows = new WindowEnumerator();
+        var input = new InputSimulator(events => { _sent++; return (uint)events.Length; }) { WindowUnder = Under, Foreground = () => Open, Pause = () => { } };
+        var tools = new ToolService(new SnapshotSession(new SystemClock()), windows, new UiaSnapshotBuilder(),
+            new PatternExecutor(input, windows) { TopWindowAt = (_, _) => 0 }, input, new WindowCapture(),
+            protectedWindows: new ProtectedWindows(new Dictionary<nint, string> { [Protected] = ProtectedWindows.ReasonHostWindow }, [], h => h, _ => ""))
+        {
+            WindowUnder = Under,
+            Foreground = () => Open,
+            Effects = new ActionEffects
+            {
+                Look = () => new DesktopView([Open], Open),
+                Describe = all => all.Distinct().ToDictionary(w => w, w => new EffectWindow((int)w, "", "app")),
+                CheckDesktop = () => { }
+            }
+        };
+
+        string result;
+        try
+        {
+            tools.Click(null, 5, 5, "left", clickCount, includeSnapshot: false, allowSelf);
+            result = $"ok, {_sent} sent";
+        }
+        catch (ToolException ex)
+        {
+            result = $"{ex.Error.Code}, {_sent} sent, outcomeUnknown: {ex.Error.Details?.GetValueOrDefault("outcomeUnknown")}";
+        }
+        Assert.Equal(expected, result);
     }
 
     [Fact]

@@ -95,6 +95,21 @@ public sealed class ScenarioTargetAtInputTests
         Assert.Equal(1, (int)result.Output!["sentCount"]!);
     }
 
+    /// <summary>The first click of a double click can bring another window up at that point.</summary>
+    [Theory]
+    [InlineData("allowed.exe", "sent 5, ")]
+    [InlineData("other.exe", "sent 3, TargetNotAllowed")]
+    [InlineData("regedit.exe", "sent 3, TargetNotAllowed")]
+    public async Task AWindowThatComesUpBetweenTwoClicks_IsCheckedToo(string process, string expected)
+    {
+        var result = await Run("click", """{"x":5,"y":5,"clickCount":2}""", () => _sent < 3 /* move, down, up */ ? Allowed : Other,
+            window => Owner(window, window == Allowed ? "allowed.exe" : process));
+
+        Assert.Equal(expected, $"sent {_sent}, {result.ErrorCode}");
+        Assert.Equal(!result.Ok, result.GuardViolation);
+        Assert.Equal(!result.Ok, result.OutcomeUnknown);
+    }
+
     /// <summary>A window can lie inside one of another process. One of the two must be allowed, and neither may be restricted.</summary>
     [Theory]
     [InlineData("allowed.exe", "other.exe", true)]

@@ -574,7 +574,7 @@ public sealed class ToolService
         _session.EnsureNotExpired();
         var before = Effects.Start();
         CheckPointerHandle(handle, allowSelf, "click");
-        ActionResult result;
+        ActionResult result = null!;
         nint window = 0;
 
         if (!string.IsNullOrEmpty(refValue))
@@ -595,9 +595,12 @@ public sealed class ToolService
                 () =>
                 {
                     Indicate(pointX.Value, pointY.Value);
-                    _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
+                    result = WithInputGuard(allowSelf, "click", () =>
+                    {
+                        _inputSimulator.ClickAt(pointX.Value, pointY.Value, button, clickCount);
+                        return new ActionResult { Method = "SendInput" };
+                    });
                 });
-            result = new ActionResult { Method = "SendInput" };
             window = handle ?? window;
         }
         else
