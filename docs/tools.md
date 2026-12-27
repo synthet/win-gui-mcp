@@ -621,6 +621,11 @@ Sets control value directly via UIA ValuePattern.
 
 **Execution:** `ValuePattern.SetValue`; when the element does not have it or it fails, `RangeValuePattern.SetValue` with the value as a number. Errors: `PatternNotSupported`, `InvalidState` when the application refused, and `InternalError` with `outcomeUnknown: true` when it failed in another way and the value may be set.
 
+**Classic controls** (Win32 and Windows Forms):
+
+- **Drop-down lists** take the first item whose name begins with `value`, in the order of the list. The server reads the list afterwards, ignoring upper and lower case. `InvalidArgument`: no item was taken and nothing changed. `InvalidArgument` with `outcomeUnknown: true`: another item was taken, for example "item 10" for "item 1".
+- **The application may not notice the change.** Windows does not tell it when `set_value`, or `type_text` with a `ref` and without `method: "keyboard"`, changes a multi-line text field, a drop-down list or a combo box. The control shows the new value, but the application may go on with the old one. Single-line text fields are not affected. When it matters, use the keyboard: `type_text` with `method: "keyboard"` for text, `press_key` with the arrow keys for a list.
+
 ---
 
 ### `hotkey`

@@ -17,6 +17,7 @@ Schema: [tools.md#set_value](../../tools.md#set_value).
 **Acceptance criteria:**
 - [ ] Success returns `{ ok: true }`.
 - [ ] Missing ValuePattern → `PatternNotSupported`.
+- [ ] A classic drop-down list that takes no item, or another one, → `InvalidArgument`.
 
 **Verification:** `(manual)` Text boxes of the WinForms and WPF samples. Not the Save dialog of Notepad: it ignores a name that was set.
 
