@@ -133,7 +133,7 @@ At startup the server records its **protected windows**: the visible top-level w
 
 The terminal's window can belong to a process that is not an ancestor, for example when a terminal multiplexer runs the shell in a background process. The server then finds no host window and can't tell which window to protect, so it writes a warning to stderr at startup and adds it to the `initialize` instructions. The warning says whether any open window matches `WINGUI_PROTECTED_WINDOWS` and names the entries that match none, such as an old HWND or a misspelled name. To turn the protection on, set `WINGUI_PROTECTED_WINDOWS` to the terminal's process name and restart the server (`wgui-hvud3`). Limit: if an ancestor process owns some other visible window, the server takes that for the host window and does not warn.
 
-Every actuating tool (`click`, `type_text`, `set_value`, `hotkey`, `press_key`, `scroll`, `drag`, `toggle`, `select`, `expand`, `collapse`, `close_window`, `set_window_state`) accepts optional `allowSelf` (boolean, default `false`). When the target window — the ref's window, `handle`, the top-level window under the point, or, for keyboard input without a target (`type_text` without `ref` or `handle`, `hotkey` and `press_key` without `handle`), the foreground window — is protected and `allowSelf` is not `true`, the call fails with `TargetNotAllowed` and sends nothing. `details`: `protectedHandle`, `reason` (`"host-window"` or `"configured"`).
+Every actuating tool (`click`, `type_text`, `set_value`, `hotkey`, `press_key`, `scroll`, `drag`, `toggle`, `select`, `expand`, `collapse`, `close_window`, `set_window_state`) accepts optional `allowSelf` (boolean, default `false`). When the target window — the ref's window, `handle`, the top-level window under the point, or, for keyboard input without a target (`type_text` without `ref` or `handle`, `hotkey` and `press_key` without `handle`), the foreground window — is protected and `allowSelf` is not `true` (the open list of a classic combo box counts as part of its window), the call fails with `TargetNotAllowed` and sends nothing. `details`: `protectedHandle`, `reason` (`"host-window"` or `"configured"`).
 
 ---
 
@@ -478,7 +478,7 @@ Clicks an element by ref or physical point.
 }
 ```
 
-`method` values: `InvokePattern`, `TogglePattern`, `SendInput`.
+`method` values: `InvokePattern`, `TogglePattern`, `SelectionItemPattern`, `ExpandCollapsePattern`, `WindowMessage` (an item of an open classic drop-down list or combo box, chosen as by [`select`](#select-implemented)), `SendInput`.
 
 **Execution (ref path):**
 
@@ -858,6 +858,8 @@ Input: `{ ref, includeSnapshot? }`. Uses `ExpandCollapsePattern.Expand()` or `Co
 ### `select` (Implemented)
 
 Input: `{ ref, includeSnapshot? }`. Uses `SelectionItemPattern.Select()`. Returns `{ ok: true, method: "SelectionItemPattern" }`.
+
+**Items of an open drop-down list or combo box** (Win32 and Windows Forms): `select` and a single left `click` do the same here. `SelectionItemPattern` only highlights such an item: the old choice comes back when the list closes, and no choice is reported to the application. `InvokePattern` does nothing in Windows Forms of today's .NET. The server uses neither. It closes the list and then chooses the item with window messages, as for [`set_value`](#set_value), so that the application is told: `method: "WindowMessage"`. It chooses exactly this item, also when another one has the same name. When the application changes the list as it closes and the item is no longer in its place: `InvalidArgument` with `outcomeUnknown: true`, and nothing is chosen. In a list that draws its items itself and does not know their names, only a different number of items shows such a change. A disabled list, also behind a dialog: `ElementNotEnabled`. The times and dialogs of `set_value` apply. A list with check marks of its own gets the choice, not a click on the check mark: use `click` with `x` and `y` there.
 
 ### `get_text` (Implemented)
 

@@ -58,6 +58,10 @@ public sealed class PatternExecutor
 
         if (button == "left" && clickCount == 1)
         {
+            // Invoke uses the real mouse here, and does nothing at all in Windows Forms of today's .NET.
+            if (ClassicControl.BoxOf(ClassicControl.ListOf(entry.Element)) is not 0 and var box)
+                return ChooseInBox(entry.Element, box);
+
             if (entry.Element.Patterns.Invoke.IsSupported)
             {
                 Act(entry, entry.Element.Patterns.Invoke, p => p.Invoke());
@@ -277,8 +281,20 @@ public sealed class PatternExecutor
     {
         if (!entry.Element.Patterns.SelectionItem.IsSupported)
             throw new ToolException(ErrorCodes.PatternNotSupported, $"Element {entry.Ref} does not support SelectionItemPattern.");
+        if (ClassicControl.ListOf(entry.Element) is not 0 and var list)
+            return ClassicControl.BoxOf(list) is not 0 and var box
+                ? ChooseInBox(entry.Element, box)
+                : throw new ToolException(ErrorCodes.PatternNotSupported, "The box of this list was not found, and selecting the item would only highlight it. Use click.");
         Act(entry, entry.Element.Patterns.SelectionItem, p => p.Select());
         return new ActionResult { Method = "SelectionItemPattern" };
+    }
+
+    private static ActionResult ChooseInBox(AutomationElement item, nint box)
+    {
+        var classic = ClassicControl.ForItem(box, item);
+        UiaCall.ThrowIfAbandoned();
+        classic.Write();
+        return new ActionResult { Method = "WindowMessage" };
     }
 
     public ActionResult Expand(RefEntry entry)
