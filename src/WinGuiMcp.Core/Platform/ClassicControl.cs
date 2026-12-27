@@ -15,7 +15,7 @@ internal sealed class ClassicControl
 {
     /// <summary>The time for all messages together. After a dialog has used it up, each further one still gets a little.</summary>
     private const int BudgetMs = 5000, LeastMs = 1000;
-    private const int MaxComparedItems = 5000;
+    private const int MaxCompareMs = 2000;
     private const int GwlStyle = -16, GwlId = -12;
     private const uint GaParent = 1;
 
@@ -91,8 +91,15 @@ internal sealed class ClassicControl
         UiaCall.ThrowIfAbandoned();
         if (Send(_window, CB_SETCURSEL, item, 0) != item)
             throw NotTaken(ErrorCodes.InvalidState, "The list did not take the item.");
-        Notify(_window, CBN_SELENDOK);
-        Notify(_window, CBN_SELCHANGE);
+        try
+        {
+            Notify(_window, CBN_SELENDOK);
+            Notify(_window, CBN_SELCHANGE);
+        }
+        catch (Win32Exception) when (!NativeMethods.IsWindow(_window))
+        {
+            // The application has closed it because of the choice.
+        }
     }
 
     private static ToolException NotTaken(string code, string message) => new ToolException(code, message + " Look at the window before you repeat it.").AfterActing();
@@ -137,10 +144,16 @@ internal sealed class ClassicControl
         var name = _text.Trim();
         if (_editable && name.Length == 0)
             return -1; // empties the field
-        var count = Math.Min((int)Send(_window, CB_GETCOUNT, 0, 0), MaxComparedItems);
+        var count = (int)Send(_window, CB_GETCOUNT, 0, 0);
+        var clock = Stopwatch.StartNew();
         for (var item = 0; item < count; item++)
+        {
             if (string.Equals(ItemText(item)?.Trim(), name, StringComparison.InvariantCultureIgnoreCase))
                 return item;
+            // Thousands of items in a busy application. A box with a text field takes the name as text.
+            if (clock.ElapsedMilliseconds > MaxCompareMs)
+                return _editable ? -1 : throw new TimeoutException("The application did not name the items of its list in time.");
+        }
         return -1;
     }
 

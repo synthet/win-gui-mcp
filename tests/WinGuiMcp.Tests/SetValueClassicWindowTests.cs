@@ -122,6 +122,14 @@ public sealed class SetValueClassicWindowTests
         Assert.False(IsWindowEnabled(app.Window));
     }
 
+    /// <summary>A dialog with a list to pick from closes with the choice, before it gets the second notification.</summary>
+    [BuildServerFact]
+    public void AnApplicationThatClosesTheWindow_IsNoError()
+    {
+        using var app = new ClassicApp("powershell.exe");
+        Assert.Equal("closing list, beta: WindowMessage; shows ; told SelectionChangeCommitted", app.Set("set_value", "closing list", "beta"));
+    }
+
     [BuildServerFact]
     public void AnApplicationThatHangsOnTheChange_IsATimeout()
     {
@@ -183,6 +191,7 @@ public sealed class SetValueClassicWindowTests
                 x = 230; y = 5;
                 Raw("reloading list", "COMBOBOX", 3, 200); Raw("fixed multiline", "EDIT", 4, 40);
                 Box("committing list", ComboBoxStyle.DropDownList).SelectionChangeCommitted += delegate { new Form().ShowDialog(); };
+                Box("closing list", ComboBoxStyle.DropDownList).SelectionChangeCommitted += delegate { Close(); };
                 ComboBox odd = Box("odd list", ComboBoxStyle.DropDownList); odd.Items.Clear(); odd.Items.AddRange(new object[] { "alpha", "", " gap " });
                 Add("window", Handle);
               }
