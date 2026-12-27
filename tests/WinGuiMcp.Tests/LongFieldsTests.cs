@@ -67,7 +67,7 @@ public sealed class LongFieldsTests : IDisposable
     private ToolService Tools(params Field[] children)
     {
         var known = new Dictionary<string, Field>();
-        var windows = new WindowEnumerator();
+        var windows = new WindowEnumerator { IsDesktop = _ => false };
         var input = new InputSimulator(inputs => (uint)inputs.Length) { Foreground = () => Window };
         var snapshots = new UiaSnapshotBuilder
         {

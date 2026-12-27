@@ -19,9 +19,9 @@ public static class TestServiceFactory
             new InputSimulator(),
             new WindowCapture());
 
-    /// <summary>With made-up looks at the window for region-stable and region-changed.</summary>
+    /// <summary>With made-up looks at the window for region-stable and region-changed, so the desktop window can stand for any window.</summary>
     internal static ToolService Create(Func<nint, CaptureRegion?, FrameLook> look) =>
-        new(new SnapshotSession(new SystemClock()), new WindowEnumerator(), new UiaSnapshotBuilder(),
+        new(new SnapshotSession(new SystemClock()), new WindowEnumerator { IsDesktop = _ => false }, new UiaSnapshotBuilder(),
             new PatternExecutor(new InputSimulator(), new WindowEnumerator()), new InputSimulator(), new WindowCapture()) { Look = look };
 }
 

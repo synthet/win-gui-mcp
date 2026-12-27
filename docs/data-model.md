@@ -35,6 +35,7 @@ Used in tool inputs (`handle`) and snapshot envelopes:
 - JSON **integer** (signed 32-bit), e.g. `12345678`
 - Not hex strings (`"0x00123456"`) or strings
 - Invalid `0` → `InvalidArgument`
+- The desktop window → `InvalidArgument`; the exceptions are in [tools.md](tools.md#window-handles-hwnd)
 
 The `windowIndex` in refs (`w1e42`) is a session registry index, not the raw HWND.
 
