@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.UIA3;
 using WinGuiMcp.Action;
 using WinGuiMcp.Common;
@@ -25,17 +27,12 @@ public sealed class SetValueClassicWindowTests
         using var automation = new UIA3Automation();
         var executor = new PatternExecutor(new InputSimulator(), new WindowEnumerator());
 
-        string Set(string control, string value)
+        string Set(string control, string value, int selected = 0)
         {
             var hwnd = app.Controls[control];
-            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, 0, 0);
-            var entry = new RefEntry
-            {
-                Ref = "w1e1", Hwnd = app.Window, Bbox = new Bbox(0, 0, 0, 0), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
-                Element = automation.FromHandle(hwnd), Node = new UemNode { Ref = "w1e1", Source = "uia", Role = "ComboBox" }
-            };
+            SendMessageW(hwnd, 0x14E /* CB_SETCURSEL */, selected, 0);
             string outcome;
-            try { outcome = executor.SetValue(entry, value).Method; }
+            try { outcome = executor.SetValue(Entry(app.Window, automation.FromHandle(hwnd)), value).Method; }
             catch (ToolException ex) { outcome = ex.Error.Code + (ex.Error.Details?.ContainsKey("outcomeUnknown") is true ? ", may have acted" : ""); }
             var text = new StringBuilder(200);
             GetText(hwnd, 0xD /* WM_GETTEXT */, 200, text);
@@ -53,7 +50,21 @@ public sealed class SetValueClassicWindowTests
             $"{list}, item 1: InvalidArgument, may have acted; shows item 10" // Windows takes the first item that begins with the value
         }).Concat(new[] { "raw combo", "forms combo" }.SelectMany(combo => new[] { "beta", "BETA", "other", "item 1" }
             .Select(value => $"{combo}, {value}: ValuePattern; shows {value}"))), results);
+        Assert.Equal("raw list, item 1: InvalidArgument, may have acted; shows item 10", Set("raw list", "item 1", selected: 2));
+
+        if (host != "pwsh.exe")
+            return;
+        var cell = automation.FromHandle(app.Controls["grid"]).FindFirstDescendant(c => c.ByControlType(ControlType.ComboBox));
+        Assert.Equal("Germany", cell.Patterns.Value.Pattern.Value.Value);
+        Assert.Equal("ValuePattern", executor.SetValue(Entry(app.Window, cell), "US").Method); // the cell takes the code and shows the name
+        Assert.Equal("United States", cell.Patterns.Value.Pattern.Value.Value);
     }
+
+    private static RefEntry Entry(nint window, AutomationElement element) => new()
+    {
+        Ref = "w1e1", Hwnd = window, Bbox = new Bbox(0, 0, 0, 0), Source = "uia", Patterns = [], SnapshotId = Guid.NewGuid(),
+        Element = element, Node = new UemNode { Ref = "w1e1", Source = "uia", Role = "ComboBox" }
+    };
 
     /// <summary>An application in a process of its own, with lists of Windows itself and of Windows Forms. "combo" also takes text of your own.</summary>
     private sealed class ClassicApp : IDisposable
@@ -61,6 +72,7 @@ public sealed class SetValueClassicWindowTests
         private const string Script = """
             $code = @'
             using System; using System.Runtime.InteropServices; using System.Windows.Forms;
+            public class Country { public string Code { get; set; } public string Name { get; set; } }
             public class ClassicForm : Form {
               [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(int ex, string c, string t, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
               [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr w, int m, IntPtr a, string l);
@@ -81,13 +93,18 @@ public sealed class SetValueClassicWindowTests
                 base.OnShown(e);
                 Raw("raw list", 3); Raw("raw combo", 2);
                 Forms("forms list", ComboBoxStyle.DropDownList); Forms("forms combo", ComboBoxStyle.DropDown);
+                DataGridView grid = new DataGridView(); grid.SetBounds(5, y, 200, 80); grid.AllowUserToAddRows = false; Controls.Add(grid);
+                DataGridViewComboBoxColumn column = new DataGridViewComboBoxColumn(); column.ValueMember = "Code"; column.DisplayMember = "Name";
+                column.DataSource = new[] { new Country { Code = "DE", Name = "Germany" }, new Country { Code = "US", Name = "United States" } };
+                grid.Columns.Add(column); grid.Rows.Add("DE");
+                Say("grid", grid.Handle);
                 Say("window", Handle);
               }
             }
             '@
             Add-Type -AssemblyName System.Windows.Forms, System.Drawing
             Add-Type -TypeDefinition $code -ReferencedAssemblies REFERENCES
-            $form = New-Object ClassicForm -Property @{ Text = 'WinGuiMcp classic lists'; Width = 260; Height = 260; Left = 100; Top = 100; StartPosition = 'Manual'; TopMost = $true }
+            $form = New-Object ClassicForm -Property @{ Text = 'WinGuiMcp classic lists'; Width = 260; Height = 340; Left = 100; Top = 100; StartPosition = 'Manual'; TopMost = $true }
             [System.Windows.Forms.Application]::Run($form)
             """;
 

@@ -623,8 +623,8 @@ Sets control value directly via UIA ValuePattern.
 
 **Classic controls** (Win32 and Windows Forms):
 
-- **Drop-down lists** take the first item whose name begins with `value`, in the order of the list. The server reads the list afterwards, ignoring upper and lower case. `InvalidArgument`: no item was taken and nothing changed. `InvalidArgument` with `outcomeUnknown: true`: another item was taken, for example "item 10" for "item 1".
-- **The application may not notice the change.** Windows does not tell it when `set_value`, or `type_text` with a `ref` and without `method: "keyboard"`, changes a multi-line text field, a drop-down list or a combo box. The control shows the new value, but the application may go on with the old one. Single-line text fields are not affected. When it matters, use the keyboard: `type_text` with `method: "keyboard"` for text, `press_key` with the arrow keys for a list.
+- **Drop-down lists** take the first item whose name begins with `value`, in the order of the list. The server reads the list afterwards, ignoring upper and lower case. `InvalidArgument`: no item begins with `value`, and nothing changed. `InvalidArgument` with `outcomeUnknown: true`: the list shows another item, for example "item 10" for "item 1". There is no error when the list cannot be read afterwards.
+- **The application may not notice the change.** Windows does not tell it when `set_value`, or `type_text` with a `ref` and without `method: "keyboard"`, changes a drop-down list, a combo box, or a multi-line text field of a Win32 or .NET Framework application. The control shows the new value, but the application may go on with the old one. Single-line text fields are not affected. When it matters, use `type_text` with the `ref` and `method: "keyboard"`: the text for a field, the first letter of the item for a drop-down list.
 
 ---
 
