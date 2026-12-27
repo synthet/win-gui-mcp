@@ -70,12 +70,19 @@ public sealed class SnapshotRootWindowTests : IDisposable
         var closed = Focused();
         app.Open(Box); // chooses "alpha"
         var open = Focused();
-        tools.PressKey("Down", handle: null);
-        var moved = SpinWait.SpinUntil(() => ClassicApp.Shown(app.Controls[Box]) == "beta", TimeSpan.FromSeconds(5));
+        string State() => $"shows {ClassicApp.Shown(app.Controls[Box])}, number {Send(app.Controls[Box], 0x147, 0, 0)}, open {Send(app.Controls[Box], 0x157, 0, 0)}, front {NativeMethods.GetForegroundWindow() == app.Window}, focus on box {Focused() == app.Controls[Box]}";
+        var log = State();
+        for (var i = 0; i < 3; i++)
+        {
+            var result = tools.PressKey("Down", handle: null);
+            Thread.Sleep(700);
+            log += "\n" + System.Text.Json.JsonSerializer.Serialize(result) + "\n" + State();
+        }
+        var moved = false;
         var afterwards = Focused();
         app.Close(Box);
 
-        Assert.True(moved, "The key did not reach the list.");
+        Assert.True(moved, log);
         Assert.Equal((app.Controls[Box], app.Controls[Box], app.Controls[Box]), (closed, open, afterwards));
 
         nint Focused()
@@ -96,6 +103,8 @@ public sealed class SnapshotRootWindowTests : IDisposable
             return _snapshots.Automation.FocusedElement() is { } focused && (now = PatternExecutor.ContainingWindow(focused)) == app.Window;
         }, TimeSpan.FromSeconds(10)), $"The focus is in window {now}, not in {app.Window}.");
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint Send(nint window, uint message, nint w, nint l);
 
     private nint HandleOf(UemNode node, SnapshotEnvelope snapshot) =>
         _session.RefTable.Resolve(node.Ref, Guid.Parse(snapshot.SnapshotId)).Element.Properties.NativeWindowHandle.ValueOrDefault;
