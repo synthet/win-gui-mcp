@@ -133,7 +133,7 @@ public sealed class UiaSnapshotBuilder : IDisposable
             var (wIdx, _) = RefFormat.Parse(rootRef);
             var snapId = session.GetCurrentSnapshotId(wIdx);
             var entry = session.RefTable.Resolve(rootRef, snapId);
-            // The refs of this snapshot count as elements of `handle`, also for the check for protected windows.
+            // The refs of this snapshot count as elements of `handle`. The check for protected windows looks at that window too.
             if (entry.Hwnd != handle)
                 throw new ToolException(ErrorCodes.InvalidArgument, $"rootRef {rootRef} belongs to window {entry.Hwnd}, not to handle {handle}. Pass that window as handle.");
             root = entry.Element;

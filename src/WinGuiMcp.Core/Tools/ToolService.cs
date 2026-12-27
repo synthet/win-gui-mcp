@@ -87,6 +87,13 @@ public sealed class ToolService
             CheckProtection(_patternExecutor.HandleOf(entry.Element), allowSelf, tool);
     }
 
+    /// <summary>
+    /// For the mouse and the keys that an action on an element may need: they reach the window under the pointer or with the
+    /// keyboard focus, which can be a protected one inside the element.
+    /// </summary>
+    private T WithInputGuard<T>(bool allowSelf, string tool, Func<T> action) =>
+        allowSelf || !_protectedWindows.Any ? action() : InputSimulator.WithCheck(window => CheckProtection(window, allowSelf, tool), action);
+
     private void CheckProtection(nint window, bool allowSelf, string tool)
     {
         _protectedWindows.Check(window, allowSelf, tool);
@@ -566,7 +573,7 @@ public sealed class ToolService
             EnsureRefInWindow(refValue, entry.Hwnd, handle);
             GuardRef(entry, allowSelf, "click");
             Indicate(entry, entry.Hwnd);
-            result = Refusable(entry.Hwnd, () => _patternExecutor.Click(entry, button, clickCount));
+            result = Refusable(entry.Hwnd, () => WithInputGuard(allowSelf, "click", () => _patternExecutor.Click(entry, button, clickCount)));
             window = entry.Hwnd;
         }
         else if (pointX.HasValue && pointY.HasValue)
@@ -662,7 +669,7 @@ public sealed class ToolService
                         sourceEntry is null ? new ScreenPoint(startX!.Value, startY!.Value) : Center(sourceEntry.Bbox),
                         targetEntry is null ? new ScreenPoint(endX!.Value, endY!.Value) : Center(targetEntry.Bbox)));
                 }
-                result = _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button);
+                result = WithInputGuard(allowSelf, "drag", () => _patternExecutor.Drag(sourceEntry, startX, startY, targetEntry, endX, endY, button));
             });
         _session.TouchActivity();
         return BuildActionResponse(before, result.Method, sourceEntry?.Hwnd ?? targetEntry?.Hwnd ?? handle ?? under, includeSnapshot,
@@ -709,7 +716,7 @@ public sealed class ToolService
                     Indicate(entry, entry.Hwnd);
                 else if (byPoint)
                     Indicate(pointX!.Value, pointY!.Value);
-                result = Refusable(entry?.Hwnd ?? 0, () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount));
+                result = Refusable(entry?.Hwnd ?? 0, () => WithInputGuard(allowSelf, "scroll", () => _patternExecutor.Scroll(entry, pointX, pointY, direction, amount)));
             });
         _session.TouchActivity();
         return BuildActionResponse(before, result.Method, entry?.Hwnd ?? handle ?? under, includeSnapshot);
@@ -745,7 +752,8 @@ public sealed class ToolService
 
         var target = KeyboardTarget(window);
         Indicate(entry, window);
-        var result = Refusable(window, () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, window));
+        var result = Refusable(window, () => WithInputGuard(allowSelf, "type_text",
+            () => _patternExecutor.TypeText(entry, text, clearFirst, submit, method, append, window)));
         _session.TouchActivity();
         return BuildActionResponse(before, result.Method, window, includeSnapshot,
             target: result.Method == "SendInput" ? target : null, submitted: result.Submitted, verified: result.Verified);
@@ -792,7 +800,11 @@ public sealed class ToolService
         object? target = null;
         nint receiver = 0;
         SendToVerifiedWindow(Math.Max(1, count), handle, Foreground,
-            window => GuardTarget(window, allowSelf, tool),
+            window =>
+            {
+                GuardTarget(window, allowSelf, tool);
+                CheckProtection(_inputSimulator.KeyReceiver(), allowSelf, tool); // can be a protected window inside it
+            },
             window =>
             {
                 receiver = window;
