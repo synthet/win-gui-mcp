@@ -97,17 +97,16 @@ public sealed class WindowEnumerator
         if (!Answers(handle, TargetAnswerMs))
         {
             ValidateHandle(handle); // it may have closed meanwhile
-            throw new ToolException(ErrorCodes.Timeout, "The window does not respond, so it was not brought to the front.");
+            throw new ToolException(ErrorCodes.Timeout, "The window does not respond, so it was not brought to the front. It may be busy, hung or crashed: check relatedWindows for a dialog or an error report.", RelatedWindows.Explain(handle));
         }
         UiaCall.ThrowIfAbandoned();
 
         if (minimized)
-        {
             NativeMethods.ShowWindow(handle, NativeMethods.SW_RESTORE);
-            foreground = NativeMethods.GetForegroundWindow();
-            if (foreground == handle)
-                return Noted(VerifyForeground(handle, switched: false, NativeMethods.GetForegroundWindow, Thread.Sleep));
-        }
+
+        foreground = NativeMethods.GetForegroundWindow(); // the answer can take seconds
+        if (foreground == handle)
+            return Noted(VerifyForeground(handle, switched: false, NativeMethods.GetForegroundWindow, Thread.Sleep));
 
         var foregroundThread = NativeMethods.GetWindowThreadProcessId(foreground, out _);
         var targetThread = NativeMethods.GetWindowThreadProcessId(handle, out _);
